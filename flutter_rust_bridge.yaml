@@ -1,0 +1,6 @@
+rust_input: crate::api
+rust_root: rust/bridge
+dart_output: lib/core/bridge
+dart_entrypoint_class_name: YfphBridge
+web: false
+dart_format_line_length: 100

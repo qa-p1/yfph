@@ -46,7 +46,7 @@ Each needs a test in the task named.
 
 # F: foundation
 
-### [ ] F1: Project, checks and builds
+### [x] F1: Project, checks and builds
 
 **Files:** the Flutter project; `rust/` workspace with `core`, `bridge`, `engine`; `rust_builder/`;
 `.cargo/config.toml`; `.github/workflows/{test,build}.yml`; `tool/{engine,check_imports}.dart`;
@@ -54,20 +54,20 @@ Each needs a test in the task named.
 
 **Gives:** an app that opens on all five systems and shows the engine's or bridge's version.
 
-- [ ] Run `flutter create --org io.github.qap1 --platforms android,ios,windows,macos,linux --project-name yfph .`
+- [x] Run `flutter create --org io.github.qap1 --platforms android,ios,windows,macos,linux --project-name yfph .`
       and keep this pack's `README.md` and `docs/`. Set the lowest systems. Set the formatter's page
       width to 100 and exclude `rust_builder/cargokit/**`, `build/**` and `packages/**` from the analyser.
-- [ ] Add the Dart packages from the architecture with exactly those versions.
-- [ ] Make the Rust workspace. `core` has `pub const PROTOCOL: u32 = 1;`. `engine` builds the binary
+- [x] Add the Dart packages from the architecture with exactly those versions.
+- [x] Make the Rust workspace. `core` has `pub const PROTOCOL: u32 = 1;`. `engine` builds the binary
       `yfph-engine`; `yfph-engine --version` prints `yfph-engine 1.0.0`.
-- [ ] `flutter_rust_bridge_codegen integrate`, moved so that the Rust crate is `rust/bridge`. Remove
+- [x] `flutter_rust_bridge_codegen integrate`, moved so that the Rust crate is `rust/bridge`. Remove
       `windows`, `macos` and `linux` from `rust_builder/pubspec.yaml`, so only phones build it.
-- [ ] `tool/engine.dart build [--release]` runs cargo and copies the engine next to the built app:
+- [x] `tool/engine.dart build [--release]` runs cargo and copies the engine next to the built app:
       `<app folder>/yfph-engine(.exe)`, on macOS `yfph.app/Contents/MacOS/yfph-engine`.
-- [ ] `tool/check_imports.dart` enforces "Who may import whom" and no `print` outside `log.dart`.
+- [x] `tool/check_imports.dart` enforces "Who may import whom" and no `print` outside `log.dart`.
       Exit code 1 with file and line on a break.
-- [ ] Icons for every system from `assets/icon/icon.svg`, as `design.md` says.
-- [ ] `test.yml` runs every command from "Before every commit" on Ubuntu, and `cargo test` for `engine`
+- [x] Icons for every system from `assets/icon/icon.svg`, as `design.md` says.
+- [x] `test.yml` runs every command from "Before every commit" on Ubuntu, and `cargo test` for `engine`
       on Windows, macOS and Ubuntu. `build.yml` makes the APK (arm64, arm32, x86_64 and universal), the
       unsigned IPA (`flutter build ios --release --no-codesign`, then zip `Payload/`), Windows zip,
       macOS dmg (`codesign --force --deep --sign -`) and Linux tar.gz.

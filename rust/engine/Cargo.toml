@@ -1,0 +1,14 @@
+[package]
+name = "yfph_engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "yfph-engine"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+log = "0.4"
+yfph_core = { path = "../core" }
