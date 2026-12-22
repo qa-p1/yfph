@@ -1,0 +1,45 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:yf_kit/yf_kit.dart';
+import 'package:yfph/core/core_api.dart';
+import 'package:yfph/core/fake_core.dart';
+
+/// Pumps [screen] wrapped in `ProviderScope`, `MaterialApp` with `yfTheme`,
+/// and the requested viewport [size], [dark] palette, and [text] scale factor.
+Future<void> pumpScreen(
+  WidgetTester t,
+  Widget screen, {
+  CoreApi? core,
+  Size size = const Size(390, 844),
+  bool dark = false,
+  double text = 1.0,
+  double pixelRatio = 1.0,
+  bool calm = true,
+}) async {
+  final effectiveCore = core ?? FakeCore(delay: Duration.zero);
+  t.view
+    ..physicalSize = size * pixelRatio
+    ..devicePixelRatio = pixelRatio;
+  addTearDown(t.view.reset);
+
+  await t.pumpWidget(
+    ProviderScope(
+      overrides: [coreProvider.overrideWithValue(effectiveCore)],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: yfTheme(dark ? YfBrand.yfph.dark : YfBrand.yfph.light),
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: size,
+            devicePixelRatio: pixelRatio,
+            textScaler: TextScaler.linear(text),
+            disableAnimations: calm,
+          ),
+          child: RepaintBoundary(child: screen),
+        ),
+      ),
+    ),
+  );
+  await t.pump();
+}

@@ -76,7 +76,7 @@ Each needs a test in the task named.
 tree passes. `rust/engine/tests/version.rs`: `--version` prints the version.
 **Done when:** both workflows are green and the app opens from each build.
 
-### [ ] F2: Models, commands and messages
+### [x] F2: Models, commands and messages
 
 **Files:** `lib/core/{models,commands,failure,core_api,store}.dart`, `rust/core/src/{message,model}.rs`,
 `test/core/{models,commands,store}_test.dart`, `test/fixtures/*.json`
@@ -98,7 +98,7 @@ class JsonStore { JsonStore(File f); Future<Map<String, Object?>?> read(); Futur
 `media {k}`, `volume {to|by}`, `sound {path,volume}`, `wait {ms}`, `window {place}`, `lock`, `sleep`,
 `obs {do,name}`, `script {path,args}`.
 
-- [ ] One JSON fixture per message and command in `test/fixtures`. The same files are read by Dart and
+- [x] One JSON fixture per message and command in `test/fixtures`. The same files are read by Dart and
       Rust tests, so the two sides cannot drift apart.
 
 **Tests:** every fixture decodes and encodes to the same JSON in both languages; an unknown tag decodes
@@ -106,7 +106,7 @@ to `Unknown` and an unknown field is ignored; `JsonStore.write` leaves the old f
 stopped before the rename; a broken file is renamed to `.broken` and `read` gives null.
 **Leave alone:** screens.
 
-### [ ] F3: App frame and FakeCore
+### [x] F3: App frame and FakeCore
 
 **Files:** `lib/app/{app,router,boot}.dart`, `lib/core/fake_core.dart`, `lib/ui/` (empty parts file),
 `test/support/{shots,pump}.dart`, `test/app/{router,fake_core}_test.dart`
@@ -124,10 +124,10 @@ Routes: `/welcome /pair /home /roles /presets /presets/:id /meeting /camera /cam
 /keyboard /deck /deck/:id /slides /devices /settings`, and on computers `/desk/{home,cameras,sound,deck,
 input,settings} /desk/pair`. From 860 wide on a computer, the desk pages show inside `YfShell`.
 
-- [ ] `FakeCore` holds the prototype's story: "Desk PC" connected, "MacBook" and "Linux box", "Old phone"
+- [x] `FakeCore` holds the prototype's story: "Desk PC" connected, "MacBook" and "Linux box", "Old phone"
       and "iPad", webcam and mic on, the prototype's deck and presets, moving levels, a drawn preview.
       Every command changes the state the way the real one would, after 200 ms.
-- [ ] `shoot` loads the kit fonts the way `packages/yf_kit/test/kit_test.dart` does, and writes light and
+- [x] `shoot` loads the kit fonts the way `packages/yf_kit/test/kit_test.dart` does, and writes light and
       dark pictures at double size.
 
 **Tests:** no devices opens `/welcome`; a trusted device opens `/home`; every route builds without an

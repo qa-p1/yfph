@@ -1,10 +1,18 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yfph/main.dart';
+import 'package:yfph/app/app.dart';
+import 'package:yfph/core/core_api.dart';
+import 'package:yfph/core/fake_core.dart';
 
 void main() {
-  testWidgets('bootstrap app shows wordmark and runtime version', (tester) async {
-    await tester.pumpWidget(const YfphBootstrapApp(versionLabel: 'yfph-engine 1.0.0'));
-    expect(find.text('yfph'), findsOneWidget);
-    expect(find.text('yfph-engine 1.0.0'), findsOneWidget);
+  testWidgets('YfphApp launches on FakeCore without errors', (tester) async {
+    final core = FakeCore(delay: Duration.zero);
+    addTearDown(core.dispose);
+    await tester.pumpWidget(
+      ProviderScope(overrides: [coreProvider.overrideWithValue(core)], child: const YfphApp()),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Home'), findsOneWidget);
   });
 }
