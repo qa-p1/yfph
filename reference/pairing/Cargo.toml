@@ -1,0 +1,12 @@
+[package]
+name = "pairing_proof"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+blake3 = "1"
+snow = "0.10"
+spake2 = "0.4"

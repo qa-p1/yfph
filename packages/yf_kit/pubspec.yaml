@@ -1,0 +1,34 @@
+name: yf_kit
+description: "The look every YF app shares: colours, type, icons and components."
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.14.2
+  flutter: ">=3.50.2"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  fonts:
+    - family: Bricolage
+      fonts:
+        - asset: fonts/BricolageGrotesque.ttf
+    - family: PhosphorRegular
+      fonts:
+        - asset: fonts/Phosphor-Regular.ttf
+    - family: PhosphorBold
+      fonts:
+        - asset: fonts/Phosphor-Bold.ttf
+    - family: PhosphorFill
+      fonts:
+        - asset: fonts/Phosphor-Fill.ttf
