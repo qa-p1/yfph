@@ -13,6 +13,6 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('What should this phone be?'), findsOneWidget);
   });
 }

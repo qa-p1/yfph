@@ -5,6 +5,11 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/phone/devices/devices_screen.dart';
+import 'package:yfph/phone/home/home_screen.dart';
+import 'package:yfph/phone/main/main_screen.dart';
+import 'package:yfph/phone/pair/pair_screen.dart';
+import 'package:yfph/phone/roles/roles_screen.dart';
 
 /// All phone routes defined by docs/plan.md.
 const phoneRoutes = <String>[
@@ -82,22 +87,10 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
   return GoRouter(
     initialLocation: start,
     routes: [
-      GoRoute(
-        path: '/welcome',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Welcome'),
-      ),
-      GoRoute(
-        path: '/pair',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Connect a computer', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/home',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Home'),
-      ),
-      GoRoute(
-        path: '/roles',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Everything it can be'),
-      ),
+      GoRoute(path: '/welcome', builder: (_, _) => const MainScreen()),
+      GoRoute(path: '/pair', builder: (_, _) => const PairScreen()),
+      GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
+      GoRoute(path: '/roles', builder: (_, _) => const RolesScreen()),
       GoRoute(
         path: '/presets',
         builder: (_, _) => const _PlaceholderScreen(title: 'Presets'),
@@ -143,10 +136,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
         path: '/slides',
         builder: (_, _) => const _PlaceholderScreen(title: 'Presenting', alwaysDark: true),
       ),
-      GoRoute(
-        path: '/devices',
-        builder: (_, _) => const _PlaceholderScreen(title: 'My devices'),
-      ),
+      GoRoute(path: '/devices', builder: (_, _) => const DevicesScreen()),
       GoRoute(
         path: '/settings',
         builder: (_, _) => const _PlaceholderScreen(title: 'Settings'),
