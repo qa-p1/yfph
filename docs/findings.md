@@ -5,9 +5,15 @@ the spec's platform tables.
 
 ## Already checked
 
-- The packages in `docs/architecture.md` resolve together on Flutter 3.50.3, and the Rust libraries
-  marked "core" there compile together on Rust 1.97.
+- The packages in `docs/architecture.md` resolve together on Flutter 3.50.3/3.50.4, and the Rust
+  libraries marked "core" there compile together on Rust 1.97+.
 - `reference/pairing` passes its three tests: QR pairing, typed-code pairing and reconnecting.
+- **2026-12-22 (CI / Android):** `permission_handler_android` (from `permission_handler ^13.1.1`)
+  requires `compileSdk = 37` (`android/app/build.gradle.kts`), higher than Flutter 3.50.4's default
+  `compileSdkVersion` (36). Setting `compileSdk = 37` keeps `minSdk = 24` and `targetSdk` intact.
+- **2026-12-22 (CI / iOS & macOS):** `device_info_plus ^13.3.0` references `NSProcessInfo.isiOSAppOnVision`
+  which requires Xcode 26.1+ (iOS 26 SDK). GitHub Actions `macos-15` defaults to Xcode 16.4 and suffers
+  runner queue starvation; `macos-latest` resolves to macOS 26 with Xcode 26.5 as default.
 
 ## To prove first
 
