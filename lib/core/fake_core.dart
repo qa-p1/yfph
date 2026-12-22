@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
-import 'package:yfph/core/failure.dart';
 import 'package:yfph/core/models.dart';
 
 /// In-memory [CoreApi] holding the prototype's story for tests, screenshots, and `YFPH_FAKE=1`.

@@ -13,8 +13,8 @@ bool _fontsLoaded = false;
 
 /// Loads the `yf_kit` fonts identically to `packages/yf_kit/test/kit_test.dart`
 /// so screenshots render real Bricolage Grotesque typography and Phosphor icons.
-Future<void> loadKitFonts() async {
-  if (_fontsLoaded) return;
+Future<bool> loadKitFonts() async {
+  if (_fontsLoaded) return false;
   const files = {
     'Bricolage': 'BricolageGrotesque',
     'PhosphorRegular': 'Phosphor-Regular',
@@ -28,6 +28,7 @@ Future<void> loadKitFonts() async {
     await loader.load();
   }
   _fontsLoaded = true;
+  return true;
 }
 
 /// Renders [screen] in light and dark mode at 2x resolution into
@@ -43,7 +44,14 @@ Future<void> shoot(
   await loadKitFonts();
   final modes = darkOnly ? const [true] : const [false, true];
   for (final dark in modes) {
-    await pumpScreen(t, screen, core: core, size: size, dark: dark, pixelRatio: 2.0);
+    await pumpScreen(
+      t,
+      KeyedSubtree(key: UniqueKey(), child: screen),
+      core: core,
+      size: size,
+      dark: dark,
+      pixelRatio: 2.0,
+    );
     await t.pump(const Duration(milliseconds: 300));
     final box = t.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);
     await t.runAsync(() async {

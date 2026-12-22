@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yfph/core/failure.dart';
 import 'package:yfph/core/models.dart';
 
 void main() {

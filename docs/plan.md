@@ -465,18 +465,18 @@ and the loading, empty, error and not-connected states. **Files:** `lib/phone/<n
 page can meet shows its message and fix; no overflow at 320 wide and 1.6 text; every tappable thing has a
 label and is at least 44 by 44.
 
-### [ ] S1: Shared parts
+### [x] S1: Shared parts
 `lib/ui/{mute_button,role_card,preset_tile,device_card,qr_card,key_row,failure_card,ask_sheet}.dart`.
 **Gives:** `MuteButton(muted:, enabled:, onTap:)`, `RoleCard(role:, status:, onTap:)`,
 `PresetTile(preset:, running:, onTap:, onLongPress:)`, `DeviceCard(device:, roles:, onTap:)`,
 `QrCard(offer:)`, `FailureCard(failure:, onFix:)`, `Future<bool> ask(context, {title, detail, yes})`.
 One picture shows all of them in every state.
 
-### [ ] S2: Main and Pair
+### [x] S2: Main and Pair
 Scan needs the camera permission sentence first. The six digits fill boxes, accept paste, and send by
 themselves at the sixth. The success moment: the tide fills the card, then Home.
 
-### [ ] S3: Home, Roles, Devices
+### [x] S3: Home, Roles, Devices
 Home's grid is generated from `Device.can` in the prototype's order. Search in Roles finds "camera",
 "webcam" and "video" alike: keep search words with each role in `lib/ui/roles.dart`.
 

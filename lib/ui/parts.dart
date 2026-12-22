@@ -1,2 +1,10 @@
-// Shared UI parts built from packages/yf_kit (populated in task S1).
-library;
+export 'ask_sheet.dart';
+export 'deck_grid.dart';
+export 'device_card.dart';
+export 'failure_card.dart';
+export 'key_row.dart';
+export 'mute_button.dart';
+export 'preset_tile.dart';
+export 'qr_card.dart';
+export 'role_card.dart';
+export 'roles.dart';

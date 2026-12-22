@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:yfph/core/failure.dart';
+export 'package:yfph/core/failure.dart';
 
 enum DeviceKind {
   windows('windows'),

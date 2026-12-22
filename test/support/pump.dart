@@ -5,6 +5,8 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/fake_core.dart';
 
+import 'shots.dart';
+
 /// Pumps [screen] wrapped in `ProviderScope`, `MaterialApp` with `yfTheme`,
 /// and the requested viewport [size], [dark] palette, and [text] scale factor.
 Future<void> pumpScreen(
@@ -17,6 +19,12 @@ Future<void> pumpScreen(
   double pixelRatio = 1.0,
   bool calm = true,
 }) async {
+  await t.runAsync(() async {
+    final loaded = await loadKitFonts();
+    if (loaded) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  });
   final effectiveCore = core ?? FakeCore(delay: Duration.zero);
   t.view
     ..physicalSize = size * pixelRatio
