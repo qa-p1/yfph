@@ -1,0 +1,13 @@
+{
+  "t": "role.state",
+  "role": "camera",
+  "run": "on",
+  "settings": {
+    "res": 1080
+  },
+  "used_by": "Zoom",
+  "problem": {
+    "code": "too_hot",
+    "message": "Your phone is warm, so video quality was lowered."
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "t": "settings.put",
+  "map": {
+    "haptics": true,
+    "theme": "dark"
+  }
+}

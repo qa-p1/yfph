@@ -1,0 +1,14 @@
+{
+  "t": "pair.code",
+  "device": {
+    "id": "pc-1",
+    "name": "Desk PC",
+    "kind": "windows",
+    "addresses": [
+      "192.168.1.10"
+    ],
+    "port": 47110,
+    "session": "sess1234"
+  },
+  "code": "482917"
+}

@@ -1,0 +1,15 @@
+{
+  "t": "hello",
+  "v": 1,
+  "id": "phone-1",
+  "name": "My phone",
+  "kind": "android",
+  "app": "1.0.0",
+  "can": [
+    "camera",
+    "mic",
+    "touchpad",
+    "keyboard",
+    "deck"
+  ]
+}

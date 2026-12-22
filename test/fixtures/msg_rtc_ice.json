@@ -1,0 +1,7 @@
+{
+  "t": "rtc.ice",
+  "s": "cam",
+  "c": "candidate:1 1 udp 1 127.0.0.1 9 typ host",
+  "mid": "0",
+  "line": 0
+}

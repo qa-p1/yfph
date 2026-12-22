@@ -1,0 +1,8 @@
+{
+  "t": "role.change",
+  "phone_id": "phone-1",
+  "role": "mic",
+  "settings": {
+    "muted": true
+  }
+}

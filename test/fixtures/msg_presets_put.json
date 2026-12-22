@@ -1,0 +1,27 @@
+{
+  "t": "presets.put",
+  "presets": [
+    {
+      "id": "meeting",
+      "name": "Meeting",
+      "icon": "videoCamera",
+      "color": "cobalt",
+      "built_in": true,
+      "roles": [
+        {
+          "role": "camera",
+          "settings": {
+            "res": 1080,
+            "fps": 30
+          }
+        },
+        {
+          "role": "mic",
+          "settings": {
+            "denoise": true
+          }
+        }
+      ]
+    }
+  ]
+}

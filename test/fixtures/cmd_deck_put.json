@@ -1,0 +1,91 @@
+{
+  "t": "deck.put",
+  "deck": {
+    "rev": 3,
+    "pages": [
+      {
+        "id": "p_stream",
+        "name": "Streaming",
+        "app": "obs",
+        "buttons": [
+          {
+            "id": "b_live",
+            "label": "Live",
+            "icon": "broadcast",
+            "color": "brick",
+            "alt": {
+              "label": "Offline",
+              "icon": "stop",
+              "color": "night"
+            },
+            "tap": [
+              {
+                "kind": "app",
+                "args": {
+                  "name": "OBS",
+                  "path": "/usr/bin/obs"
+                }
+              },
+              {
+                "kind": "wait",
+                "args": {
+                  "ms": 300
+                }
+              },
+              {
+                "kind": "obs",
+                "args": {
+                  "do": "stream",
+                  "name": "toggle"
+                }
+              }
+            ],
+            "hold": [
+              {
+                "kind": "keys",
+                "args": {
+                  "codes": [
+                    224,
+                    4
+                  ]
+                }
+              }
+            ],
+            "slider": false,
+            "script_allowed": false
+          },
+          {
+            "id": "b_folder",
+            "label": "Work folder",
+            "icon": "folder",
+            "color": "mist",
+            "tap": [],
+            "hold": [],
+            "folder": [
+              {
+                "id": "b_sub",
+                "label": "Website",
+                "icon": "globe",
+                "color": "cobalt",
+                "tap": [
+                  {
+                    "kind": "website",
+                    "args": {
+                      "url": "https://example.com"
+                    }
+                  }
+                ],
+                "hold": [],
+                "slider": false,
+                "script_allowed": false
+              }
+            ],
+            "slider": false,
+            "script_allowed": false
+          }
+        ]
+      }
+    ],
+    "follow_app": true
+  }
+}

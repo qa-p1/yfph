@@ -1,0 +1,7 @@
+{
+  "t": "role.change",
+  "role": "mic",
+  "settings": {
+    "muted": true
+  }
+}

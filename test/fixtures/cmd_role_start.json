@@ -1,0 +1,8 @@
+{
+  "t": "role.start",
+  "phone_id": "phone-1",
+  "role": "camera",
+  "settings": {
+    "res": 1080
+  }
+}
