@@ -1412,6 +1412,7 @@ sealed class WireMessage {
         battery: (json['battery'] as num?)?.toInt(),
         charging: json['charging'] as bool? ?? false,
         hot: json['hot'] as bool? ?? false,
+        cable: json['cable'] as bool? ?? false,
       ),
       'levels' => LevelsMessage(
         role: RoleId.fromWire(json['role'] as String?),
@@ -1941,10 +1942,11 @@ final class ComputerMessage extends WireMessage {
 }
 
 final class PhoneMessage extends WireMessage {
-  const PhoneMessage({this.battery, this.charging = false, this.hot = false});
+  const PhoneMessage({this.battery, this.charging = false, this.hot = false, this.cable = false});
   final int? battery;
   final bool charging;
   final bool hot;
+  final bool cable;
   @override
   String get tag => 'phone';
   @override
@@ -1953,15 +1955,17 @@ final class PhoneMessage extends WireMessage {
     if (battery != null) 'battery': battery,
     'charging': charging,
     'hot': hot,
+    'cable': cable,
   };
   @override
   bool operator ==(Object other) =>
       other is PhoneMessage &&
       other.battery == battery &&
       other.charging == charging &&
-      other.hot == hot;
+      other.hot == hot &&
+      other.cable == cable;
   @override
-  int get hashCode => Object.hash(battery, charging, hot);
+  int get hashCode => Object.hash(battery, charging, hot, cable);
 }
 
 final class LevelsMessage extends WireMessage {

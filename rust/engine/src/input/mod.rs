@@ -3,6 +3,8 @@
 pub mod keymap;
 pub mod linux;
 pub mod macos;
+#[cfg(target_os = "linux")]
+pub mod paste;
 pub mod pen;
 pub mod text;
 pub mod windows;

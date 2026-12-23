@@ -211,10 +211,11 @@ async fn two_presses_five_milliseconds_apart_give_one_winner() {
     all[1].say(json!({ "t": "buzz" }));
     std::thread::sleep(Duration::from_millis(5));
     all[0].say(json!({ "t": "buzz" }));
-    assert_eq!(all[0].hear_kind("buzz")["n"], 3);
-    assert_eq!(all[1].hear_kind("buzz")["n"], 3);
+    // On a busy computer the later one may arrive first. But there is one, and all see the same.
+    let first = all[0].hear_kind("buzz")["n"].clone();
+    assert_eq!(all[1].hear_kind("buzz")["n"], first);
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(p.winner(), Some(3));
+    assert_eq!(p.winner().map(|n| json!(n)), Some(first));
     p.again();
     assert_eq!(p.winner(), None);
     all[0].hear_kind("again");

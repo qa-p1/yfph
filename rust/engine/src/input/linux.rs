@@ -1,17 +1,12 @@
 //! Linux `/dev/uinput` pointer, hi-res scroll, keyboard, and clipboard-fallback Unicode text input (C1/C2).
 
 #[cfg(target_os = "linux")]
-use std::collections::BTreeSet;
-#[cfg(target_os = "linux")]
-use std::io::Write;
-#[cfg(target_os = "linux")]
-use std::process::{Command, Stdio};
-
-#[cfg(target_os = "linux")]
 use evdev::{
     uinput::VirtualDevice, AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode,
     PropType, RelativeAxisCode, UinputAbsSetup,
 };
+#[cfg(target_os = "linux")]
+use std::collections::BTreeSet;
 use yfph_core::error::CoreError;
 #[cfg(target_os = "linux")]
 use yfph_core::model::{MediaKey, MouseButton};
@@ -30,6 +25,7 @@ pub struct LinuxInput {
     notches: (i32, i32),
     spot: Option<VirtualDevice>,
     pen: Option<PenDevice>,
+    paste: super::paste::Paste,
 }
 
 #[cfg(target_os = "linux")]
@@ -81,6 +77,7 @@ impl LinuxInput {
             // Made now, because the desktop needs a moment to see a new device.
             spot: spot_device().map_err(|e| log::warn!("pointer: {e}")).ok(),
             pen: None,
+            paste: super::paste::Paste::default(),
         })
     }
 
@@ -88,72 +85,18 @@ impl LinuxInput {
         let _ = self.dev.emit(events);
     }
 
+    /// No keyboard has every letter, so those that are missing go over the clipboard. What was on it comes back.
     fn paste_unicode(&mut self, s: &str) {
-        // Save current clipboard, paste via Ctrl+V, then restore previous clipboard content.
-        let use_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
-        let prev = if use_wayland {
-            Command::new("wl-paste")
-                .arg("--no-newline")
-                .output()
-                .ok()
-                .map(|o| o.stdout)
-        } else {
-            Command::new("xclip")
-                .args(["-o", "-selection", "clipboard"])
-                .output()
-                .ok()
-                .map(|o| o.stdout)
-        };
-
-        let copied = if use_wayland {
-            Command::new("wl-copy")
-                .stdin(Stdio::piped())
-                .spawn()
-                .ok()
-                .and_then(|mut c| {
-                    c.stdin.take()?.write_all(s.as_bytes()).ok()?;
-                    c.wait().ok()
-                })
-                .is_some()
-        } else {
-            Command::new("xclip")
-                .args(["-i", "-selection", "clipboard"])
-                .stdin(Stdio::piped())
-                .spawn()
-                .ok()
-                .and_then(|mut c| {
-                    c.stdin.take()?.write_all(s.as_bytes()).ok()?;
-                    c.wait().ok()
-                })
-                .is_some()
-        };
-
-        if copied {
-            self.key(0xE0, true); // LCtrl
-            self.key(0x19, true); // V
-            self.key(0x19, false);
-            self.key(0xE0, false);
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            if let Some(old) = prev {
-                if use_wayland {
-                    if let Ok(mut c) = Command::new("wl-copy").stdin(Stdio::piped()).spawn() {
-                        if let Some(mut stdin) = c.stdin.take() {
-                            let _ = stdin.write_all(&old);
-                        }
-                        let _ = c.wait();
-                    }
-                } else if let Ok(mut c) = Command::new("xclip")
-                    .args(["-i", "-selection", "clipboard"])
-                    .stdin(Stdio::piped())
-                    .spawn()
-                {
-                    if let Some(mut stdin) = c.stdin.take() {
-                        let _ = stdin.write_all(&old);
-                    }
-                    let _ = c.wait();
-                }
-            }
+        if let Err(e) = self.paste.put(s) {
+            log::warn!("clipboard: {e}");
+            return;
         }
+        self.key(0xE0, true); // LCtrl
+        self.key(0x19, true); // V
+        self.key(0x19, false);
+        self.key(0xE0, false);
+        // The program in front has to fetch it before the next letters come.
+        std::thread::sleep(std::time::Duration::from_millis(40));
     }
 }
 

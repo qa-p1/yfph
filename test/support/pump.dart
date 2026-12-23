@@ -46,6 +46,8 @@ Future<void> pumpScreen(
             devicePixelRatio: pixelRatio,
             textScaler: TextScaler.linear(text),
             disableAnimations: calm,
+            // Screens that are the whole app follow the system.
+            platformBrightness: dark ? Brightness.dark : Brightness.light,
           ),
           child: RepaintBoundary(child: screen),
         ),

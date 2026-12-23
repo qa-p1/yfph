@@ -14,15 +14,23 @@ class SwatchPicker extends StatelessWidget {
     runSpacing: YfSpace.s,
     children: [
       for (final s in YfSwatch.values)
-        YfPress(
-          onTap: () => onChanged(s.name),
-          selected: s.name == value,
-          label: 'Colour ${s.name}',
-          color: s.color,
-          radius: YfRadii.chip,
-          child: SizedBox.square(
-            dimension: YfSize.minTap,
-            child: s.name == value ? Icon(Ph.check, color: s.on, size: 20) : null,
+        DecoratedBox(
+          position: DecorationPosition.foreground,
+          // The darkest one would not be seen on a dark page.
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(YfRadii.chip),
+            border: Border.all(color: context.yf.line),
+          ),
+          child: YfPress(
+            onTap: () => onChanged(s.name),
+            selected: s.name == value,
+            label: 'Colour ${s.name}',
+            color: s.color,
+            radius: YfRadii.chip,
+            child: SizedBox.square(
+              dimension: YfSize.minTap,
+              child: s.name == value ? Icon(Ph.check, color: s.on, size: 20) : null,
+            ),
           ),
         ),
     ],
