@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>yfph Class View</title>
+  <style>
+    body { margin: 0; background: #090D1A; color: #E8ECFA; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; min-height: 100dvh; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: #131930; font-size: 14px; }
+    main { flex: 1; display: grid; place-items: center; padding: 12px; }
+    img { max-width: 100%; max-height: 85dvh; border-radius: 16px; background: #131930; }
+    .pill { padding: 4px 10px; border-radius: 10px; background: #232F68; color: #B9C5FF; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>yfph — View only</strong>
+    <span class="pill" id="cadence">Waiting…</span>
+  </header>
+  <main>
+    <img id="screen" alt="Shared screen" />
+  </main>
+  <script>
+    (function () {
+      const k = new URLSearchParams(location.search).get('k') || '';
+      const img = document.getElementById('screen');
+      const badge = document.getElementById('cadence');
+      function refresh() {
+        img.src = '/frame.jpg?k=' + encodeURIComponent(k) + '&t=' + Date.now();
+        badge.textContent = 'Live';
+      }
+      refresh();
+      setInterval(refresh, 200);
+    })();
+  </script>
+</body>
+</html>
