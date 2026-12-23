@@ -31,3 +31,21 @@
 ## S9: Presets, PresetEdit, Meeting
 - Implemented `lib/phone/presets/{presets_screen,preset_edit_screen,meeting_screen}.dart` (one-thumb Meeting view hiding Raise hand & Leave call when call app is unknown, growing `MuteButton`; PresetEdit with swatches, role toggles, triggers).
 - Verified `test/phone/presets_test.dart` (320px/1.6x, shots `Presets`, `PresetEdit`, `Meeting-dark` visually matched).
+
+## S10: Settings, .yfph backup zip, and help sheet
+- Implemented `assets/help.json`, `lib/core/backup.dart` (pure-Dart standard ZIP `.yfph` excluding `identity.key`/`trust.json`), `lib/phone/settings/settings_screen.dart`.
+- Verified `test/phone/settings_test.dart` (round-trip backup exclusion, 320px/1.6x, light/dark `Settings` shots visually matched).
+
+## S11: PCPair and Tray
+- Implemented `lib/desk/pair/pc_pair_screen.dart` (`PCPair` with scannable QR, 6-digit code, USB/Wi-Fi readiness, incoming approval banner) and `lib/desk/tray/tray_controller.dart` (`TrayController` + `TrayPopup` with live role indicators, mute, Stop all, Quit).
+- Verified in `test/desk/desk_core_test.dart` and visually matched `PCPair` and `Tray` shots.
+
+## S12: PCHome, PCCameras and PCSound
+- Added `lib/ui/inline_button.dart` (shrink-wrapping 44px button safe in unbounded rows/trailing/actions).
+- Implemented `lib/desk/home/pc_home_screen.dart`, `lib/desk/cameras/pc_cameras_screen.dart`, and `lib/desk/sound/pc_sound_screen.dart` with setup status cards, live previews, audio routing, and `Stop all`.
+- Verified in `test/desk/desk_core_test.dart` and visually matched `PCHome`, `PCCameras`, `PCSound` shots.
+
+## S13: PCDeck, PCInput and PCSettings
+- Implemented `lib/desk/deck/pc_deck_screen.dart`, `lib/desk/input/pc_input_screen.dart`, and `lib/desk/settings/pc_settings_screen.dart`, wired into `lib/app/router.dart` inside `YfShell` at >=860px.
+- Verified in `test/desk/desk_core_test.dart` and `test/app/router_test.dart` (all routes 320×568..1280×800), visually matched `PCDeck`, `PCInput`, `PCSettings` shots.
+

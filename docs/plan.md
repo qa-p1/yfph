@@ -510,16 +510,16 @@ Every row in the picture. Help is `assets/help.json`: problem, system, steps, an
 `SetupItem` whose button to show. Backup writes one `.yfph` file, a zip of the JSON files and pictures,
 without keys or trusted devices.
 
-### [ ] S11: Computer frame, first start and tray
+### [x] S11: Computer frame, first start and tray
 PCPair, `YfShell` with all its pages, the phones at the bottom, the tray menu, start with the
 computer, and remembering the window's place. **Tests also:** closing the window keeps the app in the tray
 and says so once; a second start of the app shows the first one's window.
 
-### [ ] S12: PCHome, PCCameras, PCSound
+### [x] S12: PCHome, PCCameras, PCSound
 **Needs:** M7 for the live picture; use `FakeCore` until then. A virtual camera or mic that needs setup shows
 its card at the top of the page, with the Set up button and then the test.
 
-### [ ] S13: PCDeck and PCInput
+### [x] S13: PCDeck and PCInput
 Drag and drop between the grid, folders and steps, and everything also by keyboard. A hotkey field
 records the next keys, and says when another app has that hotkey.
 
