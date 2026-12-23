@@ -11,6 +11,7 @@ import 'package:yfph/desk/deck/pc_deck_screen.dart';
 import 'package:yfph/desk/home/pc_home_screen.dart';
 import 'package:yfph/desk/input/pc_input_screen.dart';
 import 'package:yfph/desk/pair/pc_pair_screen.dart';
+import 'package:yfph/desk/phone/pc_phone_screen.dart';
 import 'package:yfph/desk/screens/pc_screens_screen.dart';
 import 'package:yfph/desk/settings/pc_settings_screen.dart';
 import 'package:yfph/desk/sound/pc_sound_screen.dart';
@@ -35,6 +36,7 @@ import 'package:yfph/phone/layouts/layouts_screen.dart';
 import 'package:yfph/phone/main/main_screen.dart';
 import 'package:yfph/phone/mic/mic_screen.dart';
 import 'package:yfph/phone/multicam/multicam_screen.dart';
+import 'package:yfph/phone/onpc/on_pc_screen.dart';
 import 'package:yfph/phone/pair/pair_screen.dart';
 import 'package:yfph/phone/party/party_screen.dart';
 import 'package:yfph/phone/presets/meeting_screen.dart';
@@ -81,6 +83,7 @@ const phoneRoutes = <String>[
   '/dictate',
   '/sound',
   '/jog',
+  '/on-pc',
   '/bluetooth',
   '/draw',
   '/gamepad',
@@ -173,6 +176,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       ),
       GoRoute(path: '/sound', builder: (_, _) => const SoundScreen()),
       GoRoute(path: '/jog', builder: (_, _) => const JogScreen()),
+      GoRoute(path: '/on-pc', builder: (_, _) => const OnPcScreen()),
       GoRoute(path: '/bluetooth', builder: (_, _) => const BluetoothScreen()),
       GoRoute(path: '/draw', builder: (_, _) => const DrawScreen()),
       GoRoute(
@@ -222,10 +226,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
           GoRoute(path: '/desk/screens', builder: (_, _) => const PcScreensScreen()),
           GoRoute(path: '/desk/deck', builder: (_, _) => const PcDeckScreen()),
           GoRoute(path: '/desk/input', builder: (_, _) => const PcInputScreen()),
-          GoRoute(
-            path: '/desk/phone',
-            builder: (_, _) => const _PlaceholderScreen(title: 'Phone', desk: true),
-          ),
+          GoRoute(path: '/desk/phone', builder: (_, _) => const PcPhoneScreen()),
           GoRoute(
             path: '/desk/auto',
             builder: (_, _) => const _PlaceholderScreen(title: 'Automations', desk: true),

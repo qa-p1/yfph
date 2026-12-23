@@ -76,7 +76,7 @@ void main() {
   test('C4/C5 bundled JSON assets (shortcuts, deck, presets) parse cleanly', () {
     final shortcuts = jsonDecode(File('assets/shortcuts.json').readAsStringSync()) as Map;
     final apps = shortcuts['apps'] as List;
-    expect(apps.length, 16);
+    expect(apps.length, 20);
     for (final a in apps.cast<Map>()) {
       expect((a['doc_url'] as String).startsWith('https://'), isTrue);
     }

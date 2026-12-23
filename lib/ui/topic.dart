@@ -7,6 +7,8 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/talk.dart';
 
+export 'package:yfph/core/talk.dart' show JsonReads;
+
 /// The computer this phone talks to, or this computer itself, when it can be reached.
 final reachableProvider = Provider<String?>((ref) {
   final core = ref.watch(coreProvider);
@@ -45,26 +47,6 @@ class TopicNotifier extends Notifier<Map<String, Object?>?> {
 
   /// Shows a change at once, before the computer confirms it.
   void show(Map<String, Object?> patch) => state = {...?state, ...patch};
-}
-
-extension JsonReads on Map<String, Object?> {
-  String str(String k, [String or = '']) => switch (this[k]) {
-    final String s => s,
-    _ => or,
-  };
-  double num0(String k, [double or = 0]) => switch (this[k]) {
-    final num n => n.toDouble(),
-    _ => or,
-  };
-  bool yes(String k, {bool or = false}) => switch (this[k]) {
-    final bool b => b,
-    _ => or,
-  };
-  List<Map<String, Object?>> maps(String k) => [
-    if (this[k] case final List<Object?> l)
-      for (final e in l)
-        if (e is Map) {for (final x in e.entries) '${x.key}': x.value},
-  ];
 }
 
 /// Sends a file to the computer in parts and gives back the name to take it by.

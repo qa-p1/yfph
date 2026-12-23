@@ -15,7 +15,6 @@ import 'package:yfph/core/talk.dart';
 import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/landscape.dart';
 import 'package:yfph/ui/parts.dart';
-import 'package:yfph/ui/type_bar.dart';
 
 /// The computer's screen in the hand (`Remote.png`, always dark): touch it, or slide below it.
 class RemoteScreen extends ConsumerStatefulWidget {

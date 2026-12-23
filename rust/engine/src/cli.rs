@@ -77,8 +77,15 @@ pub fn parse_role(name: &str) -> Result<RoleId, String> {
         ("watch", "Watch"),
         ("scan", "Scan"),
         ("dictate", "Dictate"),
-        ("midi", "MIDI"),
+        ("pads", "Pads"),
         ("avatar", "Avatar"),
+        ("media", "Media keys"),
+        ("party", "Party"),
+        ("remote", "Remote"),
+        ("stream", "Stream"),
+        ("wall", "Wall"),
+        ("shoot", "Shoot"),
+        ("access", "Access"),
     ];
     match resolve_name(name, &candidates) {
         MatchResult::Found(id) => serde_json::from_str::<RoleId>(&format!("\"{id}\""))

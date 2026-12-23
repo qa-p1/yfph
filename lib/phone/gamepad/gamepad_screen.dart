@@ -57,7 +57,9 @@ class _Top extends ConsumerWidget {
     final pc = state.devices.where((d) => d.active && d.kind.isComputer).firstOrNull;
     final role = ref.myRole(RoleId.gamepad);
     final ping = pc?.pingMs;
+    final bluetooth = ref.watch(bluetoothProvider).inUse;
     final note = switch (role) {
+      _ when bluetooth != null => 'Bluetooth gamepad for ${bluetooth.name}',
       RoleStatus(:final problem?) => problem.message,
       _ when pc == null || pc.link != LinkStatus.connected => 'Not connected to a computer',
       _ when pc.kind == DeviceKind.macos => 'A Mac gets keys and mouse, not a controller',
@@ -156,6 +158,8 @@ class _PadControlsState extends ConsumerState<PadControls> with WidgetsBindingOb
   }
 
   Future<void> _start() async {
+    // A Bluetooth gamepad needs nothing on the other side.
+    if (ref.read(bluetoothProvider).inUse != null) return;
     try {
       await _core.run(StartRole(_core.now.me.id, RoleId.gamepad, {'layout': widget.layoutId}));
     } on AppFailure {

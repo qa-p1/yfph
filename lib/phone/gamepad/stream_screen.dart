@@ -16,7 +16,6 @@ import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/landscape.dart';
 import 'package:yfph/ui/parts.dart';
 import 'package:yfph/ui/sample_game.dart';
-import 'package:yfph/ui/type_bar.dart';
 
 /// The computer's game on the phone, with the gamepad on top and its sound (`Stream.png`).
 class StreamScreen extends ConsumerStatefulWidget {

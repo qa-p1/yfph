@@ -81,10 +81,15 @@ impl PreviewEncoder {
 
 /// Scales an I420 frame down to at most 640 px wide and converts BT.601 YUV -> RGBA.
 pub fn i420_to_preview_rgba(device_id: &DeviceId, frame: &Frame) -> PreviewFrame {
+    i420_to_rgba(device_id, frame, MAX_PREVIEW_WIDTH)
+}
+
+/// The same for pictures at most `most` wide.
+pub fn i420_to_rgba(device_id: &DeviceId, frame: &Frame, most: u32) -> PreviewFrame {
     let sw = frame.width.max(1);
     let sh = frame.height.max(1);
-    let (dw, dh) = if sw > MAX_PREVIEW_WIDTH {
-        let w = MAX_PREVIEW_WIDTH;
+    let (dw, dh) = if sw > most {
+        let w = most;
         let h = ((sh as u64 * w as u64) / sw as u64).max(1) as u32;
         (w, h)
     } else {

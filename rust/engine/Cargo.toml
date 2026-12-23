@@ -21,6 +21,7 @@ if-addrs = "0.16"
 nnnoiseless = { version = "0.5", default-features = false }
 openh264 = "0.9"
 opus = "0.4"
+mp4 = "0.14"
 oxideav-vp8 = { version = "0.2", default-features = false }
 rand = "0.8"
 rtrb = "0.4"
@@ -44,18 +45,20 @@ chrono-tz = "0.10.4"
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"
 libc = "0.2"
-x11rb = { version = "0.13", features = ["composite", "damage", "randr", "shm", "xfixes"] }
+x11rb = { version = "0.13", features = ["composite", "damage", "randr", "shape", "shm", "xfixes"] }
 zbus = { version = "5", default-features = false, features = ["tokio", "blocking-api"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 dispatch2 = "0.3"
 objc2 = "0.6"
+objc2-app-kit = "0.3"
 objc2-core-foundation = "0.3"
 objc2-core-graphics = "0.3"
 objc2-core-media = "0.3"
 objc2-core-video = "0.3"
 objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"
 objc2-screen-capture-kit = "0.3"
 
 [target.'cfg(target_os = "windows")'.dependencies]

@@ -52,6 +52,7 @@ class _YfphAppState extends ConsumerState<YfphApp> {
       builder: (context, child) {
         final page = Duties(
           messenger: _messenger,
+          navigator: _router?.routerDelegate.navigatorKey,
           open: (page) {
             final r = _router;
             if (r == null) return;

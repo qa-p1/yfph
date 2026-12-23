@@ -177,6 +177,10 @@ impl CamOut {
         }
     }
 
+    pub fn is_watched(&self, id: &DeviceId) -> bool {
+        lock(&self.shared.watched).values().any(|w| w.contains(id))
+    }
+
     /// The finished picture, for recording and streaming.
     pub fn picture(&self) -> watch::Receiver<Option<Arc<Frame>>> {
         self.picture.clone()

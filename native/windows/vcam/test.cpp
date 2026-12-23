@@ -40,9 +40,9 @@ struct Sender {
     static DWORD WINAPI run(void* me) {
         auto& on = static_cast<Sender*>(me)->on;
         const uint32_t w = 640, h = 360;
-        std::vector<uint8_t> i420(w * h * 3 / 2, 200);
-        std::fill(i420.begin() + w * h, i420.begin() + w * h * 5 / 4, 90);
-        std::fill(i420.begin() + w * h * 5 / 4, i420.end(), 160);
+        std::vector<uint8_t> i420(w * h * 3 / 2, uint8_t{200});
+        std::fill(i420.begin() + w * h, i420.begin() + w * h * 5 / 4, uint8_t{90});
+        std::fill(i420.begin() + w * h * 5 / 4, i420.end(), uint8_t{160});
         const uint32_t head[] = {0x48504659, w, h, uint32_t(i420.size())};
         while (on) {
             HANDLE p = CreateNamedPipeW(L"\\\\.\\pipe\\yfph-cam", PIPE_ACCESS_OUTBOUND, PIPE_TYPE_BYTE | PIPE_WAIT, 8,

@@ -28,8 +28,8 @@ class FakeCore implements CoreApi {
   final List<InputEvent> recordedInputs = [];
 
   /// Lets the other side tell something by itself.
-  void say(String topic, Map<String, Object?> v) =>
-      emitEvent(ToldEvent(from: 'pc', topic: topic, v: v));
+  void say(String topic, Map<String, Object?> v, [String from = 'pc']) =>
+      emitEvent(ToldEvent(from: from, topic: topic, v: v));
 
   /// What the other side answers, by topic. Tests add their own.
   final Map<String, Answer> answers = fakeAnswers();
@@ -391,7 +391,7 @@ class FakeCore implements CoreApi {
           link: LinkStatus.connected,
           battery: 64,
           via: 'Wi-Fi',
-          can: _allPhoneRoles.difference({RoleId.phoneSound}),
+          can: _allPhoneRoles.difference({RoleId.phoneSound, RoleId.phoneScreen}),
         ),
       ],
       found: const [
@@ -715,6 +715,11 @@ class FakeCore implements CoreApi {
               },
             ),
           );
+        }
+        if (topic == 'phone.notes' && v['on'] == true) {
+          for (final n in fakeNotes) {
+            say('note', n, to);
+          }
         }
         final answer = answers[topic]?.call(v);
         if (answer != null) {

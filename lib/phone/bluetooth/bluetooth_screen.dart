@@ -1,37 +1,80 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/bluetooth_keyboard.dart';
-import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/ui/parts.dart';
 
-/// No-install Bluetooth HID mode screen (`Bluetooth.png`, light & dark, Android only, K2).
+/// The phone as a normal Bluetooth keyboard and mouse (`Bluetooth.png`, Android only).
 class BluetoothScreen extends ConsumerStatefulWidget {
-  const BluetoothScreen({super.key, this.oemSupported = true});
-
-  final bool oemSupported;
+  const BluetoothScreen({super.key});
 
   @override
   ConsumerState<BluetoothScreen> createState() => _BluetoothScreenState();
 }
 
 class _BluetoothScreenState extends ConsumerState<BluetoothScreen> {
-  bool _advertising = true;
-  String _activeHost = 'Living room TV';
+  String? _joining;
+
+  BluetoothKeyboard get _keyboard => ref.read(bluetoothProvider.notifier).keyboard;
+
+  Future<void> _switch(bool on) async {
+    if (!on) return _keyboard.hide();
+    await _keyboard.show();
+    if (_keyboard.state != HidState.denied) return;
+    final got = await [Permission.bluetoothConnect, Permission.bluetoothAdvertise].request();
+    if (got.values.every((s) => s.isGranted)) await _keyboard.show();
+  }
+
+  Future<void> _use(HidLink to) async {
+    setState(() => _joining = to.address);
+    final asked = await _keyboard.connect(to);
+    // The answer comes as a change of the list, or not at all.
+    if (asked) await Future<void>.delayed(const Duration(seconds: 8));
+    if (!mounted) return;
+    setState(() => _joining = null);
+    if (ref.read(bluetoothProvider).inUse?.address != to.address) {
+      say(context, '${to.name} did not answer. Pair with this phone again from its own settings.');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.yf;
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
-    final isAndroid = state.me.kind == DeviceKind.android;
+    final now = ref.watch(bluetoothProvider);
+    final android = ref.live.me.kind == DeviceKind.android;
+    final why = switch (now.state) {
+      _ when !android => (
+        'Android only',
+        'iPhone and iPad do not let apps act as a Bluetooth keyboard.',
+      ),
+      HidState.byMaker => (
+        'Your phone’s maker turned this off',
+        'Use yfph on the computer instead, over Wi-Fi or USB.',
+      ),
+      HidState.old => ('This needs Android 9 or newer', 'Use yfph on the computer instead.'),
+      HidState.bluetoothOff => ('Bluetooth is off', 'Switch it on, then try again.'),
+      HidState.denied => (
+        'yfph may not use Bluetooth yet',
+        'Allow “Nearby devices” for yfph, then try again.',
+      ),
+      _ => null,
+    };
+    final can = android && now.state != HidState.byMaker && now.state != HidState.old;
+    final used = now.inUse;
 
     return YfPage(
       title: 'No-install mode',
       actions: const [YfPill('Android only')],
+      bottom: YfPrimaryButton(
+        label: used == null ? 'Open touchpad' : 'Open touchpad for ${used.name}',
+        onTap: used == null ? null : () => unawaited(context.push('/touchpad')),
+      ),
       children: [
-        // Hero explanation card
         YfCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -40,57 +83,69 @@ class _BluetoothScreenState extends ConsumerState<BluetoothScreen> {
               const YfBadge(Ph.bluetooth, size: 56, filled: true),
               Text('Works on any computer or TV', style: YfType.headline.copyWith(color: p.ink)),
               Text(
-                'Your phone pairs as a normal Bluetooth keyboard and mouse. Nothing to install on the other side.',
+                'Your phone pairs as a normal Bluetooth keyboard and mouse. Nothing to install on '
+                'the other side.',
                 style: YfType.body.copyWith(color: p.inkSoft),
               ),
             ],
           ),
         ),
-
-        if (!isAndroid)
+        if (why case (final title, final detail))
           YfCard(
             color: p.warnSoft,
-            child: const YfRow(
-              icon: Ph.info,
-              title: 'Android only',
-              detail: 'iPhone and iPad do not allow apps to act as a Bluetooth keyboard.',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: YfSpace.m,
+              children: [
+                YfRow(icon: Ph.warning, title: title, detail: detail),
+                if (now.state == HidState.denied)
+                  const YfQuietButton(
+                    label: 'Open settings',
+                    icon: Ph.gearSix,
+                    onTap: openAppSettings,
+                  ),
+              ],
             ),
-          )
-        else if (!widget.oemSupported)
-          YfCard(
-            color: p.warnSoft,
-            child: const YfRow(
-              icon: Ph.warning,
-              title: BluetoothKeyboard.oemDisabledMessage,
-              detail: 'Pair with yfph on your computer over Wi-Fi or USB instead.',
-            ),
-          )
-        else
+          ),
+        if (can)
           YfCard.rows([
             YfSwitchRow(
               icon: Ph.bluetooth,
               title: 'Show up as “yfph keyboard”',
-              value: _advertising,
-              onChanged: (v) => setState(() => _advertising = v),
+              detail: switch (now.state) {
+                HidState.starting => 'Asking your phone…',
+                HidState.on when used == null && now.links.isEmpty =>
+                  'Now make this phone visible and pair from the other device',
+                _ => null,
+              },
+              value: now.state == HidState.on || now.state == HidState.starting,
+              onChanged: now.state == HidState.starting ? null : (v) => unawaited(_switch(v)),
             ),
-            YfRow(
-              icon: Ph.television,
-              title: 'Living room TV',
-              detail: _activeHost == 'Living room TV' ? 'Connected' : 'Tap to use',
-              trailing: _activeHost == 'Living room TV'
-                  ? const YfPill('In use', accent: true)
-                  : null,
-              onTap: () => setState(() => _activeHost = 'Living room TV'),
-            ),
-            YfRow(
-              icon: Ph.laptop,
-              title: 'Work laptop',
-              detail: _activeHost == 'Work laptop' ? 'Connected' : 'Last used Tuesday',
-              trailing: _activeHost == 'Work laptop' ? const YfPill('In use', accent: true) : null,
-              onTap: () => setState(() => _activeHost = 'Work laptop'),
-            ),
+            if (now.state == HidState.on) ...[
+              for (final l in now.links)
+                YfRow(
+                  icon: l.tv ? Ph.television : Ph.laptop,
+                  title: l.name,
+                  detail: l.connected
+                      ? 'Connected'
+                      : _joining == l.address
+                      ? 'Connecting…'
+                      : 'Paired with this phone',
+                  trailing: l.connected
+                      ? const YfPill('In use', accent: true)
+                      : Icon(Ph.caretRight, size: 18, color: p.inkFaint),
+                  onTap: l.connected || _joining != null ? null : () => unawaited(_use(l)),
+                ),
+              YfRow(
+                icon: Ph.plus,
+                title: 'Pair another device',
+                detail:
+                    'Makes this phone visible for 5 minutes. Pick it there in the Bluetooth '
+                    'settings.',
+                onTap: () => unawaited(_keyboard.visible()),
+              ),
+            ],
           ]),
-
         const YfSection('What works this way'),
         YfCard.rows([
           const YfRow(icon: Ph.check, title: 'Touchpad, keyboard, media keys'),
@@ -105,15 +160,9 @@ class _BluetoothScreenState extends ConsumerState<BluetoothScreen> {
             detail: 'These need yfph on the computer',
           ),
         ]),
-
         Text(
-          'Some phone makers switch this feature off. yfph checks when you open this page.',
+          'Some phone makers switch this feature off. yfph checks when you turn it on.',
           style: YfType.caption.copyWith(color: p.inkSoft),
-        ),
-
-        YfPrimaryButton(
-          label: 'Open touchpad',
-          onTap: isAndroid && widget.oemSupported ? () => context.push('/touchpad') : null,
         ),
       ],
     );

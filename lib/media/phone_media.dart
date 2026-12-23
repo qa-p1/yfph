@@ -4,6 +4,7 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yfph/core/commands.dart';
+import 'package:yfph/core/bluetooth_keyboard.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/phone_system.dart';
 import 'package:yfph/core/real_core.dart';
@@ -13,6 +14,8 @@ import 'package:yfph/media/care.dart';
 import 'package:yfph/media/mic_sender.dart';
 import 'package:yfph/media/pad_sender.dart';
 import 'package:yfph/media/phone_audio.dart';
+import 'package:yfph/media/phone_cast.dart';
+import 'package:yfph/media/phone_desk.dart';
 import 'package:yfph/media/screen_player.dart';
 import 'package:yfph/media/sound_player.dart';
 
@@ -32,7 +35,9 @@ final careNoticeProvider = Provider<String?>((ref) {
 /// Connects the phone's camera, mic, speaker and controller with the core, keeps them running in the
 /// background, and goes easy on battery and heat.
 class PhoneMedia with WidgetsBindingObserver {
-  PhoneMedia(this.core, {PhoneSystem? system}) : system = system ?? PhoneSystem.instance {
+  PhoneMedia(this.core, {PhoneSystem? system, BluetoothKeyboard? bluetooth})
+    : system = system ?? PhoneSystem.instance,
+      bluetooth = bluetooth ?? BluetoothKeyboard.instance {
     final audio = PhoneAudio();
     camera = CameraSender(core);
     mic = MicSender(core, audio: audio, headphones: this.system.headphones);
@@ -40,6 +45,20 @@ class PhoneMedia with WidgetsBindingObserver {
     pad = PadSender(core);
     screens = {for (final r in screenStreams.keys) r: ScreenPlayer(core, r)};
     [camera, mic, sound, pad, ...screens.values].forEach(core.addDriver);
+    if (core.deviceKind == DeviceKind.android) {
+      Future<void> stop(RoleId r) => core.run(StopRole(core.now.me.id, r));
+      core
+        ..addDriver(PhoneScreenSender(core, allow: background.allowCast, onEnded: stop))
+        ..addDriver(PhoneSoundSender(core, allow: background.allowCast, onEnded: stop));
+    }
+    desk = PhoneDesk(core, this.system);
+    this.bluetooth.addListener(_onBluetooth);
+    core.watchForeground(
+      () =>
+          (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
+          AppLifecycleState.resumed,
+      _askToOpen,
+    );
   }
 
   final RealCore core;
@@ -48,6 +67,9 @@ class PhoneMedia with WidgetsBindingObserver {
   late final MicSender mic;
   late final SoundPlayer sound;
   late final PadSender pad;
+
+  /// This phone on the screen of the computer.
+  late final PhoneDesk desk;
 
   /// The screens of the computer, by the role that shows them.
   late final Map<RoleId, ScreenPlayer> screens;
@@ -123,11 +145,37 @@ class PhoneMedia with WidgetsBindingObserver {
     await camera.change(care.cameraOverrides ?? _settings(RoleId.camera));
   }
 
+  /// A computer wants the camera while another app is open. A notification brings the person back.
+  Future<void> _askToOpen(RoleId role) async {
+    final pc = core.now.devices.where((d) => d.kind.isComputer && d.active).firstOrNull;
+    await system.call<void>('nudge', {
+      'title': '${pc?.name ?? 'Your computer'} wants to use this phone',
+      'text': 'Tap to open yfph and go on.',
+    });
+  }
+
+  /// The phone as a Bluetooth keyboard and gamepad.
+  final BluetoothKeyboard bluetooth;
+
+  void _onBluetooth() {
+    final on = bluetooth.inUse != null;
+    core.inputElsewhere = on ? bluetooth.send : null;
+    pad.elsewhere = on ? bluetooth.sendPad : null;
+  }
+
   /// iPhone stops the camera of an app that is not on the screen. The computer is told, and the
   /// camera comes back by itself.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (core.deviceKind != DeviceKind.ios) return;
+    if (core.deviceKind == DeviceKind.android) {
+      if (state != AppLifecycleState.resumed) return;
+      unawaited(system.call<void>('nudge', null));
+      final mine = core.now.roles[core.now.me.id] ?? const <RoleId, RoleStatus>{};
+      for (final e in mine.entries) {
+        if (e.value.run == RoleRun.paused) unawaited(core.resumeRole(e.key));
+      }
+      return;
+    }
     final on = core.now.roles[core.now.me.id]?[RoleId.camera]?.run == RoleRun.on;
     if (state == AppLifecycleState.paused && on) {
       _pausedByLeaving = true;
@@ -142,5 +190,7 @@ class PhoneMedia with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _look?.cancel();
     unawaited(_states?.cancel());
+    desk.dispose();
+    bluetooth.removeListener(_onBluetooth);
   }
 }

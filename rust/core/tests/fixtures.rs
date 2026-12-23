@@ -385,6 +385,7 @@ fn enum_wire_names_match_spec() {
         (RoleId::Gamepad, "gamepad"),
         (RoleId::PcSound, "pc_sound"),
         (RoleId::PhoneSound, "phone_sound"),
+        (RoleId::PhoneScreen, "phone_screen"),
         (RoleId::Party, "party"),
         (RoleId::Screen, "screen"),
         (RoleId::Remote, "remote"),

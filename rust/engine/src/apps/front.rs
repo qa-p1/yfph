@@ -11,8 +11,26 @@ pub struct FrontApp {
     pub title: String,
 }
 
-/// Polls the system for the currently focused window/application.
+/// The program in front. A call in a browser tab counts as the call.
 pub fn current_front_app() -> Option<FrontApp> {
+    front().map(call_in_a_tab)
+}
+
+fn call_in_a_tab(f: FrontApp) -> FrontApp {
+    let t = &f.title;
+    let meet = t.starts_with("Meet - ") || t.starts_with("Meet – ") || t.starts_with("Google Meet");
+    if !meet {
+        return f;
+    }
+    FrontApp {
+        id: "meet".to_owned(),
+        name: "Google Meet".to_owned(),
+        title: f.title,
+    }
+}
+
+/// Asks the system for the window that is used.
+fn front() -> Option<FrontApp> {
     #[cfg(target_os = "linux")]
     {
         linux_front_app()
@@ -171,36 +189,57 @@ fn macos_front_app() -> Option<FrontApp> {
 
 #[cfg(target_os = "windows")]
 fn windows_front_app() -> Option<FrontApp> {
-    use std::ffi::c_void;
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+    };
 
-    #[link(name = "user32")]
-    extern "system" {
-        fn GetForegroundWindow() -> *mut c_void;
-        fn GetWindowTextW(hwnd: *mut c_void, lp_string: *mut u16, n_max_count: i32) -> i32;
-    }
-
-    // SAFETY: `GetForegroundWindow` returns an opaque HWND (possibly null); `GetWindowTextW` writes at most `buf.len()` UTF-16 units.
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        if hwnd.is_null() {
+    // SAFETY: the window may close at any time, then the calls fail and give nothing. Each buffer
+    // is handed over with its size, and the process is closed again.
+    let (title, path) = unsafe {
+        let win = GetForegroundWindow();
+        if win.is_invalid() {
             return None;
         }
-        let mut buf = [0u16; 256];
-        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-        if len <= 0 {
-            return None;
+        let mut buf = [0u16; 512];
+        let n = GetWindowTextW(win, &mut buf).max(0) as usize;
+        let title = String::from_utf16_lossy(&buf[..n]);
+        let mut pid = 0;
+        GetWindowThreadProcessId(win, Some(&mut pid));
+        let mut path = String::new();
+        if let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut n = buf.len() as u32;
+            if QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n)
+                .is_ok()
+            {
+                path = String::from_utf16_lossy(&buf[..n as usize]);
+            }
+            let _ = CloseHandle(p);
         }
-        let title = String::from_utf16_lossy(&buf[..len as usize]);
-        let id = title
-            .rsplit(" - ")
-            .next()
-            .unwrap_or(&title)
-            .trim()
-            .to_lowercase();
-        Some(FrontApp {
-            id: id.clone(),
-            name: id,
-            title,
-        })
+        (title, path)
+    };
+    let id = path.rsplit('\\').next().unwrap_or_default().to_lowercase();
+    let name = title
+        .rsplit(" - ")
+        .next()
+        .unwrap_or(&title)
+        .trim()
+        .to_owned();
+    if id.is_empty() && name.is_empty() {
+        return None;
     }
+    Some(FrontApp {
+        name: if name.is_empty() {
+            id.trim_end_matches(".exe").to_owned()
+        } else {
+            name
+        },
+        id,
+        title,
+    })
 }

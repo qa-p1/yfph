@@ -1,141 +1,239 @@
-//! Click-through presentation overlay (G3): Laser, Spotlight, Magnify, Ink.
+//! Laser, spotlight, magnifying glass and pen over the slides.
+//!
+//! The see-through window lives in a program of its own, `yfph-engine overlay`, because a Mac only
+//! lets the first thread of a program have windows, and because a window that hangs must not stop
+//! the engine. It is told what to show in lines on its input:
+//!
+//! `at X Y W H`, `laser X Y`, `spot X Y`, `lens X Y`, `hide`, `ink X Y NEW`, `clear`,
+//! `still W H PATH`. Places go from 0 to 1. It ends with its input.
 
-pub mod linux;
-pub mod macos;
-pub mod windows;
+#[cfg(target_os = "macos")]
+mod macos;
+pub mod paint;
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "linux")]
+mod x11;
 
-use serde::{Deserialize, Serialize};
+use std::io::{BufRead, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
 
-/// Presentation overlay modes from G3.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OverlayKind {
-    Laser,
-    Spotlight,
-    Magnify,
-    Ink,
+use crate::media::screen::Display;
+use paint::{Paint, Pointer, Still};
+
+/// The place on the desktop that the window covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spot {
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
 }
 
-/// Active overlay visual state sent to the OS window layer.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct OverlayState {
-    pub visible: bool,
-    pub kind: Option<OverlayKind>,
-    pub x: f32,
-    pub y: f32,
-    pub ink_points: Vec<(f32, f32)>,
+/// Does what one line says. False when it is not known.
+pub fn follow(p: &mut Paint, line: &str) -> bool {
+    let mut words = line.split(' ');
+    let what = words.next().unwrap_or_default();
+    let mut num = || words.next().and_then(|w| w.parse::<f32>().ok());
+    let pointer = match what {
+        "laser" => Pointer::Laser,
+        "spot" => Pointer::Spotlight,
+        "lens" => Pointer::Lens,
+        "hide" => {
+            p.point(None);
+            return true;
+        }
+        "clear" => {
+            p.clear_ink();
+            return true;
+        }
+        "ink" => {
+            let (Some(x), Some(y), Some(new)) = (num(), num(), num()) else {
+                return false;
+            };
+            p.draw(x, y, new != 0.0);
+            return true;
+        }
+        "still" => {
+            let (Some(w), Some(h)) = (num(), num()) else {
+                return false;
+            };
+            let path = words.collect::<Vec<_>>().join(" ");
+            let (w, h) = (w as usize, h as usize);
+            let rgb = std::fs::read(&path).unwrap_or_default();
+            // It was only for us.
+            let _ = std::fs::remove_file(path);
+            if w == 0 || rgb.len() != w * h * 3 {
+                return false;
+            }
+            p.set_still(Still { w, h, rgb });
+            return true;
+        }
+        _ => return false,
+    };
+    let (Some(x), Some(y)) = (num(), num()) else {
+        return false;
+    };
+    p.point(Some((pointer, x, y)));
+    true
 }
 
-impl Default for OverlayState {
-    fn default() -> Self {
-        Self {
-            visible: false,
-            kind: None,
-            x: 0.5,
-            y: 0.5,
-            ink_points: Vec::new(),
+/// Waits a little for lines and follows all that are there. False when no more will come.
+fn follow_all(p: &mut Paint, lines: &Receiver<String>, wait: Duration) -> bool {
+    match lines.recv_timeout(wait) {
+        Ok(l) => {
+            follow(p, &l);
+            while let Ok(l) = lines.try_recv() {
+                follow(p, &l);
+            }
+            true
+        }
+        Err(RecvTimeoutError::Timeout) => true,
+        Err(RecvTimeoutError::Disconnected) => false,
+    }
+}
+
+/// The program itself. Exit code 2: this desktop has no see-through windows.
+pub fn run() -> i32 {
+    let mut first = String::new();
+    let input = std::io::stdin();
+    if input.lock().read_line(&mut first).is_err() {
+        return 1;
+    }
+    let n: Vec<i32> = first
+        .split_whitespace()
+        .skip(1)
+        .filter_map(|w| w.parse().ok())
+        .collect();
+    let [x, y, w, h] = n[..] else { return 1 };
+    let (Ok(w), Ok(h)) = (u32::try_from(w), u32::try_from(h)) else {
+        return 1;
+    };
+    if w == 0 || h == 0 || w > 16_384 || h > 16_384 {
+        return 1;
+    }
+    let spot = Spot { x, y, w, h };
+    let (tx, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for l in std::io::stdin().lock().lines() {
+            let Ok(l) = l else { return };
+            if tx.send(l).is_err() {
+                return;
+            }
+        }
+    });
+    let paint = Paint::new(w, h);
+    #[cfg(target_os = "linux")]
+    let done = x11::run(spot, paint, &lines);
+    #[cfg(target_os = "windows")]
+    let done = windows::run(spot, paint, &lines);
+    #[cfg(target_os = "macos")]
+    let done = macos::run(spot, paint, &lines);
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    let done = {
+        let _ = (spot, paint, lines);
+        Err("not on this system".to_owned())
+    };
+    match done {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("overlay: {e}");
+            2
         }
     }
 }
 
-/// Platform click-through overlay backend.
-pub trait OverlayBackend: Send {
-    fn supported(&self) -> bool;
-    fn apply(&mut self, state: &OverlayState);
+/// The program from the side of the engine. It ends when this is dropped.
+pub struct Overlay {
+    child: Child,
+    to: Option<ChildStdin>,
+    pub display: Display,
 }
 
-/// In-memory recording overlay backend used in tests and headless systems.
-#[derive(Default)]
-pub struct RecordingOverlayBackend {
-    pub supported: bool,
-    pub history: Vec<OverlayState>,
+impl Overlay {
+    pub fn open(program: &Path, display: &Display) -> std::io::Result<Self> {
+        let mut cmd = Command::new(program);
+        cmd.arg("overlay")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW: otherwise a black window flashes up.
+            cmd.creation_flags(0x0800_0000);
+        }
+        let mut child = cmd.spawn()?;
+        let mut me = Self {
+            to: child.stdin.take(),
+            child,
+            display: display.clone(),
+        };
+        let d = display;
+        me.say(&format!("at {} {} {} {}", d.x, d.y, d.width, d.height));
+        Ok(me)
+    }
+
+    /// False when it is not there any more.
+    pub fn say(&mut self, line: &str) -> bool {
+        self.to
+            .as_mut()
+            .is_some_and(|t| writeln!(t, "{line}").and_then(|()| t.flush()).is_ok())
+    }
+
+    /// Why it ended: 2 means that this desktop cannot do it. None while it runs.
+    pub fn ended(&mut self) -> Option<i32> {
+        self.child
+            .try_wait()
+            .ok()
+            .flatten()
+            .map(|s| s.code().unwrap_or(1))
+    }
 }
 
-impl RecordingOverlayBackend {
-    pub fn new(supported: bool) -> Self {
-        Self {
-            supported,
-            history: Vec::new(),
+impl Drop for Overlay {
+    fn drop(&mut self) {
+        self.to = None;
+        for _ in 0..20 {
+            if self.ended().is_some() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
-impl OverlayBackend for RecordingOverlayBackend {
-    fn supported(&self) -> bool {
-        self.supported
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    fn apply(&mut self, state: &OverlayState) {
-        self.history.push(state.clone());
-    }
-}
-
-/// High-level presentation overlay controller (`show`, `move_to`, `clear`).
-pub struct Overlay<B: OverlayBackend> {
-    backend: B,
-    state: OverlayState,
-}
-
-impl<B: OverlayBackend> Overlay<B> {
-    pub fn new(backend: B) -> Self {
-        Self {
-            backend,
-            state: OverlayState::default(),
+    #[test]
+    fn lines_are_followed() {
+        let mut p = Paint::new(64, 36);
+        for l in [
+            "laser 0.5 0.5",
+            "hide",
+            "ink 0.1 0.1 1",
+            "ink 0.2 0.1 0",
+            "clear",
+        ] {
+            assert!(follow(&mut p, l), "{l}");
         }
-    }
-
-    pub fn supported(&self) -> bool {
-        self.backend.supported()
-    }
-
-    pub fn state(&self) -> &OverlayState {
-        &self.state
-    }
-
-    pub fn backend(&self) -> &B {
-        &self.backend
-    }
-
-    pub fn show(&mut self, kind: OverlayKind) {
-        if !self.backend.supported() {
-            return;
+        for l in [
+            "",
+            "laser",
+            "laser a b",
+            "ink 1 1",
+            "still 2 2 /nowhere",
+            "dance",
+        ] {
+            assert!(!follow(&mut p, l), "{l}");
         }
-        self.state.visible = true;
-        self.state.kind = Some(kind);
-        if kind != OverlayKind::Ink {
-            self.state.ink_points.clear();
-        }
-        self.backend.apply(&self.state);
-    }
-
-    pub fn move_to(&mut self, x: f32, y: f32) {
-        if !self.state.visible {
-            return;
-        }
-        self.state.x = x.clamp(0.0, 1.0);
-        self.state.y = y.clamp(0.0, 1.0);
-        if self.state.kind == Some(OverlayKind::Ink) {
-            self.state.ink_points.push((self.state.x, self.state.y));
-        }
-        self.backend.apply(&self.state);
-    }
-
-    pub fn clear(&mut self) {
-        if !self.state.visible && self.state.ink_points.is_empty() {
-            return;
-        }
-        self.state.visible = false;
-        self.state.kind = None;
-        self.state.ink_points.clear();
-        self.backend.apply(&self.state);
-    }
-
-    /// Always clears overlay when the Slides role stops or the peer link drops.
-    pub fn on_role_stopped(&mut self) {
-        self.clear();
-    }
-
-    pub fn on_link_lost(&mut self) {
-        self.clear();
+        assert!(p.is_blank());
     }
 }

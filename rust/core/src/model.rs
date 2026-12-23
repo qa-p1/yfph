@@ -55,6 +55,8 @@ pub enum RoleId {
     Gamepad,
     PcSound,
     PhoneSound,
+    /// The phone's own screen, seen and used on the computer.
+    PhoneScreen,
     Party,
     Screen,
     Remote,

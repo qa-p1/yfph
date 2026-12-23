@@ -9,6 +9,7 @@ import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/gestures.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/core/talk.dart';
 import 'package:yfph/phone/keyboard/keyboard_screen.dart';
 import 'package:yfph/ui/parts.dart';
 
@@ -30,6 +31,74 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
   bool _leftDown = false;
   bool _rightDown = false;
   bool _middleDown = false;
+
+  /// Fingers on the surface. In the air one of them holds the pointer still.
+  int _fingers = 0;
+  Offset _laser = const Offset(0.5, 0.5);
+  DateTime _laserSent = DateTime(0);
+  late final CoreApi _core = ref.read(coreProvider);
+  late final _air = AirPointing(_onAir);
+
+  void _onAir(Offset by) {
+    if (_mode == 'air') {
+      if (_fingers > 0) return;
+      final speed = ref.roleNow(RoleId.touchpad)['speed'];
+      final by2 = by * 1500 * (speed is num ? speed.toDouble() : 1.0);
+      return _enqueueEvent(_core, MoveInput(by2.dx, by2.dy));
+    }
+    // A turn of 30 degrees goes across the whole screen.
+    _laser = Offset(
+      (_laser.dx + by.dx / 0.52).clamp(0.0, 1.0),
+      (_laser.dy + by.dy / 0.32).clamp(0.0, 1.0),
+    );
+    _shine();
+  }
+
+  void _shine() {
+    final now = DateTime.now();
+    if (now.difference(_laserSent) < const Duration(milliseconds: 16)) return;
+    _laserSent = now;
+    _core.hint('slides.point', {'kind': 'laser', 'x': _laser.dx, 'y': _laser.dy});
+  }
+
+  void _setMode(String m) {
+    setState(() => _mode = m);
+    _gestures?.cancel();
+    m == 'air' ? _air.start() : _air.stop();
+  }
+
+  void _down(PointerDownEvent e) {
+    _fingers++;
+    if (_mode != 'laser') return _gestures?.down(e.pointer, e.localPosition, e.timeStamp);
+    if (_fingers > 1) return;
+    _laser = const Offset(0.5, 0.5);
+    _laserSent = DateTime(0);
+    _shine();
+    _air.start();
+  }
+
+  void _move(PointerMoveEvent e) {
+    if (_mode != 'laser') return _gestures?.move(e.pointer, e.localPosition, e.timeStamp);
+    // Sliding works as well, for a phone that lies on the desk.
+    _laser = Offset(
+      (_laser.dx + e.localDelta.dx / 400).clamp(0.0, 1.0),
+      (_laser.dy + e.localDelta.dy / 300).clamp(0.0, 1.0),
+    );
+    _shine();
+  }
+
+  void _up(PointerEvent e) {
+    _fingers = _fingers > 0 ? _fingers - 1 : 0;
+    if (_mode != 'laser') {
+      return e is PointerCancelEvent ? _gestures?.cancel() : _gestures?.up(e.pointer, e.timeStamp);
+    }
+    if (_fingers == 0) _dark();
+  }
+
+  void _dark() {
+    _air.stop();
+    _core.hint('slides.hide');
+  }
 
   void _enqueueEvent(CoreApi core, InputEvent event) {
     if (event is MoveInput) {
@@ -78,6 +147,8 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
 
   @override
   void dispose() {
+    if (_mode == 'laser') _dark();
+    _air.stop();
     _gestures?.cancel();
     super.dispose();
   }
@@ -127,6 +198,15 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
                 core.run(ChangeRole(state.me.id, RoleId.touchpad, {'tap': v}));
               },
             ),
+            YfSwitchRow(
+              icon: Ph.playPause,
+              title: 'Media keys under the pad',
+              value: ref.keptNow('touchpad.media', true),
+              onChanged: (v) {
+                ref.keep('touchpad.media', v);
+                setModal(() {});
+              },
+            ),
           ],
         ),
       ),
@@ -159,10 +239,7 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
                 values: const ['touchpad', 'air', 'laser'],
                 labels: const ['Touchpad', 'Air mouse', 'Laser'],
                 value: _mode,
-                onChanged: (m) {
-                  setState(() => _mode = m);
-                  core.run(ChangeRole(state.me.id, RoleId.touchpad, {'mode': m}));
-                },
+                onChanged: _setMode,
               ),
               // Main interactive touchpad surface blocking edge back-swipes inside the pad
               PopScope(
@@ -170,7 +247,7 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     const padHeight = 400.0;
-                    final gestures = _ensureGestures(core, state, padHeight);
+                    _ensureGestures(core, state, padHeight);
                     return Container(
                       key: const ValueKey('touchpad_surface'),
                       height: padHeight,
@@ -183,12 +260,10 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
                           Positioned.fill(
                             child: Listener(
                               behavior: HitTestBehavior.opaque,
-                              onPointerDown: (e) =>
-                                  gestures.down(e.pointer, e.localPosition, e.timeStamp),
-                              onPointerMove: (e) =>
-                                  gestures.move(e.pointer, e.localPosition, e.timeStamp),
-                              onPointerUp: (e) => gestures.up(e.pointer, e.timeStamp),
-                              onPointerCancel: (_) => gestures.cancel(),
+                              onPointerDown: _down,
+                              onPointerMove: _move,
+                              onPointerUp: _up,
+                              onPointerCancel: _up,
                               child: Semantics(
                                 label: 'Touchpad surface. Slide to move, tap to click.',
                                 child: Center(
@@ -218,9 +293,9 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
                                         ),
                                         Text(
                                           _mode == 'laser'
-                                              ? 'Points a bright dot on your computer'
+                                              ? 'Then point with the phone, or slide'
                                               : _mode == 'air'
-                                              ? 'Hold thumb here to pause'
+                                              ? 'Tap to click, hold here to pause'
                                               : 'Tap to click, two fingers to scroll',
                                           textAlign: TextAlign.center,
                                           style: YfType.body.copyWith(color: p.inkSoft),
@@ -309,6 +384,7 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
                   ),
                 ],
               ),
+              if (ref.kept('touchpad.media', true)) const _MediaStrip(),
               // Gesture legend matching Touchpad.png
               Wrap(
                 spacing: YfSpace.l,
@@ -357,6 +433,32 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
       ),
     );
   }
+}
+
+/// Play, skip and volume, right under the pad.
+class _MediaStrip extends ConsumerWidget {
+  const _MediaStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+      for (final (label, icon, key) in const [
+        ('Previous', Ph.skipBack, MediaKey.prev),
+        ('Play or pause', Ph.playPause, MediaKey.play),
+        ('Next', Ph.skipForward, MediaKey.next),
+        ('Mute', Ph.speakerSlash, MediaKey.mute),
+        ('Quieter', Ph.speakerLow, MediaKey.down),
+        ('Louder', Ph.speakerHigh, MediaKey.up),
+      ])
+        YfIconButton(
+          icon: icon,
+          label: label,
+          color: context.yf.surface,
+          onTap: () => ref.read(coreProvider).input(MediaInput(key)),
+        ),
+    ],
+  );
 }
 
 class _MouseButtonTile extends StatelessWidget {

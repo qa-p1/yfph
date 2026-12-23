@@ -15,8 +15,6 @@
 
 #ifdef __MINGW32__
 #include "old_headers.h"
-#else
-#include <mfsensorgroup.h>  // Camera profiles.
 #endif
 
 namespace {

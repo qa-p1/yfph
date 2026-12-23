@@ -33,6 +33,9 @@ struct Cli {
 enum Sub {
     /// Run the background engine and loopback IPC server (default).
     Serve,
+    /// The see-through window for pointing at slides. Started by the engine.
+    #[command(hide = true)]
+    Overlay,
     /// Check local system abilities and print one line per ability.
     Check,
     /// Start a role on the active paired phone.
@@ -80,6 +83,7 @@ fn main() -> ExitCode {
     log::debug!("yfph-engine protocol {}", yfph_core::PROTOCOL);
 
     match cli.command.unwrap_or(Sub::Serve) {
+        Sub::Overlay => ExitCode::from(yfph_engine::overlay::run() as u8),
         Sub::Check => {
             run_check();
             ExitCode::SUCCESS
@@ -118,7 +122,7 @@ fn main() -> ExitCode {
                         vec!["status".to_string()]
                     }
                 }
-                Sub::Serve | Sub::Check => unreachable!(),
+                Sub::Serve | Sub::Check | Sub::Overlay => unreachable!(),
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

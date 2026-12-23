@@ -32,7 +32,14 @@ class PadSender implements RoleDriver {
     _send();
   }
 
-  void _send() => _rtc.sendData(_latest.encodePacket(++_seq));
+  /// Takes the controller while this phone is a Bluetooth gamepad.
+  void Function(PadState s)? elsewhere;
+
+  void _send() {
+    final other = elsewhere;
+    if (other != null) return other(_latest);
+    _rtc.sendData(_latest.encodePacket(++_seq));
+  }
 
   @override
   Future<void> start(Map<String, Object?> settings) async {

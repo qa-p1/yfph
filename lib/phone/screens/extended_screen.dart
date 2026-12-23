@@ -14,7 +14,6 @@ import 'package:yfph/core/screen_touch.dart';
 import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/landscape.dart';
 import 'package:yfph/ui/parts.dart';
-import 'package:yfph/ui/type_bar.dart';
 
 /// The phone is a monitor (`Extended.png`, always dark). Only a small pill lies on the picture, and
 /// it makes itself small.

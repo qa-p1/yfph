@@ -10,7 +10,6 @@ use yfph_core::model::{DeviceKind, Me, RoleId};
 use yfph_engine::apps::power::{
     build_wol_packet, parse_mac, PowerAction, PowerScheduler, WalkAwayGuard,
 };
-use yfph_engine::apps::slides::{parse_slide_output, query_slide_info};
 use yfph_engine::cli::{
     resolve_name, run_cli, MatchResult, EXIT_FAILED, EXIT_NOT_RUNNING, EXIT_OK, EXIT_USAGE,
 };
@@ -19,7 +18,6 @@ use yfph_engine::gamepad::windows::XusbReport;
 use yfph_engine::gamepad::{buttons, Pad, PadSession, PadState, RecordingPad};
 use yfph_engine::input::RecordingInput;
 use yfph_engine::ipc::IpcServer;
-use yfph_engine::overlay::{Overlay, OverlayKind, RecordingOverlayBackend};
 use yfph_engine::party::{PartyMode, PartyServer};
 use yfph_engine::session::{Session, SessionConfig};
 use yfph_engine::stats::StatsSampler;
@@ -86,30 +84,6 @@ fn g1_gamepad_drops_late_packets_timeout_releases_xbox_bits_and_keymap() {
     assert!(kpad.held_keys().contains(&0x07)); // D
     kpad.set(&PadState::neutral());
     assert!(kpad.held_keys().is_empty());
-}
-
-#[test]
-fn g3_overlay_clears_on_stop_and_link_loss_and_slides_parser() {
-    let mut ov = Overlay::new(RecordingOverlayBackend::new(true));
-    ov.show(OverlayKind::Laser);
-    ov.move_to(0.4, 0.6);
-    assert!(ov.state().visible);
-    ov.on_role_stopped();
-    assert!(!ov.state().visible);
-
-    ov.show(OverlayKind::Ink);
-    ov.move_to(0.2, 0.3);
-    assert_eq!(ov.state().ink_points.len(), 1);
-    ov.on_link_lost();
-    assert!(!ov.state().visible);
-    assert!(ov.state().ink_points.is_empty());
-
-    // Slides parser works for structured Keynote/PowerPoint output and returns None for unknown apps
-    let info = parse_slide_output("3\t18\tDemo\tSpeak slowly").expect("parsed slide");
-    assert_eq!(info.number, 3);
-    assert_eq!(info.count, 18);
-    assert_eq!(info.notes, "Speak slowly");
-    assert!(query_slide_info("Notepad").is_none());
 }
 
 #[tokio::test]

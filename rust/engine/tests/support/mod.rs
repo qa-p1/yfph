@@ -79,7 +79,7 @@ impl FakePhone {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let cfg = json!({
             "dir": dir.to_string_lossy(), "id": name, "name": name, "kind": "android",
-            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall"]
+            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall", "phone_screen"]
         });
         let core = Arc::new(
             BridgeSession::start(&cfg.to_string(), Arc::new(Sink(tx))).expect("phone core"),
@@ -214,6 +214,7 @@ fn stream_of(role: &str) -> &'static str {
         "camera" => "cam",
         "mic" => "mic",
         "gamepad" => "pad",
+        "phone_screen" => "phone",
         _ => "",
     }
 }
@@ -242,7 +243,7 @@ async fn open(
         return;
     }
     let plan = SendPlan {
-        video: (stream == "cam").then_some((VideoContent::Camera, 30)),
+        video: matches!(stream, "cam" | "phone").then_some((VideoContent::Camera, 30)),
         sound: stream == "mic",
         data: stream == "pad",
         most_bits: 8_000_000,
@@ -284,7 +285,7 @@ async fn open(
                     .collect();
                 let _ = sound.push(&block);
             }
-            if stream == "cam" && n.is_multiple_of(3) {
+            if matches!(stream.as_str(), "cam" | "phone") && n.is_multiple_of(3) {
                 let (w, h) = *size.lock().unwrap();
                 if let Some(v) = &s.video {
                     v.push(Arc::new(picture(w, h, n / 3)));

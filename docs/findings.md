@@ -56,6 +56,10 @@ the spec's platform tables.
 - **`axum` 0.8 (`ws` feature, MIT):** Added to `rust/engine/Cargo.toml` for G4 Party mode's local-only HTTP + WebSocket server (`GET /`, `WS /play?k=<key>`), keeping the server in-process on Tokio with strict session-key rejection (HTTP 403) and clean teardown when Party mode stops.
 - **`sysinfo` 0.40 (MIT):** Added to `rust/engine/Cargo.toml` for K3 PC Stats (`rust/engine/src/stats/mod.rs`) to sample cross-platform CPU, memory, network, disk, uptime, optional temperature sensors, and top processes without spawning shell commands.
 
+- **`mp4` 0.14 (MIT):** writes the films of a phone's screen. The pictures are H.264 from `openh264` already.
+- **`x11rb` with `shape`, `objc2-app-kit`, `objc2-quartz-core` (MIT / Apache-2.0):** the see-through window for
+  laser, spotlight, magnifying glass and pen. It is `yfph-engine overlay`, a program of its own.
+
 ## D & P (WIP) and CI status notes
 
 - **Screens:** The first modules for D1, D2 and D5 were stand-ins and are replaced, see `docs/progress/D.md`.
@@ -67,4 +71,13 @@ the spec's platform tables.
 - **`CGVirtualDisplay` (macOS):** private, so every class is looked up while running and a Mac without it
   gets a plain answer.
 - **2026-12-23 (CI / Windows & macOS on `7243d4d`):** On GitHub Actions run `51264968718` (`test.yml`) and `51264968738` (`build.yml`), `checks`, `engine (ubuntu-24.04)`, `android`, `linux`, and `windows` builds succeeded. `engine (windows-latest)` failed in `k4_cli_commands_exit_codes_and_ambiguous_matching` (`rust/engine/tests/games_tools.rs:366`, `preset NIGHT` returned exit code `1` instead of `0`), and `macos-latest` jobs (`engine (macos-latest)`, `macos`, `ios`) were cancelled on runner queue/timeout.
-
+- **Calls on the computer (Android):** Android gives the sound of a call to no app, only to a Bluetooth headset,
+  and Windows lets only packaged store apps be such a headset. So a call is shown, answered, declined and ended
+  from the computer, and the person talks on the phone. The page says so.
+- **Pointer on Wayland:** GNOME has no way for a program to draw over others, but it shows windows of X11
+  without a frame above everything. So the pointer uses X11 on every Linux desktop. A plain X11 desktop without a
+  compositor cannot mix windows; there the pointer is hidden with one sentence.
+- **Which slide is shown:** PowerPoint (COM) and Keynote (AppleScript) tell it. LibreOffice Impress tells it to no
+  other program without a setting of its own, so there only the picture, the keys and the pointer are there.
+- **Volume keys on iPhone:** the system tells only that the loudness changed, not when the key is let go. So they
+  turn the slides, and pointing is done with a finger on the picture.

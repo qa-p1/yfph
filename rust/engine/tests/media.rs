@@ -674,3 +674,74 @@ async fn the_screen_can_be_a_camera() {
     p.role("role.stop", "camera", json!({})).await;
     until("closed", || d.got.lock().unwrap().screens.is_empty()).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_screen_of_a_phone_is_shown_kept_and_filmed() {
+    use std::collections::HashSet;
+    let d = desk("phoneview").await;
+    let p = d.phone("pixel").await;
+    *p.size.lock().unwrap() = (360, 780);
+    p.role("role.start", "phone_screen", json!({})).await;
+    let media = d.session.media().expect("media");
+    until("pictures", || {
+        media
+            .phone_screen(&"pixel".into())
+            .is_some_and(|v| v.borrow().is_some())
+    })
+    .await;
+
+    // The window that shows it gets the whole picture, not a small one.
+    let mut seen = d.session.subscribe_preview();
+    media.watch_previews("", HashSet::from(["phone:pixel".to_owned()]));
+    let shown = tokio::time::timeout(Duration::from_secs(5), seen.recv());
+    let shown = shown.await.expect("in time").expect("a picture");
+    assert_eq!(shown.device_id, "phone:pixel");
+    assert_eq!((shown.width, shown.height), (360, 780));
+
+    let ask = |topic: &'static str, v: serde_json::Value| {
+        let session = Arc::clone(&d.session);
+        async move {
+            let mut told = session.subscribe_events();
+            let mut v = v.as_object().cloned().unwrap();
+            v.insert("q".into(), json!(topic));
+            session
+                .run_command(Command::Tell {
+                    to: String::new(),
+                    topic: topic.into(),
+                    v,
+                })
+                .await
+                .unwrap();
+            loop {
+                if let yfph_core::model::CoreEvent::Told { v, .. } = told.recv().await.unwrap() {
+                    if v.get("q") == Some(&json!(topic)) {
+                        return v;
+                    }
+                }
+            }
+        }
+    };
+    let shot = ask("phone.shot", json!({"phone": "pixel"})).await;
+    let path = shot["path"].as_str().expect("path");
+    let png = image::open(path).expect("a picture");
+    assert_eq!((png.width(), png.height()), (360, 780));
+
+    ask("phone.record", json!({"phone": "pixel", "on": true})).await;
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    let film = ask("phone.record", json!({"phone": "pixel", "on": false})).await;
+    let file = std::fs::File::open(film["path"].as_str().expect("path")).expect("film");
+    let size = file.metadata().unwrap().len();
+    let r = mp4::Mp4Reader::read_header(std::io::BufReader::new(file), size).expect("mp4");
+    assert!(r.duration() > Duration::from_millis(800));
+    for f in [&shot, &film] {
+        std::fs::remove_file(f["path"].as_str().unwrap()).expect("clean up");
+    }
+
+    p.role("role.stop", "phone_screen", json!({})).await;
+    until("gone", || media.phone_screen(&"pixel".into()).is_none()).await;
+    let none = ask("phone.shot", json!({"phone": "pixel"})).await;
+    assert!(none["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Show the screen"));
+}

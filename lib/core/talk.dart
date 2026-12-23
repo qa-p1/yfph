@@ -45,3 +45,23 @@ extension Talk on CoreApi {
 var _next = DateTime.now().millisecondsSinceEpoch % 1000000000;
 
 AppFailure get _late => AppFailure.fromCode(FailureCode.linkLost);
+
+extension JsonReads on Map<String, Object?> {
+  String str(String k, [String or = '']) => switch (this[k]) {
+    final String s => s,
+    _ => or,
+  };
+  double num0(String k, [double or = 0]) => switch (this[k]) {
+    final num n => n.toDouble(),
+    _ => or,
+  };
+  bool yes(String k, {bool or = false}) => switch (this[k]) {
+    final bool b => b,
+    _ => or,
+  };
+  List<Map<String, Object?>> maps(String k) => [
+    if (this[k] case final List<Object?> l)
+      for (final e in l)
+        if (e is Map) {for (final x in e.entries) '${x.key}': x.value},
+  ];
+}

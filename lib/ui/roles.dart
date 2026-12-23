@@ -186,6 +186,17 @@ const Map<RoleId, RoleMeta> roleMetas = {
     keywords: ['phone sound', 'audio', 'playback'],
     badge: 'Android only',
   ),
+  RoleId.phoneScreen: RoleMeta(
+    id: RoleId.phoneScreen,
+    title: 'Phone on the PC',
+    homeSubtitle: 'Screen, messages',
+    listSubtitle: 'Use this phone from the computer',
+    icon: Ph.deviceMobileCamera,
+    route: '/on-pc',
+    group: 'Screens',
+    keywords: ['phone', 'screen', 'mirror', 'notifications', 'messages', 'calls', 'cast'],
+    badge: 'Android only',
+  ),
   RoleId.party: RoleMeta(
     id: RoleId.party,
     title: 'Party mode',

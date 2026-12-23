@@ -24,6 +24,44 @@ const _pads = [
   {'id': 'lofi', 'label': 'Lo-fi loop', 'icon': 'headphones', 'page': 'Music', 'tone': 'plum'},
 ];
 
+/// The notifications of the story's phone.
+const fakeNotes = <Map<String, Object?>>[
+  {
+    'key': 'mia',
+    'app': 'Messages',
+    'id': 'app.messages',
+    'title': 'Mia',
+    'text': 'Are we still on for 6?',
+    'time': 3,
+    'reply': true,
+  },
+  {
+    'key': 'parcel',
+    'app': 'Parcel',
+    'id': 'app.parcel',
+    'title': 'Parcel',
+    'text': 'Out for delivery today',
+    'time': 2,
+  },
+  {
+    'key': 'dentist',
+    'app': 'Calendar',
+    'id': 'app.calendar',
+    'title': 'Dentist',
+    'text': 'Tomorrow, 9:30',
+    'time': 1,
+  },
+  {
+    'key': 'dad',
+    'app': 'Phone',
+    'id': 'app.phone',
+    'title': 'Dad',
+    'text': 'Incoming call',
+    'time': 4,
+    'call': 'ringing',
+  },
+];
+
 /// The answers by topic. Null says nothing.
 Map<String, Answer> fakeAnswers() => {
   'sounds': (_) => const {
@@ -119,6 +157,27 @@ Map<String, Answer> fakeAnswers() => {
   'class': (_) => const {'on': false},
   'class.start': (_) => const {'on': true},
   'class.stop': (_) => const {'on': false},
+  'phone.look': (_) => const {'touch': true, 'notes': true, 'android': true},
+  'phone.settings': (_) => const {'done': true},
+  'phone.shot': (_) => const {'path': '/home/me/Pictures/yfph/Phone.png'},
+  'phone.record': (_) => const {'path': '/home/me/Videos/yfph/Phone.mp4', 'files': 1},
+  'note.reply': (_) => const {'done': true},
+  'note.dismiss': (_) => const {'done': true},
+  'note.call': (_) => const {'done': true},
+  'slides': (_) => const {
+    'slide': {
+      'number': 7,
+      'count': 24,
+      'title': 'One phone, ten tools',
+      'next': 'How pairing works',
+      'notes': 'Hold up the old phone. Ask who has one in a drawer. Pause for hands.',
+    },
+    'screens': [
+      {'id': '1', 'name': 'Desk PC'},
+    ],
+    'screen': '1',
+    'points': true,
+  },
   'page.open': (_) => const {'shown': true},
   'rest': (_) => const {'on': false},
   'photos.next': (_) => const {'jpg': ''},

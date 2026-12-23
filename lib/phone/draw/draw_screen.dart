@@ -20,7 +20,6 @@ import 'package:yfph/ui/ask_keys.dart';
 import 'package:yfph/ui/board_view.dart';
 import 'package:yfph/ui/landscape.dart';
 import 'package:yfph/ui/parts.dart';
-import 'package:yfph/ui/type_bar.dart';
 
 enum _Tab { pad, board, sign }
 

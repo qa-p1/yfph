@@ -44,6 +44,10 @@ class BackgroundSession {
   bool _ready = false;
   Set<RoleId> _live = const {};
   Set<ForegroundServiceTypes> _types = const {};
+
+  /// Whether the person allowed that the screen or its sound is taken. Android refuses the service
+  /// for it before that.
+  bool _mayCast = false;
   Future<void> _last = Future.value();
 
   bool get isServiceRunning => _serviceRunning;
@@ -79,7 +83,16 @@ class BackgroundSession {
     return _last = _last.then((_) => _sync(_live));
   }
 
-  static Set<ForegroundServiceTypes> _typesFor(Set<RoleId> roles) => {
+  /// The person said yes to the question of the system. The service has to run before the taking
+  /// starts, so [role] counts as live already.
+  Future<void> allowCast(RoleId role) {
+    _mayCast = true;
+    return syncLiveRoles({..._live, role});
+  }
+
+  static const _casting = {RoleId.phoneSound, RoleId.phoneScreen};
+
+  Set<ForegroundServiceTypes> _typesFor(Set<RoleId> roles) => {
     for (final r in roles)
       ...switch (r) {
         RoleId.camera || RoleId.watch || RoleId.shoot || RoleId.scan => {
@@ -88,12 +101,14 @@ class BackgroundSession {
         },
         RoleId.mic || RoleId.dictate => {ForegroundServiceTypes.microphone},
         RoleId.pcSound => {ForegroundServiceTypes.mediaPlayback},
-        RoleId.phoneSound => {ForegroundServiceTypes.mediaProjection},
+        RoleId.phoneSound ||
+        RoleId.phoneScreen when _mayCast => {ForegroundServiceTypes.mediaProjection},
         _ => const <ForegroundServiceTypes>{},
       },
   };
 
   Future<void> _sync(Set<RoleId> roles) async {
+    if (!roles.any(_casting.contains)) _mayCast = false;
     final types = _typesFor(roles);
     if (!Platform.isAndroid) {
       _serviceRunning = types.isNotEmpty;
@@ -150,6 +165,7 @@ class BackgroundSession {
       if (roles.contains(RoleId.mic)) 'Mic',
       if (roles.contains(RoleId.pcSound)) 'PC sound',
       if (roles.contains(RoleId.phoneSound)) 'Phone sound',
+      if (roles.contains(RoleId.phoneScreen)) 'Phone screen',
       if (roles.contains(RoleId.watch)) 'Watch',
       if (roles.contains(RoleId.dictate)) 'Dictation',
       if (roles.contains(RoleId.scan)) 'Scan',

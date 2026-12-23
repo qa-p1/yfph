@@ -68,8 +68,8 @@ impl Drop for Class {
     }
 }
 
-/// The picture as a JPEG, as it goes to browsers.
-pub fn jpeg(f: &Frame, quality: u8) -> Option<Vec<u8>> {
+/// Red, green and blue of every point.
+pub fn rgb(f: &Frame) -> Option<Vec<u8>> {
     let (w, h) = (f.width as usize, f.height as usize);
     let half = w.div_ceil(2);
     let mut rgb = vec![0u8; w * h * 3];
@@ -85,7 +85,13 @@ pub fn jpeg(f: &Frame, quality: u8) -> Option<Vec<u8>> {
             p[2] = ((l + 516 * u + 128) >> 8).clamp(0, 255) as u8;
         }
     }
-    let mut out = Vec::with_capacity(w * h / 6);
+    Some(rgb)
+}
+
+/// The picture as a JPEG, as it goes to browsers.
+pub fn jpeg(f: &Frame, quality: u8) -> Option<Vec<u8>> {
+    let rgb = rgb(f)?;
+    let mut out = Vec::with_capacity(rgb.len() / 18);
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
         .encode(&rgb, f.width, f.height, image::ExtendedColorType::Rgb8)
         .ok()?;

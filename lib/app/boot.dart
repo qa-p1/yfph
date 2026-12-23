@@ -73,7 +73,7 @@ Set<RoleId> defaultPhoneCapabilities(DeviceKind kind) => {
   RoleId.slides,
   RoleId.gamepad,
   RoleId.pcSound,
-  if (kind == DeviceKind.android) RoleId.phoneSound,
+  if (kind == DeviceKind.android) ...{RoleId.phoneSound, RoleId.phoneScreen},
   RoleId.party,
   RoleId.screen,
   RoleId.remote,

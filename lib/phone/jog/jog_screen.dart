@@ -1,14 +1,17 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' hide TextInput;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
-import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/jog_wheel.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/core/shortcuts.dart';
+import 'package:yfph/ui/parts.dart';
 
-/// Editing Jog wheel screen (`Jog.png`, always dark, K3).
+/// A big wheel for video editors, with the keys of the editor in front (`Jog.png`, always dark).
 class JogScreen extends ConsumerStatefulWidget {
   const JogScreen({super.key});
 
@@ -17,183 +20,229 @@ class JogScreen extends ConsumerStatefulWidget {
 }
 
 class _JogScreenState extends ConsumerState<JogScreen> {
-  final _math = JogWheelMath();
+  late final CoreApi _core = ref.read(coreProvider);
+  final _wheel = JogWheelMath();
   String _mode = 'frame';
-  double _wheelAngle = -0.7;
-  double? _lastPointerAngle;
+  double _angle = -0.7;
+  double? _lastAngle;
   DateTime _lastTime = DateTime.now();
-  int _frames = 12 * 30 + 48; // displays 00:12:48 initially
 
-  String get _timecode {
-    final total = _frames.clamp(0, 359999);
-    final mins = (total ~/ 1800).toString().padLeft(2, '0');
-    final secs = ((total % 1800) ~/ 30).toString().padLeft(2, '0');
-    final f = (total % 30).toString().padLeft(2, '0');
-    return '$mins:$secs:$f';
-  }
+  /// Steps since the wheel was touched last.
+  int _turned = 0;
 
-  void _onSpin(Offset local, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final angle = math.atan2(local.dy - center.dy, local.dx - center.dx);
-    final now = DateTime.now();
-    if (_lastPointerAngle != null) {
-      var deltaRad = angle - _lastPointerAngle!;
-      if (deltaRad > math.pi) deltaRad -= 2 * math.pi;
-      if (deltaRad < -math.pi) deltaRad += 2 * math.pi;
-      final deg = deltaRad * (180.0 / math.pi);
-      final steps = _math.feed(deltaDegrees: deg, dt: now.difference(_lastTime));
-      setState(() {
-        _wheelAngle += deltaRad;
-        if (steps != 0) {
-          final scale = _mode == 'frame'
-              ? 1
-              : _mode == 'second'
-              ? 30
-              : 60;
-          _frames = (_frames + steps * scale).clamp(0, 359999);
-        }
-      });
-      if (steps != 0) {
-        final core = ref.read(coreProvider);
-        core.input(ScrollInput(steps.toDouble(), 0));
-      }
+  /// −3 to 3: how fast the film runs in shuttle.
+  int _speed = 0;
+  double _pulled = 0;
+
+  Map<String, List<int>> _keys = const {};
+
+  void _press(String action, [int times = 1]) {
+    final codes = _keys[action];
+    if (codes == null) return;
+    for (var i = 0; i < times; i++) {
+      _core.input(ComboInput(codes));
     }
-    _lastPointerAngle = angle;
-    _lastTime = now;
   }
+
+  void _start(Offset at, Size box) {
+    _lastAngle = null;
+    _wheel.reset();
+    _pulled = 0;
+    setState(() => _turned = 0);
+    _spin(at, box);
+  }
+
+  void _spin(Offset at, Size box) {
+    final off = at - box.center(Offset.zero);
+    final angle = math.atan2(off.dy, off.dx);
+    final now = DateTime.now();
+    final last = _lastAngle;
+    final took = now.difference(_lastTime);
+    _lastAngle = angle;
+    _lastTime = now;
+    if (last == null) return;
+    var by = angle - last;
+    if (by > math.pi) by -= 2 * math.pi;
+    if (by < -math.pi) by += 2 * math.pi;
+    final deg = by * 180 / math.pi;
+    setState(() => _angle += by);
+    if (_mode == 'shuttle') {
+      _pulled += deg;
+      return _shuttle((_pulled / 40).truncate().clamp(-3, 3));
+    }
+    final steps = _wheel.feed(deltaDegrees: deg, dt: took);
+    if (steps == 0) return;
+    unawaited(HapticFeedback.selectionClick());
+    setState(() => _turned += steps);
+    _press('${_mode}_${steps > 0 ? 'fwd' : 'back'}', steps.abs());
+  }
+
+  /// Editors go faster with each press of the same key, so a new speed starts from a stop.
+  void _shuttle(int speed) {
+    if (speed == _speed) return;
+    unawaited(HapticFeedback.selectionClick());
+    final sameWay = speed.sign == _speed.sign && speed.abs() > _speed.abs();
+    if (!sameWay) _press('shuttle_stop');
+    final more = sameWay ? speed.abs() - _speed.abs() : speed.abs();
+    _press(speed > 0 ? 'shuttle_fwd' : 'shuttle_rev', more);
+    setState(() => _speed = speed);
+  }
+
+  void _end() {
+    _lastAngle = null;
+    if (_mode == 'shuttle') _shuttle(0);
+  }
+
+  static const _editors = ['davinci', 'premiere', 'finalcut', 'kdenlive', 'shotcut'];
+  static const _actions = [
+    'mark_in',
+    'mark_out',
+    'cut',
+    'play_pause',
+    'ripple',
+    'undo',
+    'zoom_in',
+    'zoom_out',
+    'gain',
+    'export',
+    'save',
+  ];
+
+  Future<void> _pick(ShortcutBook book, DeviceKind? kind) => showYfSheet<void>(
+    context,
+    builder: (context) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: YfSpace.m,
+      children: [
+        Text('Your video editor', style: YfType.heading.copyWith(color: context.yf.ink)),
+        YfCard.rows([
+          for (final id in _editors)
+            if (book.byId(id) case final a? when a.on(kind).isNotEmpty)
+              YfRow(
+                icon: Ph.filmStrip,
+                title: a.name,
+                onTap: () {
+                  ref.keep('jog.app', id);
+                  Navigator.of(context).pop();
+                },
+              ),
+        ]),
+        Text(
+          'The one in front is used by itself. This is for when yfph does not know it.',
+          style: YfType.caption.copyWith(color: context.yf.inkSoft),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
-    final frontApp = state.computer?.frontAppName ?? 'Video editor';
+    final live = ref.live;
+    final pc = live.devices.where((d) => d.kind.isComputer && d.active).firstOrNull;
+    final book = ref.watch(shortcutBookProvider).value;
+    final front = book?.inFront(live.computer);
+    final isEditor = front != null && _editors.contains(front.id);
+    final app = isEditor ? front : book?.byId(ref.kept('jog.app', 'davinci'));
+    _keys = app?.on(pc?.kind) ?? const {};
+    final jump = app?.jump;
 
     return Theme(
       data: yfTheme(YfBrand.yfph.dark),
       child: Builder(
         builder: (context) {
           final p = context.yf;
-          const actions = <(String, IconData, String)>[
-            ('Mark in', Ph.bracketsSquare, 'jog_mark_in'),
-            ('Cut', Ph.scissors, 'jog_cut'),
-            ('Play', Ph.play, 'jog_play'),
-            ('Ripple', Ph.trash, 'jog_ripple'),
-            ('Undo', Ph.arrowUUpLeft, 'jog_undo'),
-            ('Zoom', Ph.magnifyingGlassPlus, 'jog_zoom'),
-            ('Gain', Ph.speakerHigh, 'jog_gain'),
-            ('Export', Ph.export, 'jog_export'),
-          ];
-
+          final moved = switch (_mode) {
+            'shuttle' when _speed == 0 => 'Turn to run',
+            'shuttle' => '${_speed.abs()}× ${_speed > 0 ? 'forward' : 'back'}',
+            _ when _turned == 0 => 'Turn to move',
+            'frame' => '${_turned > 0 ? '+' : '−'}${_turned.abs()} frames',
+            _ when jump != null => '${_turned > 0 ? '+' : '−'}${_turned.abs()} × $jump',
+            _ => '${_turned > 0 ? '+' : '−'}${_turned.abs()} s',
+          };
           return YfPage(
             title: 'Jog wheel',
-            actions: [YfPill(frontApp, accent: true)],
+            actions: [
+              if (app != null)
+                InlineButton(label: app.name, onPage: true, onTap: () => _pick(book!, pc?.kind)),
+            ],
             children: [
-              // Playhead timecode + timeline strip
               YfCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: YfSpace.m,
+                  spacing: YfSpace.xs,
                   children: [
                     Text('Playhead', style: YfType.caption.copyWith(color: p.inkSoft)),
-                    Text(
-                      _timecode,
-                      style: YfType.display.copyWith(
-                        color: p.ink,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        moved,
+                        style: YfType.display.copyWith(
+                          color: p.ink,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
-                    SizedBox(
-                      height: 36,
-                      child: Row(
-                        spacing: YfSpace.xs,
-                        children: [
-                          Expanded(flex: 2, child: _ClipBlock(YfSwatch.cobalt.color)),
-                          Expanded(flex: 1, child: _ClipBlock(YfSwatch.pine.color)),
-                          Expanded(flex: 3, child: _ClipBlock(YfSwatch.plum.color)),
-                          Expanded(flex: 1, child: _ClipBlock(YfSwatch.brick.color)),
-                          Expanded(flex: 2, child: _ClipBlock(YfSwatch.cobalt.color)),
-                        ],
+                    if (!isEditor)
+                      Text(
+                        pc == null
+                            ? 'Not connected to a computer.'
+                            : 'Bring ${app?.name ?? 'your editor'} to the front on ${pc.name}.',
+                        style: YfType.caption.copyWith(color: p.inkSoft),
                       ),
-                    ),
                   ],
                 ),
               ),
-
-              // Rotary Jog Dial
               Center(
-                child: Semantics(
-                  slider: true,
-                  label: 'Jog wheel dial, playhead $_timecode',
-                  child: GestureDetector(
-                    onPanStart: (d) {
-                      _lastPointerAngle = null;
-                      _onSpin(d.localPosition, const Size(240, 240));
-                    },
-                    onPanUpdate: (d) => _onSpin(d.localPosition, const Size(240, 240)),
-                    onPanEnd: (_) => _lastPointerAngle = null,
-                    child: SizedBox(
-                      width: 240,
-                      height: 240,
-                      child: CustomPaint(
-                        painter: _JogDialPainter(
-                          angle: _wheelAngle,
-                          outer: p.surface,
-                          inner: p.raised,
-                          center: p.bg,
-                          tick: p.inkFaint,
-                          dimple: p.accent,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320, maxHeight: 320),
+                  child: AspectRatio(
+                    aspectRatio: 1,
+                    child: LayoutBuilder(
+                      builder: (context, c) => Semantics(
+                        slider: true,
+                        label: 'Jog wheel',
+                        value: moved,
+                        increasedValue: 'Forward',
+                        decreasedValue: 'Back',
+                        onIncrease: () => _press('frame_fwd'),
+                        onDecrease: () => _press('frame_back'),
+                        child: GestureDetector(
+                          key: const ValueKey('jog_wheel'),
+                          onPanStart: (d) => _start(d.localPosition, c.biggest),
+                          onPanUpdate: (d) => _spin(d.localPosition, c.biggest),
+                          onPanEnd: (_) => _end(),
+                          onPanCancel: _end,
+                          child: CustomPaint(
+                            size: c.biggest,
+                            painter: _JogDialPainter(
+                              angle: _angle,
+                              outer: p.surface,
+                              inner: p.raised,
+                              center: p.bg,
+                              tick: p.inkFaint,
+                              dimple: p.accent,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-
               YfSegmented<String>(
                 values: const ['frame', 'second', 'shuttle'],
-                labels: const ['Frame', 'Second', 'Shuttle'],
+                labels: ['Frame', jump ?? 'Second', 'Shuttle'],
                 value: _mode,
-                onChanged: (v) => setState(() => _mode = v),
+                onChanged: (v) => setState(() {
+                  _mode = v;
+                  _turned = 0;
+                }),
               ),
-
-              GridView.count(
-                crossAxisCount: 4,
-                mainAxisSpacing: YfSpace.s,
-                crossAxisSpacing: YfSpace.s,
-                childAspectRatio: 0.95,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                children: [
-                  for (final act in actions)
-                    YfPress(
-                      onTap: () {
-                        if (act.$3 == 'jog_play') {
-                          core.input(const MediaInput(MediaKey.play));
-                        } else {
-                          core.run(RunButton(act.$3));
-                        }
-                      },
-                      color: p.surface,
-                      radius: YfRadii.quiet,
-                      label: act.$1,
-                      child: MediaQuery.withClampedTextScaling(
-                        maxScaleFactor: 1.1,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          spacing: YfSpace.xs,
-                          children: [
-                            Icon(act.$2, size: 22, color: p.accent),
-                            Text(
-                              act.$1,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: YfType.small.copyWith(color: p.ink),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
+              ShortcutTiles(
+                most: 12,
+                keys: {for (final a in _actions) a: ?_keys[a]},
+                onTap: (codes) => _core.input(ComboInput(codes)),
               ),
             ],
           );
@@ -201,16 +250,6 @@ class _JogScreenState extends ConsumerState<JogScreen> {
       ),
     );
   }
-}
-
-class _ClipBlock extends StatelessWidget {
-  const _ClipBlock(this.color);
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(YfRadii.pill)),
-  );
 }
 
 class _JogDialPainter extends CustomPainter {

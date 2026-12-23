@@ -1,211 +1,275 @@
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
-import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/core/phone_system.dart';
+import 'package:yfph/core/talk.dart';
+import 'package:yfph/phone/slides/talk_timer.dart';
+import 'package:yfph/ui/parts.dart';
 
-/// Shared slide timer state that keeps running even when the user leaves SlidesScreen.
-class SlidesTimerState {
-  static final SlidesTimerState instance = SlidesTimerState._();
-  SlidesTimerState._();
-
-  final Stopwatch _watch = Stopwatch();
-  Duration offset = const Duration(minutes: 12, seconds: 34);
-
-  Duration get elapsed => offset + _watch.elapsed;
-  bool get running => _watch.isRunning;
-
-  void start() => _watch.start();
-  void pause() => _watch.stop();
-  void reset() {
-    _watch.reset();
-    offset = Duration.zero;
-  }
-}
-
-/// Presenter remote (`Slides.png`, always dark).
+/// Presenting: next and back, the notes, a clock, and pointing at the slide (`Slides.png`, always
+/// dark).
 class SlidesScreen extends ConsumerStatefulWidget {
-  const SlidesScreen({
-    super.key,
-    this.slideNumber = 7,
-    this.slideCount = 24,
-    this.slideTitle = 'One phone, ten tools',
-    this.nextTitle = 'How pairing works',
-    this.notes = 'Hold up the old phone. Ask who has one in a drawer. Pause for hands.',
-    this.showDeckInfo = true,
-  });
+  const SlidesScreen({super.key, this.timer, this.system});
 
-  final int slideNumber;
-  final int slideCount;
-  final String slideTitle;
-  final String nextTitle;
-  final String notes;
-  final bool showDeckInfo;
+  final TalkTimer? timer;
+  final PhoneSystem? system;
 
   @override
   ConsumerState<SlidesScreen> createState() => _SlidesScreenState();
 }
 
 class _SlidesScreenState extends ConsumerState<SlidesScreen> {
-  String _pointerMode = 'laser';
-  bool _blackScreen = false;
-  bool _whiteScreen = false;
-  bool _buzzAt5 = true;
-  late int _currentSlide;
-  Timer? _ticker;
+  late final CoreApi _core = ref.read(coreProvider);
+  late final TalkTimer _timer = widget.timer ?? TalkTimer.instance;
+  late final PhoneSystem _system = widget.system ?? PhoneSystem.instance;
+  late final StreamSubscription<Object?> _volume;
+  late final _air = AirPointing(_onAir);
+  String _kind = 'laser';
+  Offset _at = const Offset(0.5, 0.5);
+  DateTime _sent = DateTime(0);
+  String? _key;
+  Timer? _hold;
+  bool _pointing = false;
+  bool _newLine = true;
+
+  /// The keys of the program in front, or those that nearly all share.
+  Map<String, List<int>> _keys = const {};
+  static const _usual = {
+    'next': [Hid.right],
+    'back': [Hid.left],
+    'black': [0x05],
+    'white': [0x1A],
+    'start': [0x3E],
+    'end': [Hid.escape],
+  };
 
   @override
   void initState() {
     super.initState();
-    _currentSlide = widget.slideNumber;
-    SlidesTimerState.instance.start();
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
+    if (!_timer.running) {
+      _timer
+        ..reset()
+        ..start();
+    }
+    unawaited(_system.call<void>('volume_keys', true));
+    _volume = _system.on('volume').listen((v) => _onVolume('$v'));
   }
 
   @override
   void dispose() {
-    _ticker?.cancel();
+    _hold?.cancel();
+    _air.stop();
+    if (_pointing) _core.hint('slides.hide');
+    unawaited(_volume.cancel());
+    unawaited(_system.call<void>('volume_keys', false));
     super.dispose();
   }
 
-  void _next(CoreApi core) {
-    setState(() => _currentSlide = (_currentSlide + 1).clamp(1, widget.slideCount));
-    core.input(const KeyInput(0x4F, down: true)); // Right Arrow
-    core.input(const KeyInput(0x4F, down: false));
+  void _press(String action) => _core.input(ComboInput(_keys[action] ?? _usual[action]!));
+
+  /// A short press goes on or back, a long one points for as long as it lasts. An iPhone does not
+  /// tell when the key is let go, so there it only goes through the slides.
+  void _onVolume(String what) {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return _press(what == 'up' ? 'back' : 'next');
+    }
+    if (what == 'let') {
+      _hold?.cancel();
+      if (_pointing) {
+        _endPoint();
+      } else if (_key case final key?) {
+        _press(key == 'up' ? 'back' : 'next');
+      }
+      _key = null;
+      return;
+    }
+    _key = what;
+    _hold?.cancel();
+    _hold = Timer(const Duration(milliseconds: 350), () {
+      _startPoint(const Offset(0.5, 0.5));
+      _air.start();
+    });
   }
 
-  void _prev(CoreApi core) {
-    setState(() => _currentSlide = (_currentSlide - 1).clamp(1, widget.slideCount));
-    core.input(const KeyInput(0x50, down: true)); // Left Arrow
-    core.input(const KeyInput(0x50, down: false));
+  void _startPoint(Offset at) {
+    setState(() => _pointing = true);
+    _newLine = true;
+    _at = at;
+    _sent = DateTime(0);
+    _point();
   }
+
+  void _onAir(Offset by) => _moveTo(_at + Offset(by.dx / 0.52, by.dy / 0.32));
+
+  void _moveTo(Offset to) {
+    if (!_pointing) return;
+    _at = Offset(to.dx.clamp(0.0, 1.0), to.dy.clamp(0.0, 1.0));
+    _point();
+  }
+
+  void _point() {
+    final now = DateTime.now();
+    if (now.difference(_sent) < const Duration(milliseconds: 16)) return;
+    _sent = now;
+    if (_kind == 'draw') {
+      _core.hint('slides.ink', {'x': _at.dx, 'y': _at.dy, 'new': _newLine});
+      _newLine = false;
+    } else {
+      _core.hint('slides.point', {'kind': _kind, 'x': _at.dx, 'y': _at.dy});
+    }
+  }
+
+  void _endPoint() {
+    if (!_pointing) return;
+    _air.stop();
+    setState(() => _pointing = false);
+    _core.hint('slides.hide');
+  }
+
+  Future<void> _clock() => showYfSheet<void>(
+    context,
+    builder: (context) => ListenableBuilder(
+      listenable: _timer,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        spacing: YfSpace.m,
+        children: [
+          Text(
+            TalkTimer.clock(_timer.elapsed),
+            style: YfType.display.copyWith(color: context.yf.ink),
+          ),
+          Text('How long is your talk?', style: YfType.strong.copyWith(color: context.yf.ink)),
+          YfChips<int>(
+            choices: [
+              for (final m in const [10, 15, 20, 30, 45, 60, 90]) YfChoice(m, '$m min'),
+            ],
+            value: _timer.length.inMinutes,
+            onChanged: (m) => _timer.set(length: Duration(minutes: m)),
+          ),
+          YfQuietButton(
+            label: _timer.running ? 'Pause the clock' : 'Go on',
+            icon: _timer.running ? Ph.pause : Ph.play,
+            onTap: () => _timer.running ? _timer.pause() : _timer.start(),
+          ),
+          YfQuietButton(
+            label: 'Start from zero',
+            icon: Ph.arrowCounterClockwise,
+            onTap: _timer.reset,
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
-    final elapsed = SlidesTimerState.instance.elapsed;
-    final mm = elapsed.inMinutes.toString().padLeft(2, '0');
-    final ss = (elapsed.inSeconds % 60).toString().padLeft(2, '0');
+    final news = ref.watch(topicProvider('slides'));
+    final slide = _map(news?['slide']);
+    final reachable = ref.watch(reachableProvider) != null;
+    final bluetooth = ref.watch(bluetoothProvider).inUse;
+    final kind = ref.live.devices.where((d) => d.kind.isComputer && d.active).firstOrNull?.kind;
+    final front = ref.watch(shortcutBookProvider).value?.inFront(ref.live.computer);
+    final keys = bluetooth != null ? null : front?.on(kind);
+    _keys = keys != null && keys.containsKey('next') ? keys : _usual;
+    final points = reachable && news != null && news.yes('points', or: true);
+    final screens = news?.maps('screens') ?? const <Map<String, Object?>>[];
+    final jpg = news?.str('jpg') ?? '';
 
     return Theme(
       data: yfTheme(YfBrand.yfph.dark),
       child: Builder(
         builder: (context) {
           final p = context.yf;
-          return KeyboardListener(
-            focusNode: FocusNode(),
-            onKeyEvent: (e) {
-              if (e is! KeyDownEvent) return;
-              if (e.logicalKey == LogicalKeyboardKey.audioVolumeDown) _next(core);
-              if (e.logicalKey == LogicalKeyboardKey.audioVolumeUp) _prev(core);
-            },
-            child: YfPage(
-              title: 'Presenting',
-              actions: [YfLive('$mm:$ss')],
-              children: [
-                if (widget.showDeckInfo) ...[
-                  YfCard(
-                    color: YfSwatch.sun.color,
-                    padding: const EdgeInsets.all(YfSpace.xl),
-                    child: Row(
-                      spacing: YfSpace.l,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: YfSpace.m,
-                            children: [
-                              Text(
-                                widget.slideTitle,
-                                style: YfType.heading.copyWith(color: YfSwatch.sun.on),
-                              ),
-                              Container(
-                                height: 6,
-                                width: 120,
-                                decoration: BoxDecoration(
-                                  color: YfSwatch.sun.on.withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                              Container(
-                                height: 6,
-                                width: 88,
-                                decoration: BoxDecoration(
-                                  color: YfSwatch.sun.on.withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(3),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          width: 72,
-                          height: 72,
-                          decoration: BoxDecoration(
-                            color: YfSwatch.cobalt.color,
-                            borderRadius: BorderRadius.circular(YfRadii.primary),
-                          ),
-                        ),
-                      ],
-                    ),
+          return YfPage(
+            title: 'Presenting',
+            actions: [
+              ListenableBuilder(
+                listenable: _timer,
+                builder: (context, _) => YfPress(
+                  radius: YfRadii.chip,
+                  label: 'Clock, ${TalkTimer.clock(_timer.elapsed)}',
+                  onTap: () => unawaited(_clock()),
+                  child: ExcludeSemantics(child: YfLive(TalkTimer.clock(_timer.elapsed))),
+                ),
+              ),
+            ],
+            children: [
+              if (!reachable && bluetooth == null)
+                const YfCard(
+                  child: YfRow(
+                    icon: Ph.plugs,
+                    title: 'Not connected to a computer',
+                    detail: 'The buttons work again once it is back.',
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    spacing: YfSpace.s,
-                    children: [
-                      Text(
-                        'Slide $_currentSlide of ${widget.slideCount}',
-                        style: YfType.strong.copyWith(color: p.ink),
-                      ),
+                ),
+              if (points)
+                _Slide(
+                  jpg: jpg,
+                  ratio: news.num0('ratio', 16 / 9),
+                  title: slide?.str('title') ?? '',
+                  onDown: _startPoint,
+                  onMove: _moveTo,
+                  onUp: _endPoint,
+                ),
+              if (slide != null)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  spacing: YfSpace.m,
+                  children: [
+                    Text(
+                      'Slide ${slide.num0('number').toInt()} of ${slide.num0('count').toInt()}',
+                      style: YfType.strong.copyWith(color: p.ink),
+                    ),
+                    if (slide.str('next').isNotEmpty)
                       Flexible(
                         child: Text(
-                          'Next: "${widget.nextTitle}"',
+                          'Next: “${slide.str('next')}”',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: YfType.caption.copyWith(color: p.inkSoft),
                         ),
                       ),
+                  ],
+                ),
+              if (slide != null && slide.str('notes').isNotEmpty)
+                YfCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: YfSpace.s,
+                    children: [
+                      Text('Your notes', style: YfType.caption.copyWith(color: p.inkSoft)),
+                      Text(slide.str('notes'), style: YfType.strong.copyWith(color: p.ink)),
                     ],
                   ),
-                  YfCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: YfSpace.s,
-                      children: [
-                        Text('Your notes', style: YfType.caption.copyWith(color: p.inkSoft)),
-                        Text(widget.notes, style: YfType.strong.copyWith(color: p.ink)),
-                      ],
-                    ),
+                ),
+              Row(
+                spacing: YfSpace.m,
+                children: [
+                  YfIconButton(
+                    icon: Ph.caretLeft,
+                    label: 'Back',
+                    size: 84,
+                    color: p.surface,
+                    iconColor: p.ink,
+                    onTap: () => _press('back'),
                   ),
-                ],
-                // Dominant Next button + Back button matching Slides.png
-                Row(
-                  spacing: YfSpace.m,
-                  children: [
-                    YfIconButton(
-                      icon: Ph.caretLeft,
-                      label: 'Previous slide',
-                      size: 76,
-                      color: p.surface,
-                      iconColor: p.ink,
-                      onTap: () => _prev(core),
-                    ),
-                    Expanded(
-                      child: YfPress(
-                        onTap: () => _next(core),
-                        radius: YfRadii.picture,
-                        color: p.accent,
-                        haptic: true,
-                        label: 'Next slide',
+                  Expanded(
+                    child: YfPress(
+                      onTap: () => _press('next'),
+                      radius: YfRadii.picture,
+                      color: p.accent,
+                      haptic: true,
+                      label: 'Next slide',
+                      child: ExcludeSemantics(
                         child: SizedBox(
-                          height: 124,
+                          height: 130,
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             spacing: YfSpace.s,
@@ -217,67 +281,164 @@ class _SlidesScreenState extends ConsumerState<SlidesScreen> {
                         ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
+              if (points) ...[
                 YfSegmented<String>(
                   values: const ['laser', 'spotlight', 'magnify', 'draw'],
                   labels: const ['Laser', 'Spotlight', 'Magnify', 'Draw'],
-                  value: _pointerMode,
-                  onChanged: (m) {
-                    setState(() => _pointerMode = m);
-                    core.run(ChangeRole(state.me.id, RoleId.slides, {'pointer': m}));
-                  },
+                  value: _kind,
+                  onChanged: (m) => setState(() => _kind = m),
                 ),
+                if (_kind == 'draw')
+                  YfQuietButton(
+                    label: 'Wipe the lines',
+                    icon: Ph.eraser,
+                    onPage: true,
+                    onTap: () => _core.hint('slides.clear'),
+                  )
+                else
+                  Text(
+                    defaultTargetPlatform == TargetPlatform.iOS
+                        ? 'Slide a finger over the picture to point.'
+                        : 'Hold the volume key to point, or slide over the picture.',
+                    textAlign: TextAlign.center,
+                    style: YfType.caption.copyWith(color: p.inkSoft),
+                  ),
+              ] else if (reachable && news != null)
                 Text(
-                  'Hold the volume key to point.',
+                  'This computer lets no program draw over the slides, so there is no pointer.',
                   textAlign: TextAlign.center,
                   style: YfType.caption.copyWith(color: p.inkSoft),
                 ),
-                Row(
-                  spacing: YfSpace.cards,
-                  children: [
+              Row(
+                spacing: YfSpace.cards,
+                children: [
+                  for (final (label, icon, action) in const [
+                    ('Black screen', Ph.moon, 'black'),
+                    ('White screen', Ph.sun, 'white'),
+                  ])
                     Expanded(
                       child: YfQuietButton(
-                        label: 'Black screen',
-                        icon: Ph.moon,
+                        label: label,
+                        icon: icon,
                         onPage: true,
-                        onTap: () {
-                          setState(() => _blackScreen = !_blackScreen);
-                          core.input(const KeyInput(0x05, down: true)); // B
-                          core.input(const KeyInput(0x05, down: false));
-                        },
+                        onTap: () => _press(action),
                       ),
                     ),
+                ],
+              ),
+              Row(
+                spacing: YfSpace.cards,
+                children: [
+                  for (final (label, icon, action) in const [
+                    ('Start show', Ph.presentationChart, 'start'),
+                    ('End show', Ph.stop, 'end'),
+                  ])
                     Expanded(
                       child: YfQuietButton(
-                        label: _whiteScreen ? 'Resume slide' : 'White screen',
-                        icon: Ph.scribbleLoop,
+                        label: label,
+                        icon: icon,
                         onPage: true,
-                        onTap: () {
-                          setState(() => _whiteScreen = !_whiteScreen);
-                          core.input(const KeyInput(0x1A, down: true)); // W
-                          core.input(const KeyInput(0x1A, down: false));
-                        },
+                        onTap: () => _press(action),
                       ),
                     ),
-                  ],
-                ),
-                YfCard(
+                ],
+              ),
+              ListenableBuilder(
+                listenable: _timer,
+                builder: (context, _) => YfCard(
                   child: YfSwitchRow(
                     icon: Ph.vibrate,
                     title: 'Buzz at 5 minutes left',
-                    value: _buzzAt5,
-                    onChanged: (v) {
-                      setState(() => _buzzAt5 = v);
-                      core.run(ChangeRole(state.me.id, RoleId.slides, {'buzz_min': v ? 5 : 0}));
-                    },
+                    detail: 'Of ${_timer.length.inMinutes} minutes. Tap the clock to change it.',
+                    value: _timer.buzz,
+                    onChanged: (v) => _timer.set(buzz: v),
                   ),
                 ),
+              ),
+              if (screens.length > 1) ...[
+                const YfSection('Slides are on'),
+                YfChips<String>(
+                  choices: [
+                    for (final s in screens) YfChoice(s.str('id'), s.str('name'), icon: Ph.monitor),
+                  ],
+                  value: news!.str('screen'),
+                  onChanged: (id) => _core.hint('slides.screen', {'id': id}),
+                ),
               ],
-            ),
+            ],
           );
         },
       ),
     );
   }
+
+  static Map<String, Object?>? _map(Object? v) =>
+      v is Map ? {for (final e in v.entries) '${e.key}': e.value} : null;
+}
+
+/// What the audience sees. A finger on it points there.
+class _Slide extends StatelessWidget {
+  const _Slide({
+    required this.jpg,
+    required this.ratio,
+    required this.title,
+    required this.onDown,
+    required this.onMove,
+    required this.onUp,
+  });
+
+  final String jpg;
+  final double ratio;
+  final String title;
+  final ValueChanged<Offset> onDown;
+  final ValueChanged<Offset> onMove;
+  final VoidCallback onUp;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(YfRadii.picture),
+    child: AspectRatio(
+      aspectRatio: ratio.clamp(1.0, 2.4),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          Offset part(Offset o) => Offset(o.dx / box.maxWidth, o.dy / box.maxHeight);
+          return Semantics(
+            label: 'The slide. Slide a finger over it to point.',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanDown: (d) => onDown(part(d.localPosition)),
+              onPanUpdate: (d) => onMove(part(d.localPosition)),
+              onPanEnd: (_) => onUp(),
+              onPanCancel: onUp,
+              child: jpg.isNotEmpty
+                  ? Image.memory(
+                      base64Decode(jpg),
+                      fit: BoxFit.fill,
+                      gaplessPlayback: true,
+                      excludeFromSemantics: true,
+                    )
+                  : ColoredBox(
+                      color: YfSwatch.sun.color,
+                      child: Padding(
+                        padding: const EdgeInsets.all(YfSpace.xl),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            title.isEmpty ? 'Slide here to point' : title,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: YfType.headline.copyWith(color: YfSwatch.sun.on),
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
 }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 /// Air mouse gyro-to-pointer processor (G3):
@@ -41,4 +42,24 @@ class AirMouse {
     _stillSince = null;
     _stopped = true;
   }
+}
+
+/// How a phone in the hand points, however it is held: left and right is turning around the line
+/// that points up, which gravity gives, and up and down is lifting its top.
+///
+/// Turning is in radians a second and gravity in metres per second squared, as the sensors give
+/// them. The result is in radians, right and down positive.
+Offset pointed({
+  required (double, double, double) turn,
+  required (double, double, double) gravity,
+  required double seconds,
+}) {
+  final (gx, gy, gz) = gravity;
+  final long = math.sqrt(gx * gx + gy * gy + gz * gz);
+  if (long < 1) return Offset.zero;
+  final (tx, ty, tz) = turn;
+  final left = (tx * gx + ty * gy + tz * gz) / long;
+  // A hand is never quite still.
+  double calm(double v) => v.abs() < 0.012 ? 0 : v;
+  return Offset(-calm(left), -calm(tx)) * seconds;
 }

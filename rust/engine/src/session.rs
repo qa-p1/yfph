@@ -25,7 +25,8 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    clip, files, home, look, pc, screens, sound, wall, Feature, Features, Press, Run, Talk,
+    clip, files, home, look, pc, phone, screens, slides, sound, wall, Feature, Features, Press,
+    Run, Talk,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -372,6 +373,16 @@ impl Session {
             all.push(Arc::new(sound::Speakers::new(&talk, media)));
             all.push(Arc::new(look::Director::new(&talk, media)));
             all.push(Arc::new(wall::ClassShare::new(&talk, media)));
+            all.push(Arc::new(slides::Slides::new(
+                &talk,
+                media,
+                std::env::current_exe().ok(),
+            )));
+            all.push(Arc::new(phone::PhoneView::new(
+                &talk,
+                media,
+                phone::folders(&talk),
+            )));
             all.push(Arc::new(sound::HearFirst::new(&talk, media.microphone())));
         }
         inner.features.set(all);

@@ -46,6 +46,7 @@ enum RoleId {
   gamepad('gamepad'),
   pcSound('pc_sound'),
   phoneSound('phone_sound'),
+  phoneScreen('phone_screen'),
   party('party'),
   screen('screen'),
   remote('remote'),

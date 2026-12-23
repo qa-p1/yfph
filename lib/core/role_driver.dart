@@ -11,7 +11,17 @@ abstract interface class RoleDriver {
 }
 
 /// Roles that cannot do anything without the phone's own hardware.
-const _needsDriver = {RoleId.camera, RoleId.mic, RoleId.pcSound, RoleId.phoneSound, RoleId.gamepad};
+const _needsDriver = {
+  RoleId.camera,
+  RoleId.mic,
+  RoleId.pcSound,
+  RoleId.phoneSound,
+  RoleId.phoneScreen,
+  RoleId.gamepad,
+};
+
+/// Roles that Android and iPhone only let an app start while it is on the screen.
+const _needsForeground = {RoleId.camera, RoleId.mic, RoleId.phoneSound, RoleId.phoneScreen};
 
 /// Manages local [RoleDriver] lifecycles with L5 state-machine guarantees:
 /// `off -> starting -> on | paused | failed | off`, 10-second start timeout, and stop during
@@ -27,9 +37,11 @@ class RoleDriverHost {
 
   final Duration startTimeout;
   final void Function(RoleId role, RoleStatus status)? onStateChange;
-  final bool Function()? isAppForeground;
+
+  /// Both are set by whoever knows the screen of the phone.
+  bool Function()? isAppForeground;
   final DeviceKind deviceKind;
-  final Future<void> Function(RoleId role)? onAndroidBackgroundPrompt;
+  Future<void> Function(RoleId role)? onAndroidBackgroundPrompt;
 
   final Map<RoleId, RoleDriver> _drivers = {};
   final Map<RoleId, RoleStatus> _statuses = {};
@@ -58,7 +70,7 @@ class RoleDriverHost {
     bool fromRemote = false,
   }) async {
     if (fromRemote &&
-        (role == RoleId.camera || role == RoleId.mic) &&
+        _needsForeground.contains(role) &&
         isAppForeground != null &&
         !isAppForeground!()) {
       if (deviceKind == DeviceKind.ios) {
@@ -72,7 +84,11 @@ class RoleDriverHost {
       }
       if (deviceKind == DeviceKind.android) {
         await onAndroidBackgroundPrompt?.call(role);
-        final paused = RoleStatus(run: RoleRun.paused, settings: settings);
+        final paused = RoleStatus(
+          run: RoleRun.paused,
+          settings: settings,
+          problem: const AppFailure(FailureCode.inUse, 'Open yfph on your phone to go on'),
+        );
         _set(role, paused);
         return paused;
       }

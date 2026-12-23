@@ -96,6 +96,16 @@ class RealCore implements CoreApi, RtcWire {
   /// Starts that a page waits for, to show what went wrong.
   final Map<RoleId, Completer<RoleStatus>> _starting = {};
 
+  /// How to know that the app is open, and how to ask for it when a computer wants something that
+  /// Android only starts then.
+  void watchForeground(bool Function() open, Future<void> Function(RoleId role) ask) => _driverHost
+    ..isAppForeground = open
+    ..onAndroidBackgroundPrompt = ask;
+
+  /// Takes touches, clicks and keys while this phone is a Bluetooth keyboard. Null sends them to
+  /// the computer.
+  void Function(InputEvent e)? inputElsewhere;
+
   /// Registers a local hardware/media [RoleDriver] (L5).
   void addDriver(RoleDriver driver) => _driverHost.addDriver(driver);
 
@@ -330,6 +340,8 @@ class RealCore implements CoreApi, RtcWire {
   @override
   void input(InputEvent e) {
     if (_disposed) return;
+    final other = inputElsewhere;
+    if (other != null) return other(e);
     unawaited(_transport.send(jsonEncode({'input': e.toWire().toJson()})).catchError((_) {}));
   }
 

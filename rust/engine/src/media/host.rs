@@ -20,12 +20,15 @@ use crate::gamepad::{Pad, PadSession, PadState};
 use crate::media::cam_out::{CamOut, CamPlan, CamReport, CamWish, OpenCam};
 use crate::media::director::{Pip, PipCorner};
 use crate::media::ear::{chirp, find, Ear, EarWish};
+use crate::media::framing::rotate_i420;
 use crate::media::fx::CameraLook;
 use crate::media::loopback::Loopback;
 use crate::media::mic_out::{MicOut, MicReport, OpenMic};
 use crate::media::peer::PeerOptions;
+use crate::media::preview::i420_to_rgba;
 use crate::media::rtc::{Handlers, Receiver, SendPlan, Sender, Shot, SoundSender, StreamState};
 use crate::media::screen::extra::OpenExtra;
+use crate::media::screen::shared::smaller;
 use crate::media::screen::shared::Screens;
 use crate::media::screen::{OpenScreen, Place, ScreenSource};
 use crate::media::speaker::Speaker;
@@ -461,6 +464,7 @@ impl MediaHost {
             "cam" => self.cam.add_source(key.0.clone(), r.video()),
             "phone" => {
                 self.lock().screens.insert(key.0.clone(), r.video());
+                self.show_phone(&key.0, r.video());
             }
             _ => {}
         }
@@ -469,6 +473,38 @@ impl MediaHost {
     /// The newest picture of a phone's screen, while it is shown here.
     pub fn phone_screen(&self, id: &DeviceId) -> Option<watch::Receiver<Option<Shot>>> {
         self.lock().screens.get(id).cloned()
+    }
+
+    /// Pictures of a phone's screen for the windows of this app that show it, under `phone:` and
+    /// the id of the phone.
+    fn show_phone(&self, id: &DeviceId, mut video: watch::Receiver<Option<Shot>>) {
+        let me = self.me.clone();
+        let name = DeviceId::from(format!("phone:{}", id.as_str()).as_str());
+        self.rt.spawn(async move {
+            while video.changed().await.is_ok() {
+                let shot = video.borrow_and_update().clone();
+                let Some(h) = me.upgrade() else { return };
+                if !h.cam.is_watched(&name) {
+                    // Whoever looks later gets a picture at once.
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    video.mark_changed();
+                    continue;
+                }
+                let Some(s) = shot else { continue };
+                let n = name.clone();
+                let made = tokio::task::spawn_blocking(move || {
+                    let f = smaller(&s.frame, 1_280, None);
+                    match s.rotation {
+                        0 => i420_to_rgba(&n, &f, 1_280),
+                        by => i420_to_rgba(&n, &rotate_i420(&f, by), 1_280),
+                    }
+                });
+                if let Ok(p) = made.await {
+                    h.out.preview(p);
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        });
     }
 
     fn handlers(self: &Arc<Self>, key: &Key, role: RoleId) -> Handlers {
@@ -490,15 +526,29 @@ impl MediaHost {
                     ..Default::default()
                 }
             }
-            "phone" => {
+            "phonesound" => {
                 let me = Arc::downgrade(self);
+                let mut last = 0u32;
                 Handlers {
-                    sound: Some(Box::new(move |pcm| {
+                    // A number that counts up, and then left and right in turn, 16 bits each.
+                    data: Some(Box::new(move |d: &[u8]| {
+                        let Some((n, pcm)) = d.split_first_chunk::<4>() else {
+                            return;
+                        };
+                        let n = u32::from_le_bytes(*n);
+                        // What was overtaken on the way is too late to be heard.
+                        if n.wrapping_sub(last) > u32::MAX / 2 {
+                            return;
+                        }
+                        last = n;
+                        let pcm: Vec<f32> = pcm
+                            .chunks_exact(2)
+                            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0)
+                            .collect();
                         if let Some(s) = me.upgrade().and_then(|m| m.speaker()) {
-                            s.push_stereo(pcm);
+                            s.push_stereo(&pcm);
                         }
                     })),
-                    stereo: true,
                     state,
                     ..Default::default()
                 }
@@ -775,7 +825,8 @@ const STREAMS: &[(RoleId, &[&str])] = &[
     (RoleId::Camera, &["cam"]),
     (RoleId::Mic, &["mic", "me"]),
     (RoleId::PcSound, &["pcsound"]),
-    (RoleId::PhoneSound, &["phone"]),
+    (RoleId::PhoneSound, &["phonesound"]),
+    (RoleId::PhoneScreen, &["phone"]),
     (RoleId::Gamepad, &["pad"]),
 ];
 

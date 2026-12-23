@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:yfph/core/core_api.dart';
+import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/core/phone_system.dart';
 import 'package:yfph/core/talk.dart';
 import 'package:yfph/core/wake.dart';
 import 'package:yfph/desk/board/pc_board_screen.dart';
@@ -14,10 +16,20 @@ import 'package:yfph/ui/topic.dart';
 /// What runs behind every page: messages at the bottom, the heat warning, locking the computer when
 /// its person walks away, and waking it when they are back home.
 class Duties extends ConsumerStatefulWidget {
-  const Duties({super.key, required this.messenger, required this.child, this.motion, this.open});
+  const Duties({
+    super.key,
+    required this.messenger,
+    required this.child,
+    this.motion,
+    this.open,
+    this.navigator,
+  });
 
   final GlobalKey<ScaffoldMessengerState> messenger;
   final Widget child;
+
+  /// Where sheets open.
+  final GlobalKey<NavigatorState>? navigator;
 
   /// Goes to a page that another device asks for. An empty one closes that page again.
   final void Function(String page)? open;
@@ -70,6 +82,10 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
         if (can) widget.open?.call(page);
         _core.hint('page.open', {'q': e.v['q'], 'shown': can}, e.from);
       }),
+      if (_core.now.me.kind.isPhone)
+        _core.events.listen((e) {
+          if (e is RingRequest) unawaited(_ring());
+        }),
       if (_core.now.me.kind.isComputer)
         _core.told('board').listen((e) {
           final board = ref.read(pcBoardProvider);
@@ -99,6 +115,43 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _wakeAtHome();
+  }
+
+  bool _ringing = false;
+
+  /// Somebody looks for this phone.
+  Future<void> _ring() async {
+    final context = widget.navigator?.currentContext;
+    if (_ringing || context == null) return;
+    _ringing = true;
+    unawaited(PhoneSystem.instance.call<void>('ring', true));
+    // Nobody may be near.
+    final enough = Timer(const Duration(minutes: 1), () {
+      unawaited(PhoneSystem.instance.call<void>('ring', false));
+    });
+    await showYfSheet<void>(
+      context,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: YfSpace.m,
+        children: [
+          Text('Here I am', style: YfType.heading.copyWith(color: context.yf.ink)),
+          Text(
+            'Your computer rings this phone.',
+            style: YfType.body.copyWith(color: context.yf.inkSoft),
+          ),
+          YfPrimaryButton(
+            label: 'Found it',
+            icon: Ph.check,
+            onTap: () => Navigator.of(context).pop(),
+          ),
+        ],
+      ),
+    );
+    enough.cancel();
+    _ringing = false;
+    unawaited(PhoneSystem.instance.call<void>('ring', false));
   }
 
   void _say(String text) => widget.messenger.currentState

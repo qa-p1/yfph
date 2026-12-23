@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="touch_service">Touch from the computer</string>
+    <string name="touch_service_about">Lets the computer you paired touch and type on this phone while it shows its screen there. yfph reads nothing but the text field you type in, and only while you do.</string>
+    <string name="note_service">Notifications on the computer</string>
+</resources>

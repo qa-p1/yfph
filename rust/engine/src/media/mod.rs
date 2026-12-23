@@ -7,6 +7,7 @@ pub mod codec;
 pub mod decode;
 pub mod director;
 pub mod ear;
+pub mod film;
 pub mod frame;
 pub mod framing;
 pub mod fx;
