@@ -9,6 +9,7 @@ import 'package:yfph/core/bluetooth_keyboard.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/phone_system.dart';
 import 'package:yfph/core/real_core.dart';
+import 'package:yfph/media/access_sender.dart';
 import 'package:yfph/media/background.dart';
 import 'package:yfph/media/camera_sender.dart';
 import 'package:yfph/media/care.dart';
@@ -68,12 +69,17 @@ class PhoneMedia with WidgetsBindingObserver {
     pad = PadSender(core);
     screens = {for (final r in screenStreams.keys) r: ScreenPlayer(core, r)};
     final dictate = DictateSender(core, audio: audio);
+    access = AccessSender(
+      camera: CameraSender(core, role: RoleId.access, stream: 'head', onTake: _freeCamera),
+      voice: DictateSender(core, audio: audio, role: RoleId.access, stream: 'order'),
+    );
     [
       camera,
       deskCamera,
       watch,
       mic,
       dictate,
+      access,
       sound,
       pad,
       ...screens.values,
@@ -105,7 +111,10 @@ class PhoneMedia with WidgetsBindingObserver {
   /// The same camera, watching a room.
   late final WatchSender watch;
 
-  List<CameraSender> get cameras => [camera, deskCamera, watch.camera];
+  /// The same camera, looking at the face that moves the mouse, and the voice for orders.
+  late final AccessSender access;
+
+  List<CameraSender> get cameras => [camera, deskCamera, watch.camera, access.camera];
 
   /// What the camera sends right now, for whatever it is used.
   MediaStream? get cameraNow => cameras.map((c) => c.picture.value).nonNulls.firstOrNull;
@@ -114,6 +123,11 @@ class PhoneMedia with WidgetsBindingObserver {
     for (final c in cameras) {
       if (c.role == next || c.picture.value == null) continue;
       await c.stop();
+      if (c.role == RoleId.access && AccessSender.usesVoice(_settings(c.role))) {
+        // The orders go on without the head.
+        await core.run(ChangeRole(core.now.me.id, c.role, const {'head': false, 'eyes': false}));
+        continue;
+      }
       await core.run(StopRole(core.now.me.id, c.role));
     }
   }
@@ -143,6 +157,7 @@ class PhoneMedia with WidgetsBindingObserver {
   StreamSubscription<CoreState>? _states;
   Set<RoleId> _live = const {};
   (int, bool, bool)? _told;
+  AccessUse _uses = (face: false, voice: false);
   RoleId? _pausedByLeaving;
 
   Map<String, Object?> _settings(RoleId r) =>
@@ -165,9 +180,14 @@ class PhoneMedia with WidgetsBindingObserver {
       for (final e in (s.roles[s.me.id] ?? const <RoleId, RoleStatus>{}).entries)
         if (const {RoleRun.on, RoleRun.starting, RoleRun.paused}.contains(e.value.run)) e.key,
     };
-    if (live.length == _live.length && live.containsAll(_live)) return;
+    final easy = live.contains(RoleId.access)
+        ? _settings(RoleId.access)
+        : const <String, Object?>{};
+    final uses = (face: AccessSender.usesFace(easy), voice: AccessSender.usesVoice(easy));
+    if (live.length == _live.length && live.containsAll(_live) && uses == _uses) return;
     _live = live;
-    unawaited(background.syncLiveRoles(live));
+    _uses = uses;
+    unawaited(background.syncLiveRoles(live, access: uses));
   }
 
   Future<void> _health() async {
@@ -199,7 +219,7 @@ class PhoneMedia with WidgetsBindingObserver {
     // The choice in the settings stays; only what the camera does now changes.
     for (final c in cameras) {
       // A phone that watches is as small as it gets already.
-      if (c.picture.value == null || c.role == RoleId.watch) continue;
+      if (c.picture.value == null || c.role == RoleId.watch || c.role == RoleId.access) continue;
       await c.change(care.cameraOverrides ?? _settings(c.role));
     }
   }

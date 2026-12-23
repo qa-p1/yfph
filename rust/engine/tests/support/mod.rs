@@ -218,6 +218,7 @@ fn stream_of(role: &str) -> &'static str {
         "scan" => "desk",
         "watch" => "watch",
         "dictate" => "dictate",
+        "access" => "head",
         _ => "",
     }
 }
@@ -246,7 +247,7 @@ async fn open(
         return;
     }
     let plan = SendPlan {
-        video: matches!(stream, "cam" | "phone" | "desk" | "watch")
+        video: matches!(stream, "cam" | "phone" | "desk" | "watch" | "head")
             .then_some((VideoContent::Camera, 30)),
         sound: matches!(stream, "mic" | "watch" | "dictate"),
         data: stream == "pad",
@@ -289,7 +290,8 @@ async fn open(
                     .collect();
                 let _ = sound.push(&block);
             }
-            if matches!(stream.as_str(), "cam" | "phone" | "desk" | "watch") && n.is_multiple_of(3)
+            if matches!(stream.as_str(), "cam" | "phone" | "desk" | "watch" | "head")
+                && n.is_multiple_of(3)
             {
                 let (w, h) = *size.lock().unwrap();
                 if let Some(v) = &s.video {

@@ -25,7 +25,7 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    auto, clip, deck, dictate, edge, files, guard, home, keys, look, pads, pc, phone, scan,
+    access, auto, clip, deck, dictate, edge, files, guard, home, keys, look, pads, pc, phone, scan,
     screens, shoot, slides, sound, tv, wall, Feature, Features, Press, Run, Talk, TypeText,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
@@ -425,6 +425,17 @@ impl Session {
             let host = inner.media.as_ref().map(Arc::downgrade).unwrap_or_default();
             let tvs = tv::Tvs::new(&talk, Box::new(world), host);
             if let Some(m) = &inner.media {
+                let easy = access::Access::new(
+                    &talk,
+                    Box::new(access::Computer {
+                        host: Arc::downgrade(m),
+                    }),
+                    Arc::clone(&inner.input),
+                    Arc::clone(&press),
+                    Arc::clone(&write),
+                );
+                easy.listen_to(m);
+                all.push(Arc::new(access::AccessFeature(easy, talk.clone())));
                 let desk = dictate::Computer {
                     host: Arc::downgrade(m),
                     write,

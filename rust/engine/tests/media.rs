@@ -479,6 +479,22 @@ async fn the_voice_for_dictation_arrives_and_is_not_the_microphone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_face_for_easy_control_is_not_a_webcam() {
+    let d = desk("head").await;
+    let p = d.phone("pixel").await;
+    let media = Arc::clone(d.session.media().unwrap());
+    p.role("role.start", "access", json!({"head": true})).await;
+    until("a face", || {
+        let v = media.head(&"pixel".into());
+        v.is_some_and(|r| r.borrow().as_ref().is_some_and(|s| s.frame.width > 100))
+    })
+    .await;
+    assert!(!d.got.lock().unwrap().cam_open);
+    p.role("role.stop", "access", json!({})).await;
+    until("stopped", || media.head(&"pixel".into()).is_none()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_computers_sound_plays_on_the_phone() {
     let d = desk("sound").await;
     let p = d.phone("pixel").await;

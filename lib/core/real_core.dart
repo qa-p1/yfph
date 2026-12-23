@@ -10,6 +10,7 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/decoder.dart';
 import 'package:yfph/core/discovery.dart';
 import 'package:yfph/core/log.dart';
+import 'package:yfph/core/input_roles.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/role_driver.dart';
 import 'package:yfph/core/rtc_wire.dart';
@@ -342,13 +343,22 @@ class RealCore implements CoreApi, RtcWire {
     if (_disposed) return;
     final other = inputElsewhere;
     if (other != null) return other(e);
-    unawaited(_transport.send(jsonEncode({'input': e.toWire().toJson()})).catchError((_) {}));
+    _inputs.add(e);
   }
+
+  late final _inputs = InputRoles(
+    now: () => _state,
+    start: (r) => run(StartRole(_state.me.id, r, const {})),
+    stop: (r) => run(StopRole(_state.me.id, r)),
+    send: (e) =>
+        unawaited(_transport.send(jsonEncode({'input': e.toWire().toJson()})).catchError((_) {})),
+  );
 
   @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _inputs.dispose();
     await _driverHost.stopAll();
     await _discoverySub?.cancel();
     await _bridgeSub?.cancel();

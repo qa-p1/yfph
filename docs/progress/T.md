@@ -17,3 +17,12 @@ ffprobe without a complaint. Not tried: any real TV.
 `rust/engine/src/speech/`, `features/dictate.rs`, `overlay/words.rs`, `apps/field.rs`, `lib/phone/dictate/`, `lib/media/dictate_sender.dart`. Tested: the
 real models with a recorded sentence, also without any network (`tests/speech.rs`, in the cloud as the job `speech`); commands and
 "delete that" on a made-up text field; the voice over a real connection. Not tried: the page with a real phone.
+
+## X1: Easy control
+
+`rust/engine/src/access/`, `features/access.rs`, `lib/phone/access/`, `lib/media/access_sender.dart`, `lib/core/steady_touch.dart`, `lib/ui/one_hand.dart`. Tested: head, brow,
+waiting and looking with made-up faces, the picture over a real connection, orders with a made-up ear, a real button pressed by
+name on Linux, the switches, tremor and one hand. Not tried: a real face in front of a real phone, buttons by name on Windows and Mac.
+
+Found on the way: the computer refused all touches of the touchpad, keyboard, slides and jog pages, because these pages never said that
+they are in use. `lib/core/input_roles.dart` says it for every page.

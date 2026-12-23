@@ -1,3 +1,4 @@
+pub mod access;
 pub mod agenda;
 pub mod apps;
 pub mod auto;

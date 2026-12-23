@@ -11,6 +11,7 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/desk/tray/desk_window.dart';
 import 'package:yfph/desk/tray/tray_popup.dart';
 import 'package:yfph/ui/kept.dart';
+import 'package:yfph/ui/one_hand.dart';
 
 class YfphApp extends ConsumerStatefulWidget {
   const YfphApp({super.key, this.initialLocation, this.isDesktop, this.themeMode});
@@ -53,6 +54,8 @@ class _YfphAppState extends ConsumerState<YfphApp> {
       isDesktop: widget.isDesktop,
     );
     YfphBinding.haptics = ref.kept('haptics', true);
+    YfphBinding.steady = ref.kept('steady', false);
+    final hand = core.now.me.kind.isPhone ? ref.kept('one_hand', '') : '';
     final bigger = switch (ref.kept('text_size', 'normal')) {
       'large' => 1.15,
       'larger' => 1.35,
@@ -90,6 +93,9 @@ class _YfphAppState extends ConsumerState<YfphApp> {
               ],
             ),
           );
+        }
+        if (core.now.me.kind.isPhone) {
+          page = OneHand(side: hand, onSide: (s) => ref.keep('one_hand', s), child: page);
         }
         if (bigger == 1.0) return page;
         final media = MediaQuery.of(context);

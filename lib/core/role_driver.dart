@@ -21,6 +21,7 @@ const _needsDriver = {
   RoleId.scan,
   RoleId.watch,
   RoleId.dictate,
+  RoleId.access,
 };
 
 /// Roles that Android and iPhone only let an app start while it is on the screen.
@@ -30,6 +31,7 @@ const _needsForeground = {
   RoleId.watch,
   RoleId.mic,
   RoleId.dictate,
+  RoleId.access,
   RoleId.phoneSound,
   RoleId.phoneScreen,
 };

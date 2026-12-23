@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
-import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/desk/board/pc_board_screen.dart';
@@ -16,6 +15,8 @@ import 'package:yfph/desk/screens/pc_screens_screen.dart';
 import 'package:yfph/desk/settings/pc_settings_screen.dart';
 import 'package:yfph/desk/sound/pc_sound_screen.dart';
 import 'package:yfph/desk/auto/pc_auto_screen.dart';
+import 'package:yfph/phone/access/access_screen.dart';
+import 'package:yfph/phone/access/switches_screen.dart';
 import 'package:yfph/phone/auto/auto_screen.dart';
 import 'package:yfph/phone/avatar/avatar_screen.dart';
 import 'package:yfph/phone/bluetooth/bluetooth_screen.dart';
@@ -107,6 +108,7 @@ const phoneRoutes = <String>[
   '/stats',
   '/tv',
   '/access',
+  '/access/switch',
   '/auto',
 ];
 
@@ -130,7 +132,10 @@ String initialRouteFor(CoreState state, {bool? isDesktop}) {
   if (desk) {
     return state.devices.isEmpty ? '/desk/pair' : '/desk/home';
   }
-  return state.devices.isEmpty ? '/welcome' : '/home';
+  if (state.devices.isEmpty) return '/welcome';
+  // Somebody who needs the switches could not find the way back to them.
+  final easy = state.settings['role.access'];
+  return easy is Map && easy['switch'] == true ? '/access/switch' : '/home';
 }
 
 GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? isDesktop}) {
@@ -201,10 +206,8 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/wall', builder: (_, _) => const WallScreen()),
       GoRoute(path: '/stats', builder: (_, _) => const StatsScreen()),
       GoRoute(path: '/tv', builder: (_, _) => const TvScreen()),
-      GoRoute(
-        path: '/access',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Easy control'),
-      ),
+      GoRoute(path: '/access', builder: (_, _) => const AccessScreen()),
+      GoRoute(path: '/access/switch', builder: (_, _) => const SwitchesScreen()),
       GoRoute(path: '/auto', builder: (_, _) => const AutoScreen()),
       GoRoute(
         path: '/auto/:id',
@@ -308,40 +311,5 @@ class _DeskFrame extends ConsumerWidget {
         child: child,
       ),
     );
-  }
-}
-
-class _PlaceholderScreen extends ConsumerWidget {
-  const _PlaceholderScreen({required this.title, this.alwaysDark = false});
-
-  final String title;
-  final bool alwaysDark;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
-    final body = YfPage(
-      title: title,
-
-      children: [
-        YfCard(
-          child: YfRow(
-            icon: Ph.cpu,
-            title: state.me.name,
-            detail: '${state.devices.length} paired devices',
-          ),
-        ),
-        if (state.anyRoleLive)
-          YfQuietButton(
-            label: 'Stop all',
-            icon: Ph.stop,
-            danger: true,
-            onTap: () => core.run(const StopAll()),
-          ),
-      ],
-    );
-    if (!alwaysDark) return body;
-    return Theme(data: yfTheme(YfBrand.yfph.dark), child: body);
   }
 }

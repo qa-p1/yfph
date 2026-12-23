@@ -161,3 +161,16 @@ the model and what worked in `docs/findings.md`.
 6. Translate into French: it asks for a download the first time, and works after it with the internet off.
 7. TV remote: the microphone, say a film in the search of the TV.
 8. Lock the phone while it listens: it goes on (Android shows its notification, an iPhone its orange dot).
+
+## Easy control
+
+1. Put the phone in front of you, switch on "Move with my head". After "Look straight ahead", turn: the mouse follows. Look ahead: it rests.
+2. Raise a brow: one click. Rest the pointer on a button for the time of "Hold to click": one click, and no second one.
+3. "Look to scroll": look at the lower edge of the screen for a moment.
+4. "Voice control": "Open <browser>", "Click <a link>", "Scroll down", "Type hello", "Undo". Windows and Mac: also in Settings and in a mail.
+5. "Switch control" with one button, and with a Bluetooth switch or keyboard (space and enter). Close and open yfph: the switches are there again.
+6. "Ignore shaky taps": tremble while you tap the touchpad. Nothing is dragged.
+7. "One-handed layouts": open the touchpad, keyboard, deck and TV remote. Move it to the other hand.
+8. "Call family": the phone asks before it calls.
+9. **Touchpad, keyboard, slides and jog right after opening them:** the first touch already works, and the computer shows that the phone is used.
+   After half a minute without a touch that is gone again.

@@ -99,32 +99,92 @@ fn linux_front_app() -> Option<FrontApp> {
         return None;
     }
 
-    // 4. X11 fallback via xprop / xdotool when DISPLAY is set.
-    if std::env::var_os("DISPLAY").is_some() {
-        if let Ok(out) = Command::new("xdotool")
-            .args(["getactivewindow", "getwindowclassname"])
-            .output()
-        {
-            if out.status.success() {
-                let cls = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-                if !cls.is_empty() {
-                    let title = Command::new("xdotool")
-                        .args(["getactivewindow", "getwindowname"])
-                        .output()
-                        .ok()
-                        .filter(|o| o.status.success())
-                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-                        .unwrap_or_default();
-                    return Some(FrontApp {
-                        id: cls.to_lowercase(),
-                        name: cls,
-                        title,
-                    });
-                }
-            }
+    // 4. X11, and X programs under Wayland.
+    static X: std::sync::Mutex<Option<x::Desk>> = std::sync::Mutex::new(None);
+    std::env::var_os("DISPLAY")?;
+    let mut g = X.lock().unwrap_or_else(|e| e.into_inner());
+    if g.is_none() {
+        *g = x::Desk::open();
+    }
+    match g.as_ref()?.front() {
+        Ok(f) => f,
+        Err(e) => {
+            // The desktop may have started again.
+            log::debug!("program in front: {e}");
+            *g = None;
+            None
         }
     }
-    None
+}
+
+#[cfg(target_os = "linux")]
+mod x {
+    use x11rb::connection::Connection;
+    use x11rb::errors::ReplyError;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
+    use x11rb::rust_connection::RustConnection;
+
+    use super::FrontApp;
+
+    pub struct Desk {
+        c: RustConnection,
+        root: Window,
+        active: u32,
+        name: u32,
+    }
+
+    impl Desk {
+        pub fn open() -> Option<Self> {
+            let (c, n) = x11rb::connect(None).ok()?;
+            let root = c.setup().roots.get(n)?.root;
+            let atom = |s: &[u8]| Some(c.intern_atom(false, s).ok()?.reply().ok()?.atom);
+            let (active, name) = (atom(b"_NET_ACTIVE_WINDOW")?, atom(b"_NET_WM_NAME")?);
+            Some(Self {
+                c,
+                root,
+                active,
+                name,
+            })
+        }
+
+        fn bytes(&self, w: Window, what: u32) -> Result<Vec<u8>, ReplyError> {
+            let r = self
+                .c
+                .get_property(false, w, what, AtomEnum::ANY, 0, 1_024)?;
+            // The window may be gone by now, which is no trouble of the connection.
+            match r.reply() {
+                Ok(r) => Ok(r.value),
+                Err(ReplyError::X11Error(_)) => Ok(Vec::new()),
+                Err(e) => Err(e),
+            }
+        }
+
+        pub fn front(&self) -> Result<Option<FrontApp>, ReplyError> {
+            let r = self
+                .c
+                .get_property(false, self.root, self.active, AtomEnum::WINDOW, 0, 1)?
+                .reply()?;
+            let w = r.value32().and_then(|mut v| v.next()).unwrap_or(0);
+            if w == 0 {
+                return Ok(None);
+            }
+            // Two names with a zero behind each: of the window, and of the program.
+            let class = self.bytes(w, AtomEnum::WM_CLASS.into())?;
+            let all: Vec<&[u8]> = class.split(|b| *b == 0).filter(|p| !p.is_empty()).collect();
+            let Some(name) = all.last().map(|n| String::from_utf8_lossy(n).into_owned()) else {
+                return Ok(None);
+            };
+            let mut title = self.bytes(w, self.name)?;
+            if title.is_empty() {
+                title = self.bytes(w, AtomEnum::WM_NAME.into())?;
+            }
+            Ok(Some(FrontApp {
+                id: name.to_lowercase(),
+                name,
+                title: String::from_utf8_lossy(&title).trim().to_owned(),
+            }))
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -162,28 +222,24 @@ fn find_sway_focused(node: &serde_json::Value) -> Option<FrontApp> {
 
 #[cfg(target_os = "macos")]
 fn macos_front_app() -> Option<FrontApp> {
-    use std::process::Command;
-    let out = Command::new("osascript")
-        .args([
-            "-e",
-            "tell application \"System Events\" to get {bundle identifier, name} of first process whose frontmost is true",
-        ])
-        .output()
-        .ok()?;
-    if !out.status.success() {
+    use crate::media::screen::macos::{app_part, attribute};
+    let app = objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    let text = |s: Option<objc2::rc::Retained<objc2_foundation::NSString>>| {
+        s.map(|s| s.to_string()).unwrap_or_default()
+    };
+    let (id, name) = (text(app.bundleIdentifier()), text(app.localizedName()));
+    if id.is_empty() && name.is_empty() {
         return None;
     }
-    let raw = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    let mut parts = raw.splitn(2, ", ");
-    let id = parts.next()?.trim().to_lowercase();
-    let name = parts.next().unwrap_or(&id).trim().to_owned();
-    if id.is_empty() {
-        return None;
-    }
+    // Only told when yfph may control the Mac.
+    let title = app_part(app.processIdentifier())
+        .and_then(|a| attribute(&a, "AXFocusedWindow"))
+        .and_then(|w| attribute(&w, "AXTitle"))
+        .and_then(|t| t.downcast::<objc2_foundation::NSString>().ok());
     Some(FrontApp {
-        id,
+        id: id.to_lowercase(),
         name,
-        title: String::new(),
+        title: text(title),
     })
 }
 

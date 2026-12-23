@@ -125,6 +125,9 @@ struct State {
     watching: HashMap<DeviceId, Watching>,
     watch_sound: Option<WatchSound>,
     dictate_sound: Option<WatchSound>,
+    order_sound: Option<WatchSound>,
+    /// Pictures of a face that moves the mouse.
+    heads: HashMap<DeviceId, watch::Receiver<Option<Shot>>>,
     /// Phones that listen to a phone that watches.
     listeners: HashMap<DeviceId, (DeviceId, SoundSender)>,
     slots: HashMap<Key, Slot>,
@@ -311,6 +314,9 @@ impl MediaHost {
             if stream == "watch" {
                 self.lock().watching.remove(&id);
             }
+            if stream == "head" {
+                self.lock().heads.remove(&id);
+            }
         }
         // A phone has one camera for all of these, so the next one may already be there.
         for id in before.keys() {
@@ -392,6 +398,7 @@ impl MediaHost {
             let mut g = self.lock();
             g.slots.retain(|(d, _), _| d != id);
             g.watching.remove(id);
+            g.heads.remove(id);
             g.listeners.remove(id);
         }
         self.end_shows_of(id);
@@ -530,6 +537,9 @@ impl MediaHost {
                 };
                 self.lock().watching.insert(key.0.clone(), w);
             }
+            "head" => {
+                self.lock().heads.insert(key.0.clone(), r.video());
+            }
             "phone" => {
                 self.lock().screens.insert(key.0.clone(), r.video());
                 self.show_phone(&key.0, r.video());
@@ -564,6 +574,16 @@ impl MediaHost {
     /// Gets the voice of phones that dictate.
     pub fn on_dictate_sound(&self, to: WatchSound) {
         self.lock().dictate_sound = Some(to);
+    }
+
+    /// Gets the voice of phones that give orders.
+    pub fn on_order_sound(&self, to: WatchSound) {
+        self.lock().order_sound = Some(to);
+    }
+
+    /// The face in front of a phone, for easy control.
+    pub fn head(&self, id: &DeviceId) -> Option<watch::Receiver<Option<Shot>>> {
+        self.lock().heads.get(id).cloned()
     }
 
     pub fn change(&self, id: &DeviceId, role: RoleId, patch: JsonMap) {
@@ -687,11 +707,19 @@ impl MediaHost {
                     ..Default::default()
                 }
             }
-            "dictate" => {
+            "dictate" | "order" => {
                 let me = Arc::downgrade(self);
+                let order = key.1 == "order";
                 Handlers {
                     sound: Some(Box::new(move |pcm| {
-                        let to = me.upgrade().and_then(|m| m.lock().dictate_sound.clone());
+                        let to = me.upgrade().and_then(|m| {
+                            let g = m.lock();
+                            if order {
+                                g.order_sound.clone()
+                            } else {
+                                g.dictate_sound.clone()
+                            }
+                        });
                         if let Some(t) = to {
                             t(&id, pcm);
                         }
@@ -1003,6 +1031,7 @@ const STREAMS: &[(RoleId, &[&str])] = &[
     (RoleId::Watch, &["watch"]),
     (RoleId::Mic, &["mic", "me"]),
     (RoleId::Dictate, &["dictate"]),
+    (RoleId::Access, &["head", "order"]),
     (RoleId::PcSound, &["pcsound"]),
     (RoleId::PhoneSound, &["phonesound"]),
     (RoleId::PhoneScreen, &["phone"]),

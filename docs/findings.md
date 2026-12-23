@@ -181,3 +181,14 @@ the spec's platform tables.
 - **Whether the cursor is in a text field** is told by UI Automation on Windows and by Accessibility on a Mac. Linux does not tell it in
   one way for all apps, so there the page only names the app.
 - **Nothing leaves the computer:** the test `speech` runs a second time in a network namespace without any network.
+
+## Easy control
+
+- **The head is a joystick, not a mouse:** the pointer goes faster the further the head is turned, and rests in the middle. The points of the face
+  come from the same models as the camera looks, on the computer, so nothing new is downloaded or added.
+- **"Click Send"** asks the system for the names that screen readers get: AT-SPI on Linux, UI Automation on Windows, Accessibility on a
+  Mac. Tried here with a GTK 4 window. A web page in a browser on Linux tells its names only after the browser was started
+  while accessibility was already on, which yfph turns on with the first voice control.
+- **On Wayland** a part that cannot be pressed by name cannot be clicked by place either, because no app may know where windows are.
+- **Voice orders** are known in English, German, Spanish, French, Italian and Portuguese.
+- **The program in front** is asked for through X11 directly and through `NSWorkspace`, without helper programs. GNOME on Wayland does not tell it.

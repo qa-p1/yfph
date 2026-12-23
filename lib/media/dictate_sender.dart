@@ -5,19 +5,25 @@ import 'package:yfph/core/rtc_wire.dart';
 import 'package:yfph/media/phone_audio.dart';
 import 'package:yfph/media/rtc_session.dart';
 
-/// The voice for dictation, sent as the stream `dictate`. Nothing is sent while the sound of the
-/// computer is heard instead.
+/// The voice for dictation as the stream `dictate`, or for orders as `order`. Nothing is sent while
+/// the sound of the computer is heard instead.
 class DictateSender implements RoleDriver {
-  DictateSender(RtcWire wire, {PhoneAudio? audio})
-    : _rtc = RtcSender(wire, 'dictate'),
-      _audio = audio ?? PhoneAudio();
+  DictateSender(
+    RtcWire wire, {
+    PhoneAudio? audio,
+    this.role = RoleId.dictate,
+    String stream = 'dictate',
+  }) : _rtc = RtcSender(wire, stream),
+       _audio = audio ?? PhoneAudio();
 
   final RtcSender _rtc;
   final PhoneAudio _audio;
   MediaStream? _stream;
 
   @override
-  RoleId get role => RoleId.dictate;
+  final RoleId role;
+
+  bool get isOn => _stream != null;
 
   static bool usesPhone(Map<String, Object?> s) => s['sound'] != 'pc';
 

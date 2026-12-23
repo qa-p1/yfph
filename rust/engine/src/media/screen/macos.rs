@@ -155,6 +155,8 @@ extern "C" {
         to: *mut AnyObject,
     ) -> i32;
     fn AXValueCreate(kind: u32, from: *const std::ffi::c_void) -> *mut AnyObject;
+    fn AXValueGetValue(of: *mut AnyObject, kind: u32, to: *mut std::ffi::c_void) -> bool;
+    fn AXUIElementPerformAction(of: *mut AnyObject, what: *const NSString) -> i32;
 }
 
 /// What the system tells about all windows together.
@@ -176,6 +178,37 @@ pub fn attribute(of: &AnyObject, what: &str) -> Option<Retained<AnyObject>> {
         );
         Retained::from_raw(out).filter(|_| r == 0)
     }
+}
+
+/// What a program tells about itself.
+pub fn app_part(pid: i32) -> Option<Retained<AnyObject>> {
+    // SAFETY: a "create" call without conditions, so the object is ours.
+    unsafe { Retained::from_raw(AXUIElementCreateApplication(pid)) }
+}
+
+/// The parts of a part, like its children.
+pub fn list(of: &AnyObject, what: &str) -> Vec<Retained<AnyObject>> {
+    let all = attribute(of, what).and_then(|v| v.downcast::<NSArray>().ok());
+    all.map(|a| a.iter().collect()).unwrap_or_default()
+}
+
+/// Left, top, width and height on the desktop.
+pub fn bounds(of: &AnyObject) -> Option<(f64, f64, f64, f64)> {
+    let (at, size) = (attribute(of, "AXPosition")?, attribute(of, "AXSize")?);
+    let (mut p, mut s) = (CGPoint::new(0.0, 0.0), CGSize::new(0.0, 0.0));
+    // SAFETY: 1 is a point and 2 a size, and each gets a place of its own kind.
+    let ok = unsafe {
+        AXValueGetValue(Retained::as_ptr(&at).cast_mut(), 1, (&raw mut p).cast())
+            && AXValueGetValue(Retained::as_ptr(&size).cast_mut(), 2, (&raw mut s).cast())
+    };
+    ok.then_some((p.x, p.y, s.width, s.height))
+}
+
+/// Does what a click on it would do.
+pub fn do_press(of: &AnyObject) -> bool {
+    let what = NSString::from_str("AXPress");
+    // SAFETY: both objects live through the call.
+    unsafe { AXUIElementPerformAction(std::ptr::from_ref(of).cast_mut(), &*what) == 0 }
 }
 
 /// Moves a window. The Mac allows it together with pointer and keys.

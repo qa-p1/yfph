@@ -256,6 +256,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
                     "sound" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q),
                 ),
             )
+            "dial" -> result.success(dial(call.arguments as? String ?: ""))
             "settings" -> {
                 openSettings(call.arguments as? String)
                 result.success(null)
@@ -507,6 +508,14 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
             .setContentIntent(open)
             .setAutoCancel(true)
         runCatching { notes.notify(NUDGE, b.build()) }
+    }
+
+    /// Opens the phone app with the number in it. The person there still says yes.
+    private fun dial(number: String): Boolean = try {
+        activity.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+        true
+    } catch (_: Exception) {
+        false
     }
 
     private fun openSettings(page: String?) {

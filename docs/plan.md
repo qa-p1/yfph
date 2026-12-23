@@ -839,9 +839,9 @@ computer (a test blocks the network).
 
 # U: easy control, automations and plugins
 
-### [ ] X1: Easy control
+### [x] X1: Easy control
 **Files:** `lib/phone/access/`, `rust/engine/src/access/`
-- [ ] Head pointer with a raised brow or hold to click, voice control from T1, switch scanning over the deck and
+- [x] Head pointer with a raised brow or hold to click, voice control from T1, switch scanning over the deck and
       keyboard, ignoring shaky taps, one-handed layouts for every control page.
 **Tests:** hold to click at the chosen time; scanning reaches every button; a tremor of 12 px does not drag.
 

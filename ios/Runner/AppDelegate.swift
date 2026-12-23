@@ -142,6 +142,11 @@ final class PhoneChannel: NSObject, FlutterStreamHandler, CXCallObserverDelegate
     case "access":
       // An iPhone gives none of these to any app.
       result(["touch": false, "notes": false, "sound": false])
+    case "dial":
+      // The iPhone asks before it calls.
+      let number = (call.arguments as? String ?? "").filter { "+0123456789*#".contains($0) }
+      guard let url = URL(string: "tel:\(number)"), !number.isEmpty else { return result(false) }
+      UIApplication.shared.open(url) { ok in result(ok) }
     case "settings":
       if let url = URL(string: UIApplication.openSettingsURLString) {
         UIApplication.shared.open(url)

@@ -26,6 +26,9 @@ class _Taps extends TaskHandler {
   void onNotificationPressed() => FlutterForegroundTask.launchApp();
 }
 
+/// What easy control needs of the phone right now.
+typedef AccessUse = ({bool face, bool voice});
+
 /// Keeps the camera, mic and sound going while another app is open, with a notification that says
 /// so and a Stop button. Also steps back from the mic during a phone call.
 class BackgroundSession {
@@ -78,8 +81,12 @@ class BackgroundSession {
 
   /// Follows what is live. Roles that wait for the link to come back count as live, because Android
   /// does not let an app open the camera again from the background.
-  Future<void> syncLiveRoles(Set<RoleId> liveRoles) {
+  Future<void> syncLiveRoles(
+    Set<RoleId> liveRoles, {
+    AccessUse access = (face: false, voice: false),
+  }) {
     _live = Set.of(liveRoles);
+    _access = access;
     return _last = _last.then((_) => _sync(_live));
   }
 
@@ -87,8 +94,10 @@ class BackgroundSession {
   /// starts, so [role] counts as live already.
   Future<void> allowCast(RoleId role) {
     _mayCast = true;
-    return syncLiveRoles({..._live, role});
+    return syncLiveRoles({..._live, role}, access: _access);
   }
+
+  AccessUse _access = (face: false, voice: false);
 
   static const _casting = {RoleId.phoneSound, RoleId.phoneScreen};
 
@@ -100,6 +109,10 @@ class BackgroundSession {
           if (r == RoleId.watch) ForegroundServiceTypes.microphone,
         },
         RoleId.mic || RoleId.dictate => {ForegroundServiceTypes.microphone},
+        RoleId.access => {
+          if (_access.face) ForegroundServiceTypes.camera,
+          if (_access.voice) ForegroundServiceTypes.microphone,
+        },
         RoleId.pcSound => {ForegroundServiceTypes.mediaPlayback},
         RoleId.phoneSound ||
         RoleId.phoneScreen when _mayCast => {ForegroundServiceTypes.mediaProjection},
@@ -168,6 +181,7 @@ class BackgroundSession {
       if (roles.contains(RoleId.phoneScreen)) 'Phone screen',
       if (roles.contains(RoleId.watch)) 'Watch',
       if (roles.contains(RoleId.dictate)) 'Dictation',
+      if (roles.contains(RoleId.access)) 'Easy control',
       if (roles.contains(RoleId.scan)) 'Scan',
       if (roles.contains(RoleId.shoot)) 'Shoot',
     ];
