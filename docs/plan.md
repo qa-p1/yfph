@@ -139,7 +139,7 @@ error on 320×568, 390×844, 1024×768 and 1280×800; `StopAll` turns every role
 
 # L: link
 
-### [ ] L1: Keys, trust and offers
+### [x] L1: Keys, trust and offers
 
 **Files:** `rust/core/src/{identity,trust,offer,error}.rs`
 **Needs:** F2
@@ -151,24 +151,24 @@ impl TrustStore { pub fn open(dir: &Path) -> Result<Self, CoreError>; pub fn add
 impl Offer { pub fn new(me: &Me, public: [u8; 32], addrs: Vec<IpAddr>, port: u16, now: u64) -> Offer; pub fn link(&self) -> String; pub fn parse(link: &str, now: u64) -> Result<Offer, CoreError>; pub fn code(&self) -> &str; }
 ```
 
-- [ ] `code` comes from the system's random source and is evenly spread over 000000 to 999999.
-- [ ] `addrs`: every IPv4 and non-link-local IPv6 address of cards that are up, private networks first,
+- [x] `code` comes from the system's random source and is evenly spread over 000000 to 999999.
+- [x] `addrs`: every IPv4 and non-link-local IPv6 address of cards that are up, private networks first,
       at most 6.
 
 **Tests:** an offer survives `link` then `parse`; an expired one gives `old_code`; `https://example.com`
 gives `not_ours`; the QR text is under 500 characters with 6 addresses; `identity.key` has mode 0600 on
 Unix; the key stays the same after reopening; `Debug` of `Offer` and `Identity` shows no secret.
 
-### [ ] L2: Frames, handshakes and Hub
+### [x] L2: Frames, handshakes and Hub
 
 **Files:** `rust/core/src/{wire,handshake,link,hub}.rs`, `rust/core/tests/link.rs`
 **Needs:** L1
 **Gives:** `Hub` as in the architecture. `HubConfig { dir, me, key: Option<[u8;32]>, port: Option<u16>, ask: bool }`
 
-- [ ] Start from `reference/pairing/src/lib.rs`.
-- [ ] Each link has one task that reads and one that writes. `send` never waits; if 512 messages are
+- [x] Start from `reference/pairing/src/lib.rs`.
+- [x] Each link has one task that reads and one that writes. `send` never waits; if 512 messages are
       queued, the link closes with `link_lost`.
-- [ ] Handshakes stop after 10 seconds. At most 8 unfinished connections at once.
+- [x] Handshakes stop after 10 seconds. At most 8 unfinished connections at once.
 
 **Tests** (two `Hub`s on loopback): QR pairs and both trust each other; the right code pairs; a wrong one
 gives `wrong_code`, and after three the code is new; an offer works once; an expired one is refused; a
@@ -176,15 +176,15 @@ known device reconnects without an offer; an unknown key in `link` mode is close
 arrives whole; a 5 MiB one closes the link; random bytes to the port never crash it; `forget` closes the
 link and the other side gets `bye` with `forgotten`.
 
-### [ ] L3: Finding each other and coming back
+### [x] L3: Finding each other and coming back
 
 **Files:** `rust/engine/src/discovery.rs`, `rust/core/src/reconnect.rs`, `lib/core/discovery.dart`
 **Needs:** L2
 **Gives:** `Announcer::start(me, port) / set_session(Option<&str>)`; `Reconnector::kick()`;
 `Stream<List<FoundDevice>> browse()`
 
-- [ ] Timings are the ones under "The link". `kick` tries at once and starts the delays again.
-- [ ] Try all known addresses at the same time, 150 ms apart, and keep the first that finishes the
+- [x] Timings are the ones under "The link". `kick` tries at once and starts the delays again.
+- [x] Try all known addresses at the same time, 150 ms apart, and keep the first that finishes the
       handshake.
 
 **Tests** (fake clock): the delays are 0, 0.5, 1, 2, 4, 5, 5; `kick` in the middle connects at once; with
@@ -192,16 +192,16 @@ one dead address and one good one it connects in under a second; a card that app
 to the announcement.
 **Done when:** turning Wi-Fi off and on reconnects within 3 seconds, on Android and iPhone.
 
-### [ ] L4: Engine, its window and the phone bridge
+### [x] L4: Engine, its window and the phone bridge
 
 **Files:** `rust/engine/src/{main,ipc,session}.rs`, `rust/bridge/src/api.rs`,
 `lib/core/{real_core,engine_core,decoder}.dart`
 **Needs:** L2, F3
 **Gives:** `RealCore` and `EngineCore`; `Session`, which owns roles and turns commands into messages
 
-- [ ] Follow "Engine and its window" and "Phones: bridge" exactly.
-- [ ] `yfph-engine check` prints one line for each ability.
-- [ ] `boot.dart` starts the engine, waits up to 5 seconds for `engine.json`, and shows `engine_down` with
+- [x] Follow "Engine and its window" and "Phones: bridge" exactly.
+- [x] `yfph-engine check` prints one line for each ability.
+- [x] `boot.dart` starts the engine, waits up to 5 seconds for `engine.json`, and shows `engine_down` with
       a Try again button if it does not come.
 
 **Tests:** a client without the token is cut off; two clients both get state; state after a command
@@ -209,17 +209,17 @@ arrives within 200 ms; killing the engine makes `EngineCore` start it again, and
 minute gives `engine_down`; the decoder reads every fixture from F2.
 **Done when:** a phone and a computer pair through the placeholder pages and see each other.
 
-### [ ] L5: Roles
+### [x] L5: Roles
 
 **Files:** `rust/engine/src/session.rs`, `rust/core/src/roles.rs`, `lib/core/role_driver.dart`
 **Needs:** L4
 **Gives:** `abstract interface class RoleDriver { RoleId get role; Future<void> start(Map<String, Object?> s); Future<void> change(Map<String, Object?> s); Future<void> stop(); }`
 and `void addDriver(RoleDriver d)` on `RealCore`
 
-- [ ] States go off → starting → on, and paused, failed or off. Starting longer than 10 seconds fails.
-- [ ] Either side can start or stop. On the phone, starting camera or mic from the computer while the app
+- [x] States go off → starting → on, and paused, failed or off. Starting longer than 10 seconds fails.
+- [x] Either side can start or stop. On the phone, starting camera or mic from the computer while the app
       is closed shows a notification to tap (Android) or fails with "Open yfph on your iPhone".
-- [ ] Two computers never get the same phone at once: `UseDevice` sends `bye switched` to the first.
+- [x] Two computers never get the same phone at once: `UseDevice` sends `bye switched` to the first.
 
 **Tests:** start from each side; stop during starting ends off; `StopAll` stops the roles of every phone;
 a lost link gives `paused`, and the role is on again after it returns; a driver that throws gives
@@ -263,18 +263,18 @@ an emoji with a skin tone, Hindi, Arabic and Japanese typing in progress: applyi
 the same text; 40 characters in one second arrive in order.
 **Done when:** "Café ☕ नमस्ते" arrives whole in a browser and an editor on each system.
 
-### [ ] C3: Touchpad gestures
+### [x] C3: Touchpad gestures
 
 **Files:** `lib/core/gestures.dart`, `assets/gestures.json`, `test/core/gestures_test.dart`
 **Needs:** F3
 **Gives:** `class Gestures { Gestures(void Function(InputEvent) send, {required TouchpadSettings settings}); void down(int id, Offset p, Duration t); void move(int id, Offset p, Duration t); void up(int id, Duration t); void cancel(); }`
 
-- [ ] Tap: under 180 ms and under 10 px. Tap then down again within 250 ms: drag until lifted. Two-finger
+- [x] Tap: under 180 ms and under 10 px. Tap then down again within 250 ms: drag until lifted. Two-finger
       tap: right click. Two fingers moving together: scroll, with a glide after letting go. Two fingers apart
       or together by more than 24 px: zoom. Three fingers left or right: switch app, up: all windows.
       Four fingers: show desktop. The keys for these per system are in `assets/gestures.json`.
-- [ ] Speed curve: slow movement 1:1, up to 3 times at 1200 px a second, times the speed setting.
-- [ ] A resting thumb in the bottom 15% that does not move is ignored.
+- [x] Speed curve: slow movement 1:1, up to 3 times at 1200 px a second, times the speed setting.
+- [x] A resting thumb in the bottom 15% that does not move is ignored.
 
 **Tests:** one per line above, with exact times and positions, plus: a cancelled touch releases the
 button; two fingers landing 60 ms apart still scroll.
@@ -480,32 +480,32 @@ themselves at the sixth. The success moment: the tide fills the card, then Home.
 Home's grid is generated from `Device.can` in the prototype's order. Search in Roles finds "camera",
 "webcam" and "video" alike: keep search words with each role in `lib/ui/roles.dart`.
 
-### [ ] S4: Camera and CameraLook
+### [x] S4: Camera and CameraLook
 The picture is the phone's own camera; the look is applied on the computer, so CameraLook
 shows the computer's picture when connected. The screen dims after 60 seconds. Leaving the page keeps
 the camera on, and Home shows it.
 
-### [ ] S5: Mic
+### [x] S5: Mic
 Muted and live must be told apart from two metres away: colour, icon and word all change. Push to talk:
 hold the big button.
 
-### [ ] S6: Touchpad and Keyboard
+### [x] S6: Touchpad and Keyboard
 **Needs:** C3, and `TypeSync` from C2. System back and edge swipes must not fire from inside the pad. The
 keys repeat after 400 ms, 25 a second. Sideways: touchpad beside keys on tablets.
 
-### [ ] S7: Deck and DeckEdit
+### [x] S7: Deck and DeckEdit
 Drag to reorder, with an undo toast after deleting. The icon picker searches 1,500 icons without a
 stutter. Step editor: one row for each step, tap to change, drag to order.
 
-### [ ] S8: Slides
+### [x] S8: Slides
 The Next button is most of the screen. Volume keys work while the page is open. The timer keeps running
 when the page is left.
 
-### [ ] S9: Presets, PresetEdit, Meeting
+### [x] S9: Presets, PresetEdit, Meeting
 Meeting works with one thumb. If the call app is unknown, Raise hand and Leave call are hidden and the
 mute button grows.
 
-### [ ] S10: Settings and help
+### [x] S10: Settings and help
 Every row in the picture. Help is `assets/help.json`: problem, system, steps, and the
 `SetupItem` whose button to show. Backup writes one `.yfph` file, a zip of the JSON files and pictures,
 without keys or trusted devices.
