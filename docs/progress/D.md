@@ -1,22 +1,30 @@
-# Group D: Screens and drawing (WIP)
+# Group D: Screens and drawing
 
-> **Status:** Work in progress — Rust engine modules, web viewer, and unit tests were committed in `7243d4d`; Flutter UI screens, Dart coordinate/pen controllers, and plan checkboxes remain open.
+The first version of the engine part (`7243d4d`) had only stand-ins: every screen backend returned no
+picture, the pen backends only remembered the last event, and the virtual screens were entries in a list.
+They were replaced.
 
-## Committed in `7243d4d` (WIP)
+## Works, with tests that run here
 
-- **D1 (`rust/engine/src/vscreen/{mod,windows,macos,linux}.rs`, `rust/engine/examples/screen_proof.rs`):**
-  `VScreens` trait (`add`, `change`, `remove`), `ScreenSpec`, `ManagedVScreens` with crash-orphan cleanup persisted via `vscreens.json`, `RecordingVScreens` test double, Linux desktop backend detection (`Hyprland`, `Sway`, `PortalVirtual` for GNOME/KDE, `MirrorOnly` fallback), Windows Virtual-Display-Driver hook, and runtime-checked macOS `CGVirtualDisplay` hook.
-- **D2 (`rust/engine/src/media/screen/{mod,windows,macos,linux}.rs`, `rust/engine/src/media/screen_sender.rs`):**
-  `ScreenSource::{Monitor, Window}`, `ScreenFrame`, `ScreenError::WindowClosed`, software cursor compositing (`draw_cursor`), and `ScreenSender` with `ScreenQuality` (`4–40 Mbit/s`, `15–60 fps`), unchanged-frame skipping (<50 kbit/s when still), and 300 ms full-quality still refresh.
-- **D5 (`rust/engine/src/pen/{mod,windows,macos,linux}.rs`):**
-  `PenEvent`, `PenSink`, `map_aspect_preserving`, `PenSession::on_link_lost` (auto pen-lift on disconnect), and OS pen backend modules (Windows `InjectSyntheticPointerInput`, Linux `uinput` tablet, macOS tablet events).
-- **D6 (`rust/engine/src/wall/mod.rs`, `web/view/index.html`):**
-  `Tile`, `find_tiles` marker geometry solver, `ClassShare` (up to 30 viewers, drops to 5 fps snapshots above 6 viewers, clear rejection for 31st viewer), and zero-framework view-only browser page `web/view/index.html`.
-- **Tests:** `rust/engine/tests/screens_phone.rs` — 5/5 passing on Linux (`cargo test --manifest-path rust/Cargo.toml --test screens_phone`).
+- **Taking the screen** (`rust/engine/src/media/screen/`): `Screens` takes each screen or window once,
+  however many phones look. Each phone gets its own speed, size and part of the picture. X11 is tested on a
+  real X server (`tests/screen_x11.rs`): size, pointer, changes only, colours.
+- **To the phone** (`rust/engine/src/media/host/shows.rs`): streams `screen`, `remote`, `game`, `draw` and
+  `wall`, tested from the picture to the phone and back to the mouse and pen (`tests/media.rs`).
+- **The screen as a camera** next to the phones (`director {with_screen}`).
+- **Wall and edge logic** (`tests/wall_edge.rs`): finding five slanted markers, 30 viewers, handing the
+  keyboard over and back.
 
-## Remaining to finish Group D
+## Written and compiled, not yet seen on a real computer
 
-- Verify `cargo run --manifest-path rust/Cargo.toml --example screen_proof -- --dry-run` and add the real-OS monitor table to `docs/findings.md` (D1).
-- Create Dart controllers: `lib/media/screen_view.dart` (`ScreenView(onPointer:)` with rotation/scale/letterbox coordinate transform) and `lib/core/pen.dart` (pressure curve, palm rejection, aspect area map).
-- Build and wire screens in `lib/app/router.dart`: `lib/phone/{screens,extended,remote,stream,draw,wall}/` and `lib/desk/screens/pc_screens_screen.dart`.
-- Add Flutter widget/transform/pen tests (`test/phone/screens_phone_test.dart`), add real-device entries to `docs/device-tests.md`, and tick D1–D6 in `docs/plan.md`.
+- Windows Graphics Capture with the older copy as fallback; ScreenCaptureKit; the portal with PipeWire in
+  the helper `yfph-screen` (`rust/screen/`).
+- Extra screens: Virtual Display Driver on Windows, `CGVirtualDisplay` on a Mac, Hyprland, Sway, and the
+  portal's virtual source on GNOME and KDE. X11 cannot add one and says so.
+- Pens: synthetic pointer on Windows, tablet events on a Mac, a `uinput` tablet on Linux.
+
+`cargo run --example screen_proof [-- --extra]` shows on a computer whether these work.
+
+## Open
+
+The pages on the phone and the computer, the wall between devices, and sharing to a class.

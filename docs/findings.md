@@ -58,6 +58,13 @@ the spec's platform tables.
 
 ## D & P (WIP) and CI status notes
 
-- **2026-12-23 (D1–D6 / P1–P3 WIP, commit `7243d4d`):** Engine modules (`vscreen`, `media/screen`, `media/screen_sender`, `pen`, `wall`, `edge`), `examples/screen_proof.rs`, `web/view/index.html`, Android bridges (`PhoneScreen.kt`, `Notifications.kt`), and `rust/engine/tests/screens_phone.rs` (5/5 passing on Linux) are committed as WIP. Flutter screens, Dart views/controllers, AndroidManifest service registrations, and real-OS driver tests remain pending.
+- **Screens:** The first modules for D1, D2 and D5 were stand-ins and are replaced, see `docs/progress/D.md`.
+- **Wayland helper:** `libpipewire` is missing on some desktops, and an engine linked to it would not start
+  there. So only the small program `yfph-screen` links to it. It passes pictures through shared memory.
+- **Virtual Display Driver (Windows, MIT):** takes UTF-16 commands on `\\\\.\pipe\MTTVirtualDisplayPipe`, one for
+  each connection: `PING`, `SETDISPLAYCOUNT n`, `RELOAD_DRIVER` (read in its `Driver.cpp`). WinGet has it as
+  `VirtualDrivers.Virtual-Display-Driver`.
+- **`CGVirtualDisplay` (macOS):** private, so every class is looked up while running and a Mac without it
+  gets a plain answer.
 - **2026-12-23 (CI / Windows & macOS on `7243d4d`):** On GitHub Actions run `51264968718` (`test.yml`) and `51264968738` (`build.yml`), `checks`, `engine (ubuntu-24.04)`, `android`, `linux`, and `windows` builds succeeded. `engine (windows-latest)` failed in `k4_cli_commands_exit_codes_and_ambiguous_matching` (`rust/engine/tests/games_tools.rs:366`, `preset NIGHT` returned exit code `1` instead of `0`), and `macos-latest` jobs (`engine (macos-latest)`, `macos`, `ios`) were cancelled on runner queue/timeout.
 

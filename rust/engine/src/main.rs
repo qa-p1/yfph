@@ -60,6 +60,15 @@ enum Sub {
 }
 
 fn main() -> ExitCode {
+    // Without this Windows gives sizes and places of a scaled screen that are not the real ones.
+    #[cfg(target_os = "windows")]
+    // SAFETY: called once, before any window or screen is used.
+    unsafe {
+        use windows::Win32::UI::HiDpi::{
+            SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        };
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
     let cli = match Cli::try_parse() {
         Ok(c) => c,
         Err(e) => {

@@ -6,6 +6,7 @@
 pub mod files;
 pub mod look;
 pub mod pc;
+pub mod screens;
 pub mod sound;
 pub mod watch;
 

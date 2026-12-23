@@ -9,14 +9,15 @@ use std::process::{Command, Stdio};
 
 #[cfg(target_os = "linux")]
 use evdev::{
-    uinput::VirtualDevice, AttributeSet, EventType, InputEvent, KeyCode, RelativeAxisCode,
+    uinput::VirtualDevice, AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode,
+    PropType, RelativeAxisCode, UinputAbsSetup,
 };
 use yfph_core::error::CoreError;
 #[cfg(target_os = "linux")]
 use yfph_core::model::{MediaKey, MouseButton};
 
 #[cfg(target_os = "linux")]
-use super::{keymap, text, InputSink, PixelCarry};
+use super::{keymap, text, InputSink, Pen, PixelCarry};
 
 #[cfg(target_os = "linux")]
 pub struct LinuxInput {
@@ -25,6 +26,10 @@ pub struct LinuxInput {
     scroll_carry: PixelCarry,
     held_keys: BTreeSet<u16>,
     held_buttons: BTreeSet<u16>,
+    /// Wheel movement that is not yet a whole step.
+    notches: (i32, i32),
+    spot: Option<VirtualDevice>,
+    pen: Option<PenDevice>,
 }
 
 #[cfg(target_os = "linux")]
@@ -72,6 +77,10 @@ impl LinuxInput {
             scroll_carry: PixelCarry::default(),
             held_keys: BTreeSet::new(),
             held_buttons: BTreeSet::new(),
+            notches: (0, 0),
+            // Made now, because the desktop needs a moment to see a new device.
+            spot: spot_device().map_err(|e| log::warn!("pointer: {e}")).ok(),
+            pen: None,
         })
     }
 
@@ -148,8 +157,125 @@ impl LinuxInput {
     }
 }
 
+/// The desktop is this many steps wide and high for the devices that point at a place.
+#[cfg(target_os = "linux")]
+const WHOLE: i32 = 32_767;
+
+#[cfg(target_os = "linux")]
+fn axis(code: AbsoluteAxisCode, from: i32, to: i32, steps_per_mm: i32) -> UinputAbsSetup {
+    UinputAbsSetup::new(code, AbsInfo::new(0, from, to, 0, 0, steps_per_mm))
+}
+
+/// A mouse that says where it is, as the ones of virtual machines do.
+#[cfg(target_os = "linux")]
+fn spot_device() -> std::io::Result<VirtualDevice> {
+    let mut keys = AttributeSet::<KeyCode>::new();
+    keys.insert(KeyCode::BTN_LEFT);
+    keys.insert(KeyCode::BTN_RIGHT);
+    keys.insert(KeyCode::BTN_MIDDLE);
+    VirtualDevice::builder()?
+        .name("yfph virtual pointer")
+        .with_keys(&keys)?
+        .with_absolute_axis(&axis(AbsoluteAxisCode::ABS_X, 0, WHOLE, 0))?
+        .with_absolute_axis(&axis(AbsoluteAxisCode::ABS_Y, 0, WHOLE, 0))?
+        .build()
+}
+
+#[cfg(target_os = "linux")]
+struct PenDevice {
+    dev: VirtualDevice,
+    last: Pen,
+}
+
+#[cfg(target_os = "linux")]
+impl PenDevice {
+    fn new() -> std::io::Result<Self> {
+        let mut keys = AttributeSet::<KeyCode>::new();
+        for k in [
+            KeyCode::BTN_TOOL_PEN,
+            KeyCode::BTN_TOOL_RUBBER,
+            KeyCode::BTN_TOUCH,
+            KeyCode::BTN_STYLUS,
+        ] {
+            keys.insert(k);
+        }
+        let mut props = AttributeSet::<PropType>::new();
+        props.insert(PropType::POINTER);
+        // Desktops ignore a tablet that does not say how big it is.
+        let dev = VirtualDevice::builder()?
+            .name("yfph virtual pen")
+            .with_properties(&props)?
+            .with_keys(&keys)?
+            .with_absolute_axis(&axis(AbsoluteAxisCode::ABS_X, 0, WHOLE, 100))?
+            .with_absolute_axis(&axis(AbsoluteAxisCode::ABS_Y, 0, WHOLE, 100))?
+            .with_absolute_axis(&axis(AbsoluteAxisCode::ABS_PRESSURE, 0, 4_095, 0))?
+            .with_absolute_axis(&axis(AbsoluteAxisCode::ABS_TILT_X, -90, 90, 57))?
+            .with_absolute_axis(&axis(AbsoluteAxisCode::ABS_TILT_Y, -90, 90, 57))?
+            .build()?;
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        Ok(Self {
+            dev,
+            last: Pen::default(),
+        })
+    }
+
+    fn feed(&mut self, p: Pen) {
+        let key = |k: KeyCode, on: bool| InputEvent::new(EventType::KEY.0, k.0, on.into());
+        let abs = |a: AbsoluteAxisCode, v: f64| {
+            InputEvent::new(EventType::ABSOLUTE.0, a.0, v.round() as i32)
+        };
+        let near = p.near || p.down;
+        let was = self.last.near || self.last.down;
+        let tool = |p: &Pen| {
+            if p.eraser {
+                KeyCode::BTN_TOOL_RUBBER
+            } else {
+                KeyCode::BTN_TOOL_PEN
+            }
+        };
+        if was && (!near || tool(&self.last) != tool(&p)) {
+            let _ = self.dev.emit(&[
+                key(KeyCode::BTN_TOUCH, false),
+                abs(AbsoluteAxisCode::ABS_PRESSURE, 0.0),
+                key(tool(&self.last), false),
+            ]);
+        }
+        if near {
+            let press = if p.down { p.pressure.max(0.01) } else { 0.0 };
+            let _ = self.dev.emit(&[
+                key(tool(&p), true),
+                abs(AbsoluteAxisCode::ABS_X, p.x * f64::from(WHOLE)),
+                abs(AbsoluteAxisCode::ABS_Y, p.y * f64::from(WHOLE)),
+                abs(AbsoluteAxisCode::ABS_PRESSURE, f64::from(press) * 4_095.0),
+                abs(AbsoluteAxisCode::ABS_TILT_X, p.tilt_x.into()),
+                abs(AbsoluteAxisCode::ABS_TILT_Y, p.tilt_y.into()),
+                key(KeyCode::BTN_TOUCH, p.down),
+            ]);
+        }
+        self.last = p;
+    }
+}
+
 #[cfg(target_os = "linux")]
 impl InputSink for LinuxInput {
+    fn move_to(&mut self, x: f64, y: f64) {
+        let Some(d) = self.spot.as_mut() else { return };
+        let at = |v: f64| (v.clamp(0.0, 1.0) * f64::from(WHOLE)).round() as i32;
+        let _ = d.emit(&[
+            InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_X.0, at(x)),
+            InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_Y.0, at(y)),
+        ]);
+    }
+
+    fn pen(&mut self, p: Pen) {
+        if self.pen.is_none() {
+            self.pen = PenDevice::new().map_err(|e| log::warn!("pen: {e}")).ok();
+        }
+        if let Some(d) = self.pen.as_mut() {
+            d.feed(p);
+        }
+    }
+
     fn move_by(&mut self, dx: f32, dy: f32) {
         let (ix, iy) = self.carry.push(dx, dy);
         let mut evs = Vec::with_capacity(2);
@@ -175,7 +301,26 @@ impl InputSink for LinuxInput {
     fn scroll(&mut self, dx: f32, dy: f32) {
         // High-resolution wheel uses 120 units per detent (REL_WHEEL_HI_RES / REL_HWHEEL_HI_RES).
         let (hx, hy) = self.scroll_carry.push(dx * 8.0, dy * 8.0);
-        let mut evs = Vec::with_capacity(2);
+        // Older programs only know whole steps of the wheel.
+        let whole = |rest: &mut i32, new: i32| {
+            *rest += new;
+            let n = *rest / 120;
+            *rest -= n * 120;
+            n
+        };
+        let steps = (
+            whole(&mut self.notches.0, hx),
+            whole(&mut self.notches.1, hy),
+        );
+        let mut evs = Vec::with_capacity(4);
+        for (code, n) in [
+            (RelativeAxisCode::REL_HWHEEL, steps.0),
+            (RelativeAxisCode::REL_WHEEL, steps.1),
+        ] {
+            if n != 0 {
+                evs.push(InputEvent::new(EventType::RELATIVE.0, code.0, n));
+            }
+        }
         if hy != 0 {
             evs.push(InputEvent::new(
                 EventType::RELATIVE.0,
@@ -277,6 +422,10 @@ impl InputSink for LinuxInput {
             self.emit(&[InputEvent::new(EventType::KEY.0, code, 0)]);
         }
         self.held_buttons.clear();
+        if let Some(d) = self.pen.as_mut() {
+            d.feed(Pen::default());
+        }
+        self.notches = (0, 0);
         self.carry.reset();
         self.scroll_carry.reset();
     }

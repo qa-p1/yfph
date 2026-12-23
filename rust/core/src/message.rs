@@ -240,6 +240,32 @@ tagged_wire_enum! {
             dx: f64,
             dy: f64,
         },
+        // A place on the picture of the stream `on`, from 0 to 1.
+        "in.point" => InPoint {
+            x: f64,
+            y: f64,
+            #[serde(default)]
+            on: String,
+        },
+        // The same with a pen: pressure 0 to 1, tilt in degrees, eraser, down, near.
+        "in.pen" => InPen {
+            x: f64,
+            y: f64,
+            #[serde(default)]
+            p: f32,
+            #[serde(default)]
+            tx: f32,
+            #[serde(default)]
+            ty: f32,
+            #[serde(default)]
+            e: bool,
+            #[serde(default)]
+            d: bool,
+            #[serde(default)]
+            n: bool,
+            #[serde(default)]
+            on: String,
+        },
         "in.scroll" => InScroll {
             dx: f64,
             dy: f64,

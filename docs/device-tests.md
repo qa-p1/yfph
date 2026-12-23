@@ -89,3 +89,10 @@ when it was tried and works.
 - **Steps:** Connect phone via USB tethering with Webcam active, verify `"USB"` badge, then unplug cable; open No-install mode on Android and pair directly to a laptop/TV without yfph; test Wake-on-LAN packet from phone and 20 s Bluetooth walk-away lock + Linux `loginctl` fingerprint unlock.
 - **Expected:** Unplugging USB switches to Wi-Fi within 3 s without stopping the camera; Android types and moves cursor over Bluetooth HID (or displays `"Your phone's maker turned this off"` if OEM disabled HID); WoL wakes sleeping PC.
 - **Where to look if it fails:** `rust/engine/src/usb/`, `android/app/src/main/kotlin/io/github/qap1/yfph/HidBridge.kt`, `lib/core/bluetooth_keyboard.dart`, `rust/engine/src/apps/power.rs`.
+
+## Screens
+
+- **Taking and adding screens:** On Windows 10 and 11, macOS 13 or newer, GNOME, KDE, Hyprland, Sway and X11 run
+  `cargo run --example screen_proof` and look at `screen.png`; then the same with `-- --extra`. The extra
+  screen is gone afterwards, and also after the program was killed and started again.
+- **Pen:** Pressure and tilt show in Krita on all three systems.

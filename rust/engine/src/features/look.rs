@@ -143,6 +143,16 @@ impl Feature for Look {
 }
 
 /// Which camera the others see: `director {active, pip, auto_cut, fade}`, any of them.
+/// What all cameras share.
+const DIRECTED: [&str; 6] = [
+    "active",
+    "pip",
+    "auto_cut",
+    "fade",
+    "with_screen",
+    "screen_source",
+];
+
 pub struct Director {
     talk: Talk,
     host: Weak<MediaHost>,
@@ -164,7 +174,7 @@ impl Feature for Director {
 
     fn on_tell(&self, from: &Who, topic: &str, v: JsonMap) {
         let mut patch = v.clone();
-        patch.retain(|k, _| ["active", "pip", "auto_cut", "fade"].contains(&k.as_str()));
+        patch.retain(|k, _| DIRECTED.contains(&k.as_str()));
         if let Some(h) = self.host.upgrade() {
             h.direct(&patch);
         }

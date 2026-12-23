@@ -24,9 +24,10 @@ use yfph_core::roles::{RoleAction, RoleManager};
 use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
-use crate::features::{files, look, pc, sound, Feature, Features, Talk};
-use crate::input::{is_input_role, system_input, InputSink, RecordingInput};
+use crate::features::{files, look, pc, screens, sound, Feature, Features, Talk};
+use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
+use crate::media::screen::Place;
 use crate::setup::{all_setups, Setup};
 
 const DECK_FILE: &str = "deck.json";
@@ -329,6 +330,7 @@ impl Session {
             Arc::new(pc::Power::new(&talk, pc::real_power())),
             Arc::new(pc::Apps(talk.clone())),
             Arc::new(pc::AskSetup(talk.clone())),
+            Arc::new(screens::ScreenList(talk.clone())),
         ];
         if let (Some(media), Some(dir)) = (&inner.media, sounds_dir) {
             let sounds = sound::Sounds::new(&talk, dir, media.microphone());
@@ -1246,6 +1248,43 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
                 sink.move_by(dx as f32, dy as f32);
             }
         }
+        Message::InPoint { x, y, on } => {
+            if peer_has_input_role(inner, &dev_id) {
+                if let Some(p) = place_of(inner, &dev_id, &on) {
+                    let (x, y) = p.at(x, y);
+                    let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                    sink.move_to(x, y);
+                }
+            }
+        }
+        Message::InPen {
+            x,
+            y,
+            p,
+            tx,
+            ty,
+            e,
+            d,
+            n,
+            on,
+        } => {
+            if peer_has_input_role(inner, &dev_id) {
+                if let Some(at) = place_of(inner, &dev_id, &on) {
+                    let (x, y) = at.at(x, y);
+                    let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                    sink.pen(Pen {
+                        x,
+                        y,
+                        pressure: p.clamp(0.0, 1.0),
+                        tilt_x: tx.clamp(-90.0, 90.0),
+                        tilt_y: ty.clamp(-90.0, 90.0),
+                        eraser: e,
+                        down: d,
+                        near: n,
+                    });
+                }
+            }
+        }
         Message::InScroll { dx, dy } => {
             if peer_has_input_role(inner, &dev_id) {
                 let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
@@ -1516,6 +1555,8 @@ fn is_input_message(msg: &Message) -> bool {
     matches!(
         msg,
         Message::InMove { .. }
+            | Message::InPoint { .. }
+            | Message::InPen { .. }
             | Message::InScroll { .. }
             | Message::InZoom { .. }
             | Message::InButton { .. }
@@ -1524,6 +1565,11 @@ fn is_input_message(msg: &Message) -> bool {
             | Message::InText { .. }
             | Message::InMedia { .. }
     )
+}
+
+/// Where a point of a phone's picture is on this computer.
+fn place_of(inner: &SessionInner, id: &DeviceId, on: &str) -> Option<Place> {
+    inner.media.as_ref()?.place(id, on)
 }
 
 fn release_input(inner: &SessionInner) {

@@ -14,7 +14,7 @@ use yfph_core::message::Message;
 use yfph_engine::gamepad::PadState;
 use yfph_engine::media::codec::VideoContent;
 use yfph_engine::media::peer::PeerOptions;
-use yfph_engine::media::rtc::{Frame, Handlers, Receiver, SendPlan, Sender, SoundSender};
+use yfph_engine::media::rtc::{Frame, Handlers, Receiver, SendPlan, Sender, Shot, SoundSender};
 
 struct Sink(mpsc::UnboundedSender<Value>);
 
@@ -34,6 +34,8 @@ pub struct Seen {
     /// Samples heard from the computer.
     pub heard: usize,
     pub loudest: f32,
+    /// The newest picture of each stream from the computer.
+    pub watching: HashMap<String, tokio::sync::watch::Receiver<Option<Shot>>>,
 }
 
 type Streams = Arc<Mutex<HashMap<String, Arc<Sender>>>>;
@@ -77,7 +79,7 @@ impl FakePhone {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let cfg = json!({
             "dir": dir.to_string_lossy(), "id": name, "name": name, "kind": "android",
-            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad"]
+            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall"]
         });
         let core = Arc::new(
             BridgeSession::start(&cfg.to_string(), Arc::new(Sink(tx))).expect("phone core"),
@@ -141,6 +143,7 @@ impl FakePhone {
                         let r = Receiver::start(s, sdp, out, here(), handlers)
                             .await
                             .unwrap();
+                        seen.lock().unwrap().watching.insert(s.clone(), r.video());
                         ears.insert(s.clone(), r);
                         continue;
                     }
@@ -174,6 +177,13 @@ impl FakePhone {
         self.run(json!({"t": tag, "phone_id": me, "role": role, "settings": settings}))
             .await
             .unwrap();
+    }
+
+    /// The newest picture of a stream from the computer.
+    pub fn sees(&self, stream: &str) -> Option<Arc<Frame>> {
+        let rx = self.seen.lock().unwrap().watching.get(stream)?.clone();
+        let shot = rx.borrow().clone();
+        shot.map(|s| s.frame)
     }
 
     pub fn press(&self, seq: u32, s: PadState) {

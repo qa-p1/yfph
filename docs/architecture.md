@@ -82,7 +82,7 @@ rust/
                         input/ (mod keymap windows macos linux)
                         media/ (rtc fx voice framing) vcam/ (mod windows macos linux)
                         vmic/ (mod windows macos linux) deck/ apps/ setup/ discovery.rs
-                        gamepad/ overlay/ party/ usb/ stats/ vscreen/ pen/ wall/ watch/ edge/ track/
+                        gamepad/ overlay/ party/ usb/ stats/ wall/ watch/ edge/ track/
                         avatar/ speech/ midi/ access/ auto/ plugins/ tv/
 web/                    party/ and view/: small pages the engine serves to browsers on the network
 rust_builder/           cargokit glue that builds `bridge`, for Android and iOS only
@@ -226,6 +226,8 @@ newer one. `hello.v` is the protocol version; a different major version shows "U
 | `rtc.ice` | `s, c, mid, line` | both |
 | `rtc.close` | `s` | both |
 | `in.move` | `dx, dy` | phone to computer |
+| `in.point` | `x, y` (0 to 1 on the picture), `on` (stream) | phone to computer |
+| `in.pen` | `x, y, on`, `p` pressure 0 to 1, `tx, ty` tilt in degrees, `e` eraser, `d` down, `n` near | phone to computer |
 | `in.scroll` | `dx, dy` | phone to computer |
 | `in.zoom` | `d` | phone to computer |
 | `in.button` | `b` (`left`, `right`, `middle`), `down` | phone to computer |

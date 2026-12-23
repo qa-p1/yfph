@@ -1,0 +1,16 @@
+[package]
+name = "yfph_screen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shows the engine a screen on Wayland. Apart from the engine, because PipeWire is not on every computer."
+
+[[bin]]
+name = "yfph-screen"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "screencast"] }
+libc = "0.2"
+pipewire = "0.10"
+tokio = { version = "1", features = ["rt", "macros"] }

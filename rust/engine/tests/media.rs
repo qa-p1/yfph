@@ -12,9 +12,12 @@ use tokio::sync::watch;
 use yfph_core::message::Command;
 use yfph_core::model::{DeviceKind, FailureCode, LinkStatus, Me, RoleId, RoleRun};
 use yfph_engine::gamepad::{buttons, Pad, PadState};
+use yfph_engine::input::{RecordedInputEvent, RecordingInput, SharedInput};
 use yfph_engine::media::host::Parts;
 use yfph_engine::media::loopback::Loopback;
 use yfph_engine::media::rtc::I420View;
+use yfph_engine::media::screen::extra::Extra;
+use yfph_engine::media::screen::{Bgra, Grab, Place, ScreenError, ScreenSource};
 use yfph_engine::session::{Session, SessionConfig};
 use yfph_engine::vcam::{VCam, VCamError};
 use yfph_engine::vmic::{VMic, VMicError};
@@ -28,6 +31,11 @@ struct Got {
     sound: Vec<f32>,
     pads: Vec<PadState>,
     loop_open: Option<bool>,
+    /// Screens that are being taken now.
+    screens: Vec<ScreenSource>,
+    screen_gone: bool,
+    extras: usize,
+    extras_made: usize,
 }
 
 type Shared = Arc<Mutex<Got>>;
@@ -91,6 +99,49 @@ impl Drop for Tone {
     }
 }
 
+/// Left half dark, right half (and the middle) bright. An extra screen is bright all over.
+struct FakeScreen(Shared, ScreenSource, u64);
+impl Grab for FakeScreen {
+    fn next(&mut self, _: Duration, take: &mut dyn FnMut(Bgra<'_>)) -> Result<bool, ScreenError> {
+        if self.0.lock().unwrap().screen_gone {
+            return Err(ScreenError::Gone);
+        }
+        let extra = self.1 == ScreenSource::Display("extra".into());
+        let (w, h) = (640usize, 360usize);
+        let data: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                let v = if extra || i % w >= w / 2 - 20 {
+                    230
+                } else {
+                    20
+                };
+                [v, v, v, 0]
+            })
+            .collect();
+        self.2 += 1;
+        take(Bgra {
+            width: w,
+            height: h,
+            stride: w * 4,
+            data: &data,
+        });
+        std::thread::sleep(Duration::from_millis(15));
+        Ok(true)
+    }
+}
+impl Drop for FakeScreen {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().screens.retain(|s| *s != self.1);
+    }
+}
+
+struct OneExtra(Shared);
+impl Drop for OneExtra {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().extras -= 1;
+    }
+}
+
 struct Controller(Shared, watch::Receiver<(u8, u8)>);
 impl Pad for Controller {
     fn set(&mut self, s: &PadState) {
@@ -102,6 +153,7 @@ impl Pad for Controller {
 }
 
 fn parts(got: &Shared) -> Parts {
+    let (e, f) = (Arc::clone(got), Arc::clone(got));
     let (a, b, c, d) = (
         Arc::clone(got),
         Arc::clone(got),
@@ -129,6 +181,34 @@ fn parts(got: &Shared) -> Parts {
         pad: Arc::new(move || {
             Ok(Box::new(Controller(Arc::clone(&d), watch::channel((0, 0)).1)) as Box<dyn Pad>)
         }),
+        screen: Arc::new(move |s| {
+            let mut g = e.lock().unwrap();
+            if g.screen_gone {
+                return Err(ScreenError::Gone);
+            }
+            g.screens.push(s.clone());
+            drop(g);
+            Ok(Box::new(FakeScreen(Arc::clone(&e), s.clone(), 0)) as Box<dyn Grab>)
+        }),
+        extra: Arc::new(move |_, _| {
+            let mut g = f.lock().unwrap();
+            g.extras += 1;
+            g.extras_made += 1;
+            drop(g);
+            Ok(Extra {
+                source: ScreenSource::Display("extra".into()),
+                keep: Box::new(OneExtra(Arc::clone(&f))),
+            })
+        }),
+        // The second half of the desktop.
+        place: Arc::new(|_| {
+            Some(Place {
+                x: 0.5,
+                y: 0.0,
+                w: 0.5,
+                h: 1.0,
+            })
+        }),
         mic_used_by: Arc::new(|| Some("Teams".to_owned())),
         models: PathBuf::from("../../assets/models"),
         backgrounds: vec![PathBuf::from("../../assets/backgrounds")],
@@ -141,6 +221,7 @@ struct Desk {
     session: Arc<Session>,
     got: Shared,
     dir: PathBuf,
+    input: SharedInput<RecordingInput>,
 }
 
 async fn desk(name: &str) -> Desk {
@@ -148,6 +229,7 @@ async fn desk(name: &str) -> Desk {
     let _ = std::fs::remove_dir_all(&dir);
     let got = Shared::default();
     got.lock().unwrap().cam_ready = true;
+    let input = SharedInput(Arc::new(Mutex::new(RecordingInput::new())));
     let session = Session::start_with_parts(
         SessionConfig {
             dir: dir.join("pc"),
@@ -162,14 +244,19 @@ async fn desk(name: &str) -> Desk {
             ask: false,
             announce: false,
         },
-        Some(Box::new(yfph_engine::input::RecordingInput::new())),
+        Some(Box::new(SharedInput(Arc::clone(&input.0)))),
         None,
         Some(Vec::new()),
         Some(parts(&got)),
     )
     .await
     .expect("session");
-    Desk { session, got, dir }
+    Desk {
+        session,
+        got,
+        dir,
+        input,
+    }
 }
 
 impl Desk {
@@ -189,6 +276,11 @@ impl Desk {
         })
         .await;
         p
+    }
+
+    /// What the computer's mouse, keyboard and pen were told.
+    fn events(&self) -> Vec<RecordedInputEvent> {
+        self.input.0.lock().unwrap().events.clone()
     }
 
     fn run(&self, phone: &str, role: RoleId) -> RoleRun {
@@ -453,4 +545,129 @@ async fn two_phones_are_two_cameras_with_one_on_air() {
         d.got.lock().unwrap().pictures.len() > n + 10
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_sees_the_screen_and_touches_it() {
+    let d = desk("remote_screen").await;
+    let p = d.phone("pixel").await;
+    p.role("role.start", "remote", json!({"fps": 30})).await;
+    until("the screen on the phone", || {
+        p.sees("remote")
+            .is_some_and(|f| (f.width, f.height) == (640, 360))
+    })
+    .await;
+    let f = p.sees("remote").unwrap();
+    let row = &f.y[180 * 640..][..640];
+    assert!(row[100] < 60 && row[540] > 180, "{} {}", row[100], row[540]);
+
+    // Half as wide, then only the bright half of it.
+    p.role("role.change", "remote", json!({"max_side": 320}))
+        .await;
+    until("smaller", || {
+        p.sees("remote").is_some_and(|f| f.width == 320)
+    })
+    .await;
+    p.role(
+        "role.change",
+        "remote",
+        json!({"part": {"x": 0.5, "y": 0.0, "w": 0.5, "h": 1.0}}),
+    )
+    .await;
+    until("one part", || {
+        p.sees("remote")
+            .is_some_and(|f| f.y[10] > 180 && (f.width, f.height) == (284, 320))
+    })
+    .await;
+
+    // The middle of that screen is three quarters across the whole desktop.
+    p.run(json!({"input": {"t": "in.point", "x": 0.5, "y": 0.25, "on": "remote"}}))
+        .await
+        .unwrap();
+    p.run(json!({"input": {"t": "in.pen", "x": 1.0, "y": 1.0, "p": 0.5, "d": true, "n": true, "on": "remote"}}))
+        .await
+        .unwrap();
+    until("touched", || d.events().len() >= 2).await;
+    let got = d.events();
+    assert_eq!(got[0], RecordedInputEvent::MoveTo(0.75, 0.25));
+    assert!(matches!(got[1], RecordedInputEvent::Pen(p) if p.x == 1.0 && p.down));
+
+    // Another window, on the same stream.
+    p.role(
+        "role.change",
+        "remote",
+        json!({"source": {"kind": "window", "id": "7"}}),
+    )
+    .await;
+    until("the window", || {
+        d.got.lock().unwrap().screens == [ScreenSource::Window("7".into())]
+    })
+    .await;
+    d.got.lock().unwrap().screen_gone = true;
+    until("the reason", || {
+        p.role_state("remote")["problem"]["code"] == "not_found"
+    })
+    .await;
+    d.got.lock().unwrap().screen_gone = false;
+
+    p.role("role.stop", "remote", json!({})).await;
+    until("closed", || d.got.lock().unwrap().screens.is_empty()).await;
+    until(
+        "the pen is lifted",
+        || matches!(d.events().last(), Some(RecordedInputEvent::Pen(p)) if !p.near && !p.down),
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_is_an_extra_screen_while_it_is_there() {
+    let d = desk("extra").await;
+    let p = d.phone("pixel").await;
+    let extend = json!({"mode": "extend", "w": 2400, "h": 1080});
+    p.role("role.start", "screen", extend).await;
+    until("the extra screen", || {
+        p.sees("screen").is_some_and(|f| f.y[10] > 180)
+    })
+    .await;
+    assert_eq!(d.got.lock().unwrap().extras, 1);
+    p.role("role.change", "screen", json!({"mode": "mirror"}))
+        .await;
+    until("mirrors", || p.sees("screen").is_some_and(|f| f.y[10] < 60)).await;
+    until("the extra one is gone", || {
+        d.got.lock().unwrap().extras == 0
+    })
+    .await;
+    p.role("role.change", "screen", json!({"mode": "extend"}))
+        .await;
+    until("back", || d.got.lock().unwrap().extras == 1).await;
+    d.session.hub().cut(&"pixel".into());
+    // It comes back at once, with a new screen, and the old one does not stay behind.
+    until("a new screen after the link was lost", || {
+        let g = d.got.lock().unwrap();
+        (g.extras_made, g.extras) == (3, 1)
+    })
+    .await;
+    p.role("role.stop", "screen", json!({})).await;
+    until("gone", || d.got.lock().unwrap().extras == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_screen_can_be_a_camera() {
+    let d = desk("screen_cam").await;
+    let p = d.phone("pixel").await;
+    p.role("role.start", "camera", json!({"res": 720})).await;
+    until("pictures", || d.got.lock().unwrap().pictures.len() > 5).await;
+    let on = json!({"t": "tell", "topic": "director", "v": {"with_screen": true, "active": "screen", "fade": false}});
+    d.session
+        .run_command(serde_json::from_value(on).unwrap())
+        .await
+        .unwrap();
+    // The middle of the test screen is bright, that of the test camera is not.
+    until("the screen in the call", || {
+        let g = d.got.lock().unwrap();
+        g.pictures.last().is_some_and(|p| p.1 > 200)
+    })
+    .await;
+    p.role("role.stop", "camera", json!({})).await;
+    until("closed", || d.got.lock().unwrap().screens.is_empty()).await;
 }

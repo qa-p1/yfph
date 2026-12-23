@@ -3,6 +3,8 @@
 //! The session tells the host which roles are on and hands over the `rtc.*` messages. The host
 //! opens and closes streams and reports back through [`HostOut`].
 
+mod shows;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +25,9 @@ use crate::media::loopback::Loopback;
 use crate::media::mic_out::{MicOut, MicReport, OpenMic};
 use crate::media::peer::PeerOptions;
 use crate::media::rtc::{Handlers, Receiver, SendPlan, Sender, Shot, SoundSender, StreamState};
+use crate::media::screen::extra::OpenExtra;
+use crate::media::screen::shared::Screens;
+use crate::media::screen::{OpenScreen, Place, ScreenSource};
 use crate::media::speaker::Speaker;
 use crate::media::voice::{MicMode, MicSettings};
 use crate::media::voicefx::Voice;
@@ -33,6 +38,7 @@ use crate::vmic::VMicError;
 
 pub type OpenLoopback = Arc<dyn Fn(bool) -> Result<Box<dyn Loopback>, MediaError> + Send + Sync>;
 pub type OpenPad = Arc<dyn Fn() -> Result<Box<dyn Pad>, AppFailure> + Send + Sync>;
+pub type FindPlace = Arc<dyn Fn(&ScreenSource) -> Option<Place> + Send + Sync>;
 
 /// The parts of this computer the host uses. Tests bring their own.
 #[derive(Clone)]
@@ -42,6 +48,10 @@ pub struct Parts {
     /// `true` asks for this computer's speakers to stay silent.
     pub loopback: OpenLoopback,
     pub pad: OpenPad,
+    pub screen: OpenScreen,
+    pub extra: OpenExtra,
+    /// Where a screen or window is on the whole desktop.
+    pub place: FindPlace,
     pub mic_used_by: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub models: PathBuf,
     /// Folders with backgrounds: those of the app, then the person's own.
@@ -106,6 +116,7 @@ struct State {
     speaker: Option<Arc<Speaker>>,
     /// Pictures of a phone's own screen.
     screens: HashMap<DeviceId, watch::Receiver<Option<Shot>>>,
+    shows: shows::Shows,
     mic_levels: HashMap<DeviceId, (f32, Option<Instant>)>,
     mic_used_by: Option<String>,
     mic_problem: Option<VMicError>,
@@ -116,6 +127,7 @@ pub struct MediaHost {
     out: Arc<dyn HostOut>,
     cam: CamOut,
     mic: Arc<MicOut>,
+    screens: Screens,
     state: Mutex<State>,
     rt: tokio::runtime::Handle,
     me: Weak<MediaHost>,
@@ -175,6 +187,7 @@ impl MediaHost {
                     Arc::clone(&report) as Arc<dyn CamReport>,
                 ),
                 mic: MicOut::start(Arc::clone(&parts.mic), report),
+                screens: Screens::new(Arc::clone(&parts.screen)),
                 parts,
                 out,
                 state: Mutex::new(State::default()),
@@ -330,11 +343,13 @@ impl MediaHost {
         {
             self.lock().speaker = None;
         }
+        self.sync_shows(roles);
     }
 
     /// A phone left. Its streams are gone; the camera shows "reconnecting" if its role is paused.
     pub fn on_lost(&self, id: &DeviceId) {
         self.lock().slots.retain(|(d, _), _| d != id);
+        self.end_shows_of(id);
         self.cam.remove_source(id);
         self.mic.hear_me(id, None);
     }
@@ -567,18 +582,6 @@ impl MediaHost {
                 }
             }
         });
-    }
-
-    /// Opens a video stream to a phone, for the second screen, remote control and drawing.
-    pub fn give_video(
-        &self,
-        id: &DeviceId,
-        stream: &'static str,
-        plan: SendPlan,
-        handlers: Handlers,
-        then: impl FnOnce(Arc<Sender>) + Send + 'static,
-    ) {
-        self.give(id, stream, plan, handlers, move |_, s| then(s));
     }
 
     pub fn close(&self, id: &DeviceId, stream: &str) {
@@ -857,6 +860,15 @@ fn cam_plan(roles: &BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>) -> CamPlan
         }
         plan.auto_cut |= flag(s, "auto_cut", false);
         plan.fade &= flag(s, "fade", true);
+    }
+    if shows::screen_cam(roles).is_some() {
+        plan.on.insert(
+            shows::SCREEN_CAM.to_owned(),
+            CamWish {
+                zoom: 1.0,
+                ..CamWish::default()
+            },
+        );
     }
     if let Some((_, st)) = cams.first() {
         plan.size = cam_size(num(&st.settings, "res", 1080.0));

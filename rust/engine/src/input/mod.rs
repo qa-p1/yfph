@@ -3,10 +3,13 @@
 pub mod keymap;
 pub mod linux;
 pub mod macos;
+pub mod pen;
 pub mod text;
 pub mod windows;
 
 use std::collections::BTreeSet;
+
+pub use pen::Pen;
 use yfph_core::error::CoreError;
 use yfph_core::model::{MediaKey, MouseButton, RoleId};
 
@@ -37,6 +40,9 @@ impl PixelCarry {
 /// System input sink interface (`docs/architecture.md`).
 pub trait InputSink: Send {
     fn move_by(&mut self, dx: f32, dy: f32);
+    /// Puts the pointer at a place of the whole desktop, from 0 to 1.
+    fn move_to(&mut self, x: f64, y: f64);
+    fn pen(&mut self, p: Pen);
     fn scroll(&mut self, dx: f32, dy: f32);
     fn button(&mut self, b: MouseButton, down: bool);
     fn key(&mut self, hid: u16, down: bool);
@@ -49,6 +55,12 @@ pub trait InputSink: Send {
 impl InputSink for Box<dyn InputSink> {
     fn move_by(&mut self, dx: f32, dy: f32) {
         (**self).move_by(dx, dy)
+    }
+    fn move_to(&mut self, x: f64, y: f64) {
+        (**self).move_to(x, y)
+    }
+    fn pen(&mut self, p: Pen) {
+        (**self).pen(p)
     }
     fn scroll(&mut self, dx: f32, dy: f32) {
         (**self).scroll(dx, dy)
@@ -83,6 +95,8 @@ pub fn is_input_role(role: RoleId) -> bool {
             | RoleId::Media
             | RoleId::Draw
             | RoleId::Remote
+            | RoleId::Screen
+            | RoleId::Stream
             | RoleId::Access
     )
 }
@@ -111,6 +125,8 @@ pub fn system_input() -> Result<Box<dyn InputSink>, CoreError> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecordedInputEvent {
     Move(i32, i32),
+    MoveTo(f64, f64),
+    Pen(Pen),
     Scroll(f32, f32),
     Button(MouseButton, bool),
     Key(u16, bool),
@@ -125,6 +141,7 @@ pub struct RecordingInput {
     pub events: Vec<RecordedInputEvent>,
     pub held_keys: BTreeSet<u16>,
     pub held_buttons: BTreeSet<u8>,
+    pen_near: bool,
     carry: PixelCarry,
 }
 
@@ -163,6 +180,15 @@ impl InputSink for RecordingInput {
         if ix != 0 || iy != 0 {
             self.events.push(RecordedInputEvent::Move(ix, iy));
         }
+    }
+
+    fn move_to(&mut self, x: f64, y: f64) {
+        self.events.push(RecordedInputEvent::MoveTo(x, y));
+    }
+
+    fn pen(&mut self, p: Pen) {
+        self.pen_near = p.near || p.down;
+        self.events.push(RecordedInputEvent::Pen(p));
     }
 
     fn scroll(&mut self, dx: f32, dy: f32) {
@@ -212,6 +238,9 @@ impl InputSink for RecordingInput {
         for id in buttons {
             self.button(Self::btn_from_id(id), false);
         }
+        if self.pen_near {
+            self.pen(Pen::default());
+        }
         self.carry.reset();
     }
 }
@@ -225,6 +254,17 @@ impl<T: InputSink> InputSink for SharedInput<T> {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .move_by(dx, dy);
+    }
+
+    fn move_to(&mut self, x: f64, y: f64) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .move_to(x, y);
+    }
+
+    fn pen(&mut self, p: Pen) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).pen(p);
     }
 
     fn scroll(&mut self, dx: f32, dy: f32) {
