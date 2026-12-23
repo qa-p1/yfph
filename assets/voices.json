@@ -1,0 +1,14 @@
+[
+  { "id": "me", "name": "Me", "subtitle": "Your own voice", "icon": "user", "pitch": 0, "size": 0.5, "echo": 0.0, "grit": 0.0, "ring_hz": 0, "band": null, "tune": false },
+  { "id": "deep", "name": "Deep", "subtitle": "Warm low voice", "icon": "arrowDown", "pitch": -5, "size": 0.78, "echo": 0.0, "grit": 0.08, "ring_hz": 0, "band": null, "tune": false },
+  { "id": "high", "name": "High", "subtitle": "Light and bright", "icon": "arrowUp", "pitch": 5, "size": 0.25, "echo": 0.0, "grit": 0.0, "ring_hz": 0, "band": null, "tune": false },
+  { "id": "robot", "name": "Robot", "subtitle": "Metal and buzz", "icon": "robot", "pitch": -3, "size": 0.62, "echo": 0.18, "grit": 0.40, "ring_hz": 55, "band": [260, 4200], "tune": false },
+  { "id": "radio", "name": "Radio", "subtitle": "Walkie-talkie", "icon": "radio", "pitch": 0, "size": 0.50, "echo": 0.05, "grit": 0.35, "ring_hz": 0, "band": [450, 2800], "tune": false },
+  { "id": "monster", "name": "Monster", "subtitle": "Big and gravelly", "icon": "ghost", "pitch": -9, "size": 0.90, "echo": 0.28, "grit": 0.55, "ring_hz": 28, "band": null, "tune": false },
+  { "id": "cave", "name": "Cave", "subtitle": "Wide room echo", "icon": "mountains", "pitch": -1, "size": 0.60, "echo": 0.65, "grit": 0.0, "ring_hz": 0, "band": null, "tune": false },
+  { "id": "helium", "name": "Helium", "subtitle": "Tiny and squeaky", "icon": "balloon", "pitch": 10, "size": 0.12, "echo": 0.0, "grit": 0.0, "ring_hz": 0, "band": null, "tune": false },
+  { "id": "phone", "name": "Phone", "subtitle": "Old landline", "icon": "phone", "pitch": 0, "size": 0.48, "echo": 0.0, "grit": 0.22, "ring_hz": 0, "band": [350, 3200], "tune": false },
+  { "id": "alien", "name": "Alien", "subtitle": "Sci-fi shimmer", "icon": "alien", "pitch": 4, "size": 0.35, "echo": 0.30, "grit": 0.18, "ring_hz": 180, "band": null, "tune": false },
+  { "id": "tune", "name": "Tune", "subtitle": "Snap to notes", "icon": "musicNote", "pitch": 0, "size": 0.45, "echo": 0.12, "grit": 0.0, "ring_hz": 0, "band": null, "tune": true },
+  { "id": "old_film", "name": "Old film", "subtitle": "1940s newsreel", "icon": "filmReel", "pitch": 1, "size": 0.42, "echo": 0.08, "grit": 0.45, "ring_hz": 0, "band": [400, 2400], "tune": false }
+]

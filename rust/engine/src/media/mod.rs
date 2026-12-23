@@ -1,10 +1,15 @@
-//! Media transport, framing, camera FX, voice DSP chain, and preview encoder (Group M).
+//! Media transport, framing, camera FX, voice DSP chain, voice changer, soundboard, loopback,
+//! multi-camera director, and preview encoder (Groups M, A, V).
 
+pub mod clips;
+pub mod director;
 pub mod framing;
 pub mod fx;
+pub mod loopback;
 pub mod preview;
 pub mod rtc;
 pub mod voice;
+pub mod voicefx;
 
 use thiserror::Error;
 
