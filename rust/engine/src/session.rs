@@ -25,8 +25,8 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    access, auto, clip, deck, dictate, edge, files, guard, home, keys, look, pads, party, pc,
-    phone, scan, screens, shoot, slides, sound, tv, wall, Feature, Features, Press, Run, Talk,
+    access, auto, avatar, clip, deck, dictate, edge, files, guard, home, keys, look, pads, party,
+    pc, phone, scan, screens, shoot, slides, sound, tv, wall, Feature, Features, Press, Run, Talk,
     TypeText,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
@@ -419,6 +419,7 @@ impl Session {
         if let Some(m) = &inner.media {
             let p = party::Parties::new(&talk, inner.state_tx.subscribe(), m.pads());
             all.push(Arc::new(party::PartyFeature(p)));
+            all.push(Arc::new(avatar::Avatars::new(&talk, m)));
         }
         // Tests stay silent.
         if is_computer && cfg.announce {

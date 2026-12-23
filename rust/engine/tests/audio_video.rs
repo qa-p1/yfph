@@ -1,11 +1,10 @@
 //! Tests for Group A (A1 VoiceFx, A2 Clips, A3 Loopback/MuteGuard, A4 Mixer)
-//! and Group V (V1 Director, V3 Win10/11 selector, V4 Tracker/VMC/VRM).
+//! and Group V (V1 Director, V3 Win10/11 selector).
 
 use std::f32::consts::TAU;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use yfph_engine::avatar::{build_vmc_packets, validate_vrm_bytes};
 use yfph_engine::media::clips::Clips;
 use yfph_engine::media::director::{Director, Pip, PipCorner};
 use yfph_engine::media::framing::Size;
@@ -13,7 +12,6 @@ use yfph_engine::media::loopback::{Loopback, RecordingLoopback, SpeakerMuteGuard
 use yfph_engine::media::rtc::Frame;
 use yfph_engine::media::voice::{BLOCK_LEN, SAMPLE_RATE};
 use yfph_engine::media::voicefx::{Voice, VoiceFx};
-use yfph_engine::track::{HeadPose, Pose, Tracker};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -259,37 +257,4 @@ fn v1_director_fixed_size_vanishing_source_and_autocut_rules() {
     assert_eq!(dir.active_source(), Some("cam1"));
     let f2 = dir.frame(t1 + Duration::from_secs(2));
     assert_eq!((f2.width, f2.height), (1280, 720));
-}
-
-#[test]
-fn v4_tracker_neutral_face_vmc_osc_packets_and_broken_vrm_rejection() {
-    let mut tracker = Tracker::new();
-    let neutral = Frame::new_blank(160, 90, 1);
-    let pose = tracker.feed(&neutral);
-    let shapes = pose.face.expect("face blendshapes");
-    assert!(
-        shapes.iter().all(|&v| v < 0.1),
-        "neutral face must keep all blendshape values < 0.1"
-    );
-
-    let mut smiling_shapes = [0.0f32; 52];
-    smiling_shapes[43] = 0.85; // mouthSmileLeft
-    let pkts = build_vmc_packets(&Pose {
-        face: Some(smiling_shapes),
-        head: HeadPose::default(),
-        hands_detected: true,
-        body_detected: false,
-    });
-    assert!(pkts.len() >= 3);
-    // Verify 4-byte OSC alignment and official VMC addresses.
-    for p in &pkts {
-        assert!(p.len().is_multiple_of(4));
-    }
-    assert!(pkts[0].starts_with(b"/VMC/Ext/Bone/Pos\0"));
-    assert!(pkts[1].starts_with(b"/VMC/Ext/Blend/Val\0"));
-    assert!(pkts.last().unwrap().starts_with(b"/VMC/Ext/Blend/Apply\0"));
-
-    // Broken VRM file gives plain error message.
-    let err = validate_vrm_bytes(b"corrupt vrm data").expect_err("broken VRM must fail");
-    assert!(err.contains("VRM"));
 }

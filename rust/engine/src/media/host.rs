@@ -18,8 +18,10 @@ use yfph_core::model::{AppFailure, DeviceId, FailureCode, JsonMap, RoleId, RoleR
 
 use crate::gamepad::{Pad, PadSession, PadState};
 use crate::media::cam_out::{CamOut, CamPlan, CamReport, CamWish, OpenCam};
+use crate::media::codec::VideoContent;
 use crate::media::director::{Pip, PipCorner};
 use crate::media::ear::{chirp, find, Ear, EarWish};
+use crate::media::frame::Frame;
 use crate::media::framing::rotate_i420;
 use crate::media::fx::CameraLook;
 use crate::media::loopback::Loopback;
@@ -82,6 +84,14 @@ pub trait HostOut: Send + Sync {
 
 type Key = (DeviceId, String);
 
+/// Somebody who shows an avatar instead of themselves.
+struct Mask {
+    /// What the phone sees.
+    face: watch::Receiver<Option<Shot>>,
+    /// What other apps see.
+    drawn: watch::Sender<Option<Shot>>,
+}
+
 enum Slot {
     /// The answer is being made. Messages wait here.
     Opening(u64, Vec<Message>),
@@ -128,6 +138,7 @@ struct State {
     order_sound: Option<WatchSound>,
     /// Pictures of a face that moves the mouse.
     heads: HashMap<DeviceId, watch::Receiver<Option<Shot>>>,
+    masks: HashMap<DeviceId, Mask>,
     /// Phones that listen to a phone that watches.
     listeners: HashMap<DeviceId, (DeviceId, SoundSender)>,
     slots: HashMap<Key, Slot>,
@@ -165,7 +176,7 @@ impl CamReport for Report {
         let Some(h) = self.0.upgrade() else { return };
         let problem = problem.map(|p| cam_failure(&p));
         for role in CAMERAS {
-            for id in h.live(role) {
+            for id in h.cameras(role) {
                 self.1.note(&id, role, used_by.clone(), problem.clone());
             }
         }
@@ -244,7 +255,7 @@ impl MediaHost {
     /// Changes what all cameras share: which one is shown, the small picture, cuts and fades.
     pub fn direct(&self, patch: &JsonMap) {
         for role in CAMERAS {
-            for id in self.live(role) {
+            for id in self.cameras(role) {
                 self.out.change(&id, role, patch.clone());
             }
         }
@@ -260,6 +271,20 @@ impl MediaHost {
             .roles
             .iter()
             .filter(|(_, r)| r.get(&role).is_some_and(|s| is_live(s.run)))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Those of them whose picture other apps see.
+    fn cameras(&self, role: RoleId) -> Vec<DeviceId> {
+        let g = self.lock();
+        let on = |r: &BTreeMap<RoleId, RoleStatus>| {
+            r.get(&role)
+                .is_some_and(|s| is_live(s.run) && is_seen(role, s))
+        };
+        g.roles
+            .iter()
+            .filter(|(_, r)| on(r))
             .map(|(id, _)| id.clone())
             .collect()
     }
@@ -317,6 +342,9 @@ impl MediaHost {
             if stream == "head" {
                 self.lock().heads.remove(&id);
             }
+            if stream == "avatar" {
+                self.lock().masks.remove(&id);
+            }
         }
         // A phone has one camera for all of these, so the next one may already be there.
         for id in before.keys() {
@@ -328,6 +356,14 @@ impl MediaHost {
         }
         for (id, r) in roles {
             let old = before.get(id);
+            let hid = |r: Option<&BTreeMap<RoleId, RoleStatus>>| {
+                let s = r.and_then(|r| r.get(&RoleId::Avatar));
+                s.is_some_and(|s| is_live(s.run) && !is_seen(RoleId::Avatar, s))
+            };
+            if hid(Some(r)) && !hid(old) {
+                // What was wrong with the webcam does not matter any more.
+                self.out.note(id, RoleId::Avatar, None, None);
+            }
             let on = |role: RoleId| r.get(&role).filter(|s| s.run == RoleRun::On);
             let was = |role: RoleId| {
                 old.and_then(|o| o.get(&role))
@@ -399,6 +435,7 @@ impl MediaHost {
             g.slots.retain(|(d, _), _| d != id);
             g.watching.remove(id);
             g.heads.remove(id);
+            g.masks.remove(id);
             g.listeners.remove(id);
         }
         self.end_shows_of(id);
@@ -540,6 +577,14 @@ impl MediaHost {
             "head" => {
                 self.lock().heads.insert(key.0.clone(), r.video());
             }
+            "avatar" => {
+                let (drawn, rx) = watch::channel(None);
+                self.cam.add_source(key.0.clone(), rx);
+                let face = r.video();
+                let mask = Mask { face, drawn };
+                self.lock().masks.insert(key.0.clone(), mask);
+                self.give(&key.0, "mask", MASK, Handlers::default(), |_, _| {});
+            }
             "phone" => {
                 self.lock().screens.insert(key.0.clone(), r.video());
                 self.show_phone(&key.0, r.video());
@@ -591,12 +636,37 @@ impl MediaHost {
         self.lock().heads.get(id).cloned()
     }
 
+    /// The person behind an avatar.
+    pub fn behind(&self, id: &DeviceId) -> Option<watch::Receiver<Option<Shot>>> {
+        self.lock().masks.get(id).map(|m| m.face.clone())
+    }
+
+    /// Shows an avatar to other apps and to the phone.
+    pub fn wear(&self, id: &DeviceId, f: Arc<Frame>) {
+        let to = {
+            let g = self.lock();
+            let Some(m) = g.masks.get(id) else { return };
+            let _ = m.drawn.send(Some(Shot {
+                frame: Arc::clone(&f),
+                rotation: 0,
+                at: Instant::now(),
+            }));
+            match g.slots.get(&(id.clone(), "mask".to_owned())) {
+                Some(Slot::Out(_, to)) => Some(Arc::clone(to)),
+                _ => None,
+            }
+        };
+        if let Some(v) = to.as_ref().and_then(|t| t.video.as_ref()) {
+            v.push(Arc::new(smaller(&f, 960, None)));
+        }
+    }
+
     pub fn change(&self, id: &DeviceId, role: RoleId, patch: JsonMap) {
         self.out.change(id, role, patch);
     }
 
     /// Shows a picture to those who look at `name` right now.
-    pub fn give_picture(&self, name: &DeviceId, f: &crate::media::frame::Frame, most: u32) {
+    pub fn give_picture(&self, name: &DeviceId, f: &Frame, most: u32) {
         if self.cam.is_watched(name) {
             self.out.preview(i420_to_rgba(name, f, most));
         }
@@ -1026,13 +1096,27 @@ const SOUND_ONLY: SendPlan = SendPlan {
     most_bits: 0,
 };
 
+/// An avatar on its way back to the phone.
+const MASK: SendPlan = SendPlan {
+    video: Some((VideoContent::Camera, 30)),
+    sound: false,
+    data: false,
+    most_bits: 3_000_000,
+};
+
 /// The roles whose picture other apps see as a webcam.
-const CAMERAS: [RoleId; 2] = [RoleId::Camera, RoleId::Scan];
+const CAMERAS: [RoleId; 3] = [RoleId::Camera, RoleId::Scan, RoleId::Avatar];
+
+/// An avatar can also be only data for other apps.
+fn is_seen(role: RoleId, s: &RoleStatus) -> bool {
+    role != RoleId::Avatar || text(&s.settings, "send_as") != Some("vtuber")
+}
 
 /// Which streams belong to which role.
 const STREAMS: &[(RoleId, &[&str])] = &[
     (RoleId::Camera, &["cam"]),
     (RoleId::Scan, &["desk"]),
+    (RoleId::Avatar, &["avatar", "mask"]),
     (RoleId::Watch, &["watch"]),
     (RoleId::Mic, &["mic", "me"]),
     (RoleId::Dictate, &["dictate"]),
@@ -1080,7 +1164,7 @@ fn cam_plan(roles: &BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>) -> CamPlan
         .filter_map(|(id, r)| {
             CAMERAS
                 .iter()
-                .filter_map(|role| r.get(role))
+                .filter_map(|role| r.get(role).filter(|s| is_seen(*role, s)))
                 .find(|s| is_wanted(s.run))
                 .map(|s| (id, s))
         })

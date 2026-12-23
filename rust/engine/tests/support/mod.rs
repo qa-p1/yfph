@@ -46,6 +46,8 @@ pub struct FakePhone {
     streams: Streams,
     stop: Arc<AtomicBool>,
     pub size: Arc<Mutex<(u32, u32)>>,
+    /// What the camera sees, in place of moving colour.
+    pub photo: Arc<Mutex<Option<Frame>>>,
 }
 
 pub fn here() -> PeerOptions {
@@ -79,7 +81,7 @@ impl FakePhone {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let cfg = json!({
             "dir": dir.to_string_lossy(), "id": name, "name": name, "kind": "android",
-            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall", "phone_screen", "scan", "watch"]
+            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall", "phone_screen", "scan", "watch", "avatar"]
         });
         let core = Arc::new(
             BridgeSession::start(&cfg.to_string(), Arc::new(Sink(tx))).expect("phone core"),
@@ -90,7 +92,9 @@ impl FakePhone {
             streams: Arc::default(),
             stop: Arc::default(),
             size: Arc::new(Mutex::new((1280, 720))),
+            photo: Arc::default(),
         };
+        let photo = Arc::clone(&me.photo);
         let (seen, streams, stop, size) = (
             Arc::clone(&me.seen),
             Arc::clone(&me.streams),
@@ -110,7 +114,7 @@ impl FakePhone {
                     seen.lock().unwrap().local.push(format!("{what} {role}"));
                     match what {
                         "start" => {
-                            open(&core, &pc, role, &streams, &stop, &size).await;
+                            open(&core, &pc, role, &streams, &stop, &size, &photo).await;
                             let done = json!({"role_result": {"device_id": pc, "role": role, "run": "on"}});
                             core.send(&done.to_string()).unwrap();
                         }
@@ -219,6 +223,7 @@ fn stream_of(role: &str) -> &'static str {
         "watch" => "watch",
         "dictate" => "dictate",
         "access" => "head",
+        "avatar" => "avatar",
         _ => "",
     }
 }
@@ -241,14 +246,18 @@ async fn open(
     streams: &Streams,
     stop: &Arc<AtomicBool>,
     size: &Arc<Mutex<(u32, u32)>>,
+    photo: &Arc<Mutex<Option<Frame>>>,
 ) {
     let stream = stream_of(role);
     if stream.is_empty() {
         return;
     }
     let plan = SendPlan {
-        video: matches!(stream, "cam" | "phone" | "desk" | "watch" | "head")
-            .then_some((VideoContent::Camera, 30)),
+        video: matches!(
+            stream,
+            "cam" | "phone" | "desk" | "watch" | "head" | "avatar"
+        )
+        .then_some((VideoContent::Camera, 30)),
         sound: matches!(stream, "mic" | "watch" | "dictate"),
         data: stream == "pad",
         most_bits: 8_000_000,
@@ -262,6 +271,7 @@ async fn open(
         .unwrap()
         .insert(stream.to_owned(), Arc::clone(&s));
     let (weak, stop, size) = (Arc::downgrade(&s), Arc::clone(stop), Arc::clone(size));
+    let photo = Arc::clone(photo);
     let mut sound = SoundSender::new(Arc::clone(&s.peer), 64_000).unwrap();
     drop(s);
     let stream = stream.to_owned();
@@ -290,12 +300,15 @@ async fn open(
                     .collect();
                 let _ = sound.push(&block);
             }
-            if matches!(stream.as_str(), "cam" | "phone" | "desk" | "watch" | "head")
-                && n.is_multiple_of(3)
+            if matches!(
+                stream.as_str(),
+                "cam" | "phone" | "desk" | "watch" | "head" | "avatar"
+            ) && n.is_multiple_of(3)
             {
                 let (w, h) = *size.lock().unwrap();
                 if let Some(v) = &s.video {
-                    v.push(Arc::new(picture(w, h, n / 3)));
+                    let real = photo.lock().unwrap().clone();
+                    v.push(Arc::new(real.unwrap_or_else(|| picture(w, h, n / 3))));
                 }
             }
             n += 1;

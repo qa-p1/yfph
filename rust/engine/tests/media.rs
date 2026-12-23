@@ -495,6 +495,57 @@ async fn the_face_for_easy_control_is_not_a_webcam() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_person_becomes_a_fox_for_the_webcam_and_for_vtuber_apps() {
+    let d = desk("avatar").await;
+    let p = d.phone("pixel").await;
+    // Even sides, as a camera has them.
+    let at = std::path::Path::new("tests/pictures/portrait.jpg");
+    let photo = yfph_engine::media::fx::blend::load_background_i420(at, 480, 640).unwrap();
+    *p.photo.lock().unwrap() = Some(photo);
+    let ear = std::net::UdpSocket::bind(("127.0.0.1", 39_539)).unwrap();
+    ear.set_nonblocking(true).unwrap();
+    p.role("role.start", "avatar", json!({"model": "fox"}))
+        .await;
+    // The nose of the fox is in the middle of the picture for everybody.
+    until("a fox in the call", || {
+        let g = d.got.lock().unwrap();
+        g.cam_open && g.pictures.last().is_some_and(|(s, _)| *s == (1_920, 1_080))
+    })
+    .await;
+    until("a fox on the phone", || {
+        p.sees("mask").is_some_and(|f| {
+            let (w, h) = (f.width as usize, f.height as usize);
+            // Blue at the side, orange between the ears.
+            let at =
+                |x: usize, y: usize| (f.u[y / 2 * (w / 2) + x / 2], f.v[y / 2 * (w / 2) + x / 2]);
+            let (side, fur) = (at(w / 20, h / 2), at(w / 2, h / 3));
+            side.0 > 180 && fur.0 < 90 && fur.1 > 150
+        })
+    })
+    .await;
+    let mut all = Vec::new();
+    until("a smile for other apps", || {
+        let mut b = [0u8; 4_096];
+        while let Ok(n) = ear.recv(&mut b) {
+            all.extend_from_slice(&b[..n]);
+        }
+        let name = b"MouthSmileLeft\0\0";
+        let at = all.windows(name.len()).rposition(|w| w == name);
+        at.and_then(|i| all.get(i + 16..i + 20))
+            .is_some_and(|v| f32::from_be_bytes(v.try_into().unwrap()) > 0.4)
+    })
+    .await;
+    // Only data: other apps lose the webcam, and the phone still sees the fox.
+    p.role("role.change", "avatar", json!({"send_as": "vtuber"}))
+        .await;
+    until("no webcam", || !d.got.lock().unwrap().cam_open).await;
+    let media = Arc::clone(d.session.media().unwrap());
+    assert!(media.behind(&"pixel".into()).is_some());
+    p.role("role.stop", "avatar", json!({})).await;
+    until("stopped", || media.behind(&"pixel".into()).is_none()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_computers_sound_plays_on_the_phone() {
     let d = desk("sound").await;
     let p = d.phone("pixel").await;

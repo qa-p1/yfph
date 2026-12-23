@@ -47,6 +47,7 @@ mlua = { version = "0.12", features = ["lua54", "vendored", "serde"] }
 whisper-rs = "0.16"
 x509-parser = "0.18"
 zip = { version = "8", default-features = false, features = ["deflate"] }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
 tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
 arboard = { version = "3.7", features = ["wayland-data-control"] }

@@ -5,6 +5,7 @@
 
 pub mod access;
 pub mod auto;
+pub mod avatar;
 pub mod clip;
 pub mod deck;
 pub mod dictate;

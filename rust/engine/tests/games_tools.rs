@@ -1,10 +1,7 @@
 //! Integration tests for Groups G (Gamepad, Overlay/Slides) and K (USB cable, Stats/Power, CLI).
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
-
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 use yfph_core::model::{DeviceKind, Me, RoleId};
 use yfph_engine::apps::power::{
