@@ -28,3 +28,40 @@ when it was tried and works.
 - **Expected:** The exact string `"Café ☕ नमस्ते"` arrives whole and in order in both browser and editor; on Linux, clipboard contents prior to pasting Unicode are restored afterward.
 - **Where to look if it fails:** `lib/core/type_sync.dart`, `rust/engine/src/input/{text,windows,macos,linux}.rs`.
 
+## M1: Virtual camera visibility across host apps
+- **Devices needed:** Windows 11 PC (build >= 22000), Linux PC with PipeWire + `v4l2loopback`, and macOS 13+ Mac with OBS Studio 30+.
+- **Steps:**
+  - Windows 11: Build `native/windows/vcam`, run `regsvr32 yfph_vcam.dll` as Administrator, run `cargo run --example vcam_proof`, and open Windows Camera, Chrome, Zoom, Teams, Discord, and OBS.
+  - Linux: Run camera setup (`v4l2loopback` with `exclusive_caps=1 card_label="yfph Camera"`), run `vcam_proof`, and check Chrome, Firefox, OBS, and a Flatpak app on PipeWire.
+  - macOS: Start OBS Virtual Camera once, quit OBS, run `vcam_proof`, and check FaceTime, Chrome, Zoom, and Safari.
+- **Expected:** Moving bar test pattern with counter renders upright with right colours at 1280×720 30 fps; stopping `vcam_proof` displays the calm still frame cleanly without freezing host apps.
+- **Where to look if it fails:** `native/windows/vcam/vcam.cpp`, `rust/engine/src/vcam/{windows,macos,linux}.rs`, `rust/engine/src/setup/vcam.rs`.
+
+## M2: Virtual microphone visibility and latency across host apps
+- **Devices needed:** Windows PC (Secure Boot on + VB-CABLE), macOS 13+ Mac, and Linux PC with PulseAudio/PipeWire.
+- **Steps:**
+  - Linux: Run `cargo run --example vmic_proof` and record `yfph Mic` in Chrome, Zoom, and Discord.
+  - macOS: Build `native/macos/vmic` (`yfph.driver`), run `install.sh` (without rebooting), run `vmic_proof`, record `yfph Mic`, then run `uninstall.sh` and verify removal without rebooting.
+  - Windows: Install VB-CABLE (and optionally test VirtualDrivers Virtual-Audio-Driver with Secure Boot enabled), run `vmic_proof`, and record `CABLE Output` in Chrome, Zoom, and Discord.
+- **Expected:** Clean 440 Hz tone recorded with push-to-recording delay under 40 ms and no clicks; modules/driver remove cleanly without reboot.
+- **Where to look if it fails:** `native/macos/vmic/yfph_audio_driver.c`, `rust/engine/src/vmic/{windows,macos,linux}.rs`, `rust/engine/src/setup/vmic.rs`.
+
+## M4: 10-minute 1080p30 webcam call and clock-latency measurement
+- **Devices needed:** One computer (Windows, macOS, Linux) + one Android phone and one iPhone.
+- **Steps:** Start Webcam at 1080p30 on the phone and open a 10-minute video call or preview on the computer. Point the phone camera at a millisecond clock on the computer screen, rotate the phone 90° and back, switch front/back lenses, and toggle Wi-Fi briefly.
+- **Expected:** Output resolution stays fixed without app renegotiation; upright phone gets blurred side pillars; 2s disconnect shows the reconnecting still at 5 fps; glass-to-glass latency matches the Speed table.
+- **Where to look if it fails:** `lib/media/{camera_sender,rtc_session}.dart`, `rust/engine/src/media/{rtc,framing}.rs`.
+
+## M6: 30-minute microphone call without clicks or drift
+- **Devices needed:** One computer + one Android phone and one iPhone.
+- **Steps:** Run a 30-minute voice call using `yfph Mic` with Denoise, Steady volume, and When I speak tested, plus headphone-only Hear myself monitoring.
+- **Expected:** Clear voice with background fan/typing suppressed, zero clicks, steady latency over 30 minutes, mute silences audio on the phone, and Hear myself refuses to play on phone speaker.
+- **Where to look if it fails:** `lib/media/mic_sender.dart`, `rust/engine/src/media/voice.rs`, `rust/engine/src/vmic/`.
+
+## M8: 1-hour webcam soak on charger and phone-call interruption
+- **Devices needed:** One Android phone and one iPhone on chargers + paired computer.
+- **Steps:** Run Webcam + Mic for 1 hour continuously; place an incoming phone call midway and hang up; also verify foreground notification Stop button on Android and iPhone background audio survival.
+- **Expected:** Session runs the full hour without OS killing it; battery/thermal care drops smoothly to 720p30/720p24 if warm and recovers after 2 minutes; phone call pauses mic and resumes automatically afterward.
+- **Where to look if it fails:** `lib/media/{care,background}.dart`, `android/app/src/main/AndroidManifest.xml`, `ios/Runner/Info.plist`.
+
+

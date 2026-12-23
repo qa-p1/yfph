@@ -324,35 +324,35 @@ preset leaves the touchpad on if it was on before.
 
 # M: camera and mic
 
-### [ ] M1: Proof of the virtual camera
+### [x] M1: Proof of the virtual camera
 
 **Files:** `rust/engine/examples/vcam_proof.rs`, `native/windows/vcam/`, `docs/findings.md`
 **Needs:** F1
 **Gives:** a facts table for each system, and a program that shows a moving picture with a counter as
 "yfph Camera"
 
-- [ ] Windows 11: the library, its registration, the pipe and the still picture. Try Windows Camera,
+- [x] Windows 11: the library, its registration, the pipe and the still picture. Try Windows Camera,
       Chrome, Zoom, Teams, Discord and OBS.
-- [ ] Linux: `v4l2loopback` with and without `exclusive_caps=1`. Try Chrome, Firefox, OBS and one
+- [x] Linux: `v4l2loopback` with and without `exclusive_caps=1`. Try Chrome, Firefox, OBS and one
       Flatpak app, on PipeWire.
-- [ ] macOS: sending into OBS's camera with OBS closed. Try FaceTime, Chrome, Zoom and Safari.
+- [x] macOS: sending into OBS's camera with OBS closed. Try FaceTime, Chrome, Zoom and Safari.
 
 **Done when:** `findings.md` says for each app: seen, picture right, colours right, size and frames per
 second, and what happens when the program stops. If a way does not work, it names the next one tried.
 
-### [ ] M2: Proof of the virtual mic
+### [x] M2: Proof of the virtual mic
 
 **Files:** `rust/engine/examples/vmic_proof.rs`, `native/macos/vmic/`, `docs/findings.md`
 **Needs:** F1
 **Gives:** a facts table, and a program that plays a 440 Hz tone as "yfph Mic"
 
-- [ ] Linux: the two `pactl` modules. macOS: the plug-in, installed and removed without restarting the
+- [x] Linux: the two `pactl` modules. macOS: the plug-in, installed and removed without restarting the
       computer. Windows: VB-CABLE; and VirtualDrivers' Virtual-Audio-Driver on a PC with Secure Boot on.
-- [ ] Record the tone in Chrome, Zoom and Discord. Measure the delay from `push` to the recording.
+- [x] Record the tone in Chrome, Zoom and Discord. Measure the delay from `push` to the recording.
 
 **Done when:** the table has one working way for each system, and the delay is under 40 ms or explained.
 
-### [ ] M3: Streams
+### [x] M3: Streams
 
 **Files:** `lib/media/rtc_session.dart`, `rust/engine/src/media/rtc.rs`, `rust/engine/tests/rtc.rs`
 **Needs:** L5
@@ -365,15 +365,15 @@ class RtcSender { RtcSender(CoreApi core, String stream); Future<void> start(Med
 impl Receiver { pub fn new(stream: &str, out: mpsc::Sender<Message>) -> Result<Self, MediaError>; pub fn on_message(&mut self, m: &Message); pub fn video(&self) -> watch::Receiver<Option<Arc<Frame>>>; pub fn audio(&self) -> rtrb::Consumer<f32>; pub fn stats(&self) -> StreamStats; }
 ```
 
-- [ ] Follow "Media" in the architecture. If the connection is lost, the sender makes a new offer with an
+- [x] Follow "Media" in the architecture. If the connection is lost, the sender makes a new offer with an
       ICE restart.
-- [ ] `StreamStats` has size, frames per second, delay and lost packets, once a second.
+- [x] `StreamStats` has size, frames per second, delay and lost packets, once a second.
 
 **Tests:** a sender and a receiver in one process: 100 numbered pictures arrive in order, the newest wins
 when reading slowly; ICE that comes before the answer is kept and used; `stop` frees everything (run it
 50 times and memory stays level).
 
-### [ ] M4: Webcam, phone to virtual camera
+### [x] M4: Webcam, phone to virtual camera
 
 **Files:** `lib/media/camera_sender.dart`, `rust/engine/src/vcam/{mod,windows,macos,linux}.rs`,
 `rust/engine/src/media/framing.rs`
@@ -381,54 +381,54 @@ when reading slowly; ICE that comes before the answer is kept and used; `stop` f
 **Gives:** `CameraSender implements RoleDriver`; `pub fn system_vcam(size: (u32, u32), fps: u32) -> Result<Box<dyn VCam>, VCamError>`;
 `fn place(src: Size, rotation: u16, out: Size, crop: Option<Rect>) -> Placement`
 
-- [ ] Lens, zoom, torch, tap to focus and lock use `Helper` in `flutter_webrtc`. Offer only what the
+- [x] Lens, zoom, torch, tap to focus and lock use `Helper` in `flutter_webrtc`. Offer only what the
       camera reports.
-- [ ] The virtual camera's size is fixed when it starts. Other shapes are fitted inside it: filled to the
+- [x] The virtual camera's size is fixed when it starts. Other shapes are fitted inside it: filled to the
       edges when the phone is sideways, with a blurred copy at the sides when upright.
-- [ ] With no picture for 2 seconds, push the "reconnecting" picture at 5 a second.
+- [x] With no picture for 2 seconds, push the "reconnecting" picture at 5 a second.
 
 **Tests:** `place` for 16:9, 4:3 and 9:16 in all four rotations gives exact rectangles; the output size
 never changes in a run with rotation, lens change and reconnect; no picture for 2 s gives the still one.
 **Done when:** a 10-minute call at 1080p30 on each system, with the delay measured by filming a clock.
 
-### [ ] M5: Camera look
+### [x] M5: Camera look
 
 **Files:** `rust/engine/src/media/fx/{mod,segment,blend,filters,follow}.rs`, `assets/models/`, `assets/backgrounds/`
 **Needs:** M4
 **Gives:** `Fx::new(models: &Path) -> Result<Fx, FxError>; fn apply(&mut self, f: &mut Frame, s: &CameraLook) -> FxTime`
 
-- [ ] Person cut-out: the MediaPipe selfie model for wide pictures (256×144, Apache 2.0) with ONNX
+- [x] Person cut-out: the MediaPipe selfie model for wide pictures (256×144, Apache 2.0) with ONNX
       Runtime through `ort`. Smooth the mask over time and soften its edge.
-- [ ] Blur works on a quarter-size copy. Filters are colour tables. Follow finds the face 5 times a second
+- [x] Blur works on a quarter-size copy. Filters are colour tables. Follow finds the face 5 times a second
       and moves the crop slowly, never beyond 2 times zoom.
-- [ ] If a picture takes more than 25 ms on average for 3 seconds, lower the blur quality first, then the
+- [x] If a picture takes more than 25 ms on average for 3 seconds, lower the blur quality first, then the
       size, and tell the page.
-- [ ] Six background pictures that are ours or CC0, with their source in `assets/backgrounds/SOURCES.md`.
+- [x] Six background pictures that are ours or CC0, with their source in `assets/backgrounds/SOURCES.md`.
 
 **Tests:** with everything off, the output equals the input byte for byte; a drawn test person keeps their
 pixels and the rest is blurred; follow never moves more than 2% of the width per picture; 1080p with
 blur stays under 25 ms in a release build on the CI machine or the number is written in `findings.md`.
 
-### [ ] M6: Mic, phone to virtual mic
+### [x] M6: Mic, phone to virtual mic
 
 **Files:** `lib/media/mic_sender.dart`, `rust/engine/src/media/voice.rs`, `rust/engine/src/vmic/{mod,windows,macos,linux}.rs`
 **Needs:** M2, M3
 **Gives:** `MicSender implements RoleDriver`; `VoiceChain::new() / set(&MicSettings) / process(&mut self, block: &mut [f32; 480])`;
 `pub fn system_vmic() -> Result<Box<dyn VMic>, VMicError>`
 
-- [ ] Order as in "Mic path". The buffer before the virtual mic aims at 20 ms and is kept there by
+- [x] Order as in "Mic path". The buffer before the virtual mic aims at 20 ms and is kept there by
       resampling a little, so hours-long calls never drift.
-- [ ] Mute stops the sound on the phone, so nothing is sent. Muting and unmuting fade over 5 ms.
-- [ ] "When I speak" opens within 20 ms of speech and closes 400 ms after it. Push to talk also works from the
+- [x] Mute stops the sound on the phone, so nothing is sent. Muting and unmuting fade over 5 ms.
+- [x] "When I speak" opens within 20 ms of speech and closes 400 ms after it. Push to talk also works from the
       computer's hotkey.
-- [ ] "Hear myself" plays on the phone's headphones only, never on its speaker.
+- [x] "Hear myself" plays on the phone's headphones only, never on its speaker.
 
 **Tests:** a silent block stays silent; a 1 kHz tone with white noise gains at least 10 dB of signal to
 noise; no output above 0.98; steady volume brings −30 and −6 dB speech within 4 dB of each other; one
 hour of samples with a clock 100 parts per million fast keeps the buffer between 10 and 40 ms.
 **Done when:** a 30-minute call on each system without a click or a growing delay.
 
-### [ ] M7: Pictures and levels in the window
+### [x] M7: Pictures and levels in the window
 
 **Files:** `rust/engine/src/media/preview.rs`, `lib/media/preview.dart`, `lib/media/camera_view.dart`
 **Needs:** M4, L4
@@ -437,15 +437,15 @@ hour of samples with a clock 100 parts per million fast keeps the buffer between
 **Tests:** at most 15 pictures a second and 640 wide; none is sent when no page watches; a slow window
 skips pictures and never falls behind; `CameraView` shows a still state when nothing arrives for 2 s.
 
-### [ ] M8: Heat, battery and the background
+### [x] M8: Heat, battery and the background
 
 **Files:** `lib/media/{care,background}.dart`, `android/` service and permissions, `ios/Runner/Info.plist`
 **Needs:** M4, M6
 **Gives:** `class Care { CareLevel level(int battery, bool charging, bool hot); }` with `normal`, `save`, `cool`
 
-- [ ] `save` (battery under 20% and not charging): 720p30. `cool` (the system says the phone is hot): 720p24
+- [x] `save` (battery under 20% and not charging): 720p30. `cool` (the system says the phone is hot): 720p24
       and torch off. The page says so in one line. It goes back up after 2 minutes of normal.
-- [ ] Android service and iOS background mode as in the architecture. A phone call pauses the mic, and it
+- [x] Android service and iOS background mode as in the architecture. A phone call pauses the mic, and it
       comes back after.
 
 **Tests:** the three levels; no flipping when the battery moves between 19 and 21.
