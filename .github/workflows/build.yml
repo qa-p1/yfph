@@ -17,6 +17,8 @@ permissions:
 
 env:
   FLUTTER_VERSION: '3.50.4'
+  # Names that only a debugger needs are left out of the programs for computers.
+  STRIP: 'true'
 
 concurrency:
   group: build-${{ github.ref }}-${{ inputs.only }}
@@ -114,7 +116,7 @@ jobs:
         run: |
           flutter build macos --release
           # For Macs with Apple's own chip and with Intel's, like the app itself.
-          dart run tool/engine.dart build --release --universal
+          CARGO_PROFILE_RELEASE_STRIP=$STRIP dart run tool/engine.dart build --release --universal
           APP=build/macos/Build/Products/Release/yfph.app
           for f in yfph yfph-engine; do [ "$(lipo -archs "$APP/Contents/MacOS/$f" | wc -w)" -eq 2 ]; done
           [ -d "$APP/Contents/Resources/yfph.driver" ]
@@ -150,7 +152,7 @@ jobs:
       - name: Build
         run: |
           flutter build windows --release
-          dart run tool/engine.dart build --release
+          CARGO_PROFILE_RELEASE_STRIP=$STRIP dart run tool/engine.dart build --release
           ls -l $OUT $OUT/bin
           for f in yfph.exe yfph-engine.exe yfph_vcam.dll yfph_vcam32.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll bin/yfph.cmd models/face.onnx; do
             [ -e "$OUT/$f" ] || { echo "$f is missing"; exit 1; }
@@ -217,7 +219,7 @@ jobs:
       - name: Build
         run: |
           flutter build linux --release
-          dart run tool/engine.dart build --release
+          CARGO_PROFILE_RELEASE_STRIP=$STRIP dart run tool/engine.dart build --release
       - name: Packages
         run: |
           sudo apt-get install -y -q dpkg-dev desktop-file-utils imagemagick x11-apps xvfb dbus-x11
