@@ -8,6 +8,8 @@ mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
+mod try_page;
+
 use yfph_core::model::{AppFailure, FailureCode, SetupItem, SetupState};
 
 pub type Done = Result<(), AppFailure>;
@@ -21,8 +23,13 @@ pub trait Setup: Send + Sync {
     fn run(&self) -> Done;
     fn undo(&self) -> Done;
 
+    /// Shows that it works. The camera and the microphone are opened in the browser, as other apps
+    /// open them.
     fn test(&self) -> Done {
         match self.look() {
+            (SetupState::Ok, _) if matches!(self.id(), "camera" | "mic") => {
+                try_page::show(self.id())
+            }
             (SetupState::Ok, _) => Ok(()),
             (_, why) => Err(needed(why)),
         }
@@ -106,7 +113,6 @@ fn not_yet(why: &str) -> (SetupState, String) {
 }
 
 /// Opens a page or a settings panel of the system.
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 fn open(what: &str) -> Done {
     #[cfg(target_os = "windows")]
     let r = std::process::Command::new("explorer").arg(what).spawn();

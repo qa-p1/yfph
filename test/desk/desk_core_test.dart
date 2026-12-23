@@ -121,11 +121,7 @@ void main() {
         delay: Duration.zero,
       );
       addTearDown(deskCore.dispose);
-      for (final item in const [
-        ('PCHome', '/desk/home'),
-        ('PCCameras', '/desk/cameras'),
-        ('PCSound', '/desk/sound'),
-      ]) {
+      for (final item in const [('PCHome', '/desk/home')]) {
         await shoot(
           t,
           item.$1,

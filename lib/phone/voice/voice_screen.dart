@@ -9,7 +9,7 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/phone_system.dart';
 import 'package:yfph/core/talk.dart';
-import 'package:yfph/phone/voice/voices.dart';
+import 'package:yfph/core/voices.dart';
 import 'package:yfph/ui/parts.dart';
 
 /// Voice changer (`Voice.png`, always dark).

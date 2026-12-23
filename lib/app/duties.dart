@@ -12,6 +12,7 @@ import 'package:yfph/core/phone_system.dart';
 import 'package:yfph/core/talk.dart';
 import 'package:yfph/core/wake.dart';
 import 'package:yfph/desk/board/pc_board_screen.dart';
+import 'package:yfph/ui/kept.dart';
 import 'package:yfph/ui/topic.dart';
 
 /// What runs behind every page: messages at the bottom, the heat warning, locking the computer when
@@ -36,7 +37,7 @@ class Duties extends ConsumerStatefulWidget {
   final void Function(String page)? open;
 
   /// The pages a computer may open here. All of them only show something or wait for a finger.
-  static const mayOpen = {'extended', 'wall', 'remote', 'stream', 'draw'};
+  static const mayOpen = {'extended', 'wall', 'remote', 'stream', 'draw', 'prompter'};
 
   /// How hard the phone moves, without gravity. Tests give their own.
   final Stream<double>? motion;
@@ -74,6 +75,11 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
         ]);
       }),
       _core.told('watch.alert').listen(_onAlert),
+      _core.told('prompter').listen((e) {
+        if (e.v['text'] case final String text when _core.now.me.kind.isPhone) {
+          ref.keep('prompter.text', text);
+        }
+      }),
       _core.told('page.open').listen((e) {
         final page = e.v.str('page');
         final seen = WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed;

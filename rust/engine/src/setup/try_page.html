@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>yfph test</title>
+<style>
+  :root { color-scheme: light dark; --bg: #e6e8f3; --ink: #0c1230; --soft: #454f78; --card: #fff; --accent: #2c4be8; --warn: #b3261e }
+  @media (prefers-color-scheme: dark) { :root { --bg: #070b18; --ink: #edf0ff; --soft: #a9b2d6; --card: #12182f; --accent: #90a0ff; --warn: #ff9d8a } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.45 "Bricolage Grotesque", system-ui, sans-serif; display: grid; justify-items: center }
+  main { width: min(860px, 100% - 40px); padding: 36px 0; display: grid; gap: 16px }
+  h1 { font-size: 30px; margin: 0 }
+  p { margin: 0; color: var(--soft) }
+  video { width: 100%; border-radius: 28px; background: #000; aspect-ratio: 16 / 9; object-fit: contain }
+  section { background: var(--card); border-radius: 24px; padding: 18px 22px; display: grid; gap: 10px }
+  strong { font-size: 19px }
+  .bar { height: 14px; border-radius: 7px; background: var(--bg); overflow: hidden }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent) }
+  .bad { color: var(--warn) }
+</style>
+<main>
+  <h1>This is what other apps get</h1>
+  <video id="v" autoplay playsinline muted aria-label="The picture of yfph"></video>
+  <section><strong>Camera</strong><p id="cam" role="status">Allow the camera when your browser asks.</p></section>
+  <section><strong>Microphone</strong><p id="mic" role="status">Allow the microphone when your browser asks.</p>
+    <div class="bar" aria-hidden="true"><i id="lvl"></i></div></section>
+  <p>The picture and the sound stay on this computer. Close this tab when you are done.</p>
+</main>
+<script>
+  const el = (id) => document.getElementById(id);
+  const say = (id, text, bad) => { el(id).textContent = text; el(id).className = bad ? 'bad' : '' };
+  const ours = { videoinput: /yfph|obs virtual/i, audioinput: /yfph|cable output|blackhole/i };
+  async function find(kind, ask) {
+    // Names are only told once something was allowed.
+    const first = await navigator.mediaDevices.getUserMedia(ask);
+    first.getTracks().forEach((t) => t.stop());
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === kind);
+    return all.find((d) => ours[kind].test(d.label));
+  }
+  const why = (e, what) => e.name === 'NotAllowedError'
+    ? 'Your browser did not allow the ' + what + '. Allow it and load this page again.'
+    : 'Your browser could not open the ' + what + '. Close other apps that use it and load this page again.';
+  async function camera() {
+    try {
+      const d = await find('videoinput', { video: true });
+      if (!d) return say('cam', 'Your browser does not see yfph Camera. Set it up in yfph, then restart your browser.', true);
+      const s = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: d.deviceId }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      el('v').srcObject = s;
+      const t = s.getVideoTracks()[0].getSettings();
+      say('cam', d.label + ' works: ' + t.width + ' × ' + t.height + ', ' + Math.round(t.frameRate || 30) + ' pictures a second.');
+    } catch (e) { say('cam', why(e, 'camera'), true) }
+  }
+  async function mic() {
+    try {
+      const d = await find('audioinput', { audio: true });
+      if (!d) return say('mic', 'Your browser does not see yfph Mic. Set it up in yfph, then restart your browser.', true);
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const c = new AudioContext(), a = c.createAnalyser(), b = new Float32Array(1024);
+      c.createMediaStreamSource(s).connect(a); a.fftSize = 1024;
+      addEventListener('pointerdown', () => c.resume());
+      let heard = false;
+      say('mic', d.label + ' is open. Say something into your phone.');
+      (function tick() {
+        a.getFloatTimeDomainData(b);
+        const l = Math.sqrt(b.reduce((n, x) => n + x * x, 0) / b.length);
+        el('lvl').style.width = Math.min(100, Math.max(0, (20 * Math.log10(l + 1e-6) + 54) / 54 * 100)) + '%';
+        if (!heard && l > .01) { heard = true; say('mic', d.label + ' works.') }
+        requestAnimationFrame(tick);
+      })();
+    } catch (e) { say('mic', why(e, 'microphone'), true) }
+  }
+  navigator.mediaDevices ? camera().then(mic) : say('cam', 'This browser is too old for a test.', true);
+</script>
+</html>

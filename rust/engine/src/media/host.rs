@@ -1106,6 +1106,7 @@ fn mic_wish(s: &JsonMap) -> (MicSettings, Voice) {
             bass: num(s, "bass", 0.0),
             voice: num(s, "voice", 0.0),
             bright: num(s, "bright", 0.0),
+            level: num(s, "level", 1.0),
         },
         voice,
     )

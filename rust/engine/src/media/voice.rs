@@ -31,6 +31,8 @@ pub struct MicSettings {
     pub voice: f32,
     /// -1.0 .. 1.0 (high shelf ~5.0 kHz)
     pub bright: f32,
+    /// How loud others hear it, 0.0 .. 1.5.
+    pub level: f32,
 }
 
 impl Default for MicSettings {
@@ -44,6 +46,7 @@ impl Default for MicSettings {
             bass: 0.0,
             voice: 0.0,
             bright: 0.0,
+            level: 1.0,
         }
     }
 }
@@ -202,6 +205,7 @@ impl VoiceChain {
             || self.settings.voice.abs() > 1e-4
             || self.settings.bright.abs() > 1e-4;
 
+        let level = self.settings.level.clamp(0.0, 1.5);
         let mut sum_sq = 0.0f32;
         for sample in block.iter_mut() {
             if (self.mute_gain - mute_target).abs() <= mute_step {
@@ -227,6 +231,8 @@ impl VoiceChain {
                 v = self.eq_mid.run(v);
                 v = self.eq_high.run(v);
             }
+
+            v *= level;
 
             // Soft-knee limiter strictly bounded to [-0.98, 0.98].
             if v.abs() > 0.85 {

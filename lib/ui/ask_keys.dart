@@ -44,6 +44,9 @@ const _named = [
   ('/', 0x38),
 ];
 
+/// Keys as they are kept, `224,226,30`, and back.
+List<int> codesOf(String s) => [for (final c in s.split(',')) ?int.tryParse(c)];
+
 /// Asks for keys and a name for them. Null when it was closed. An empty list of codes means that
 /// the person wants the button gone.
 Future<NamedKeys?> askKeys(

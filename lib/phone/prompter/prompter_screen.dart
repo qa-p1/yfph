@@ -9,6 +9,7 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/prompter.dart';
+import 'package:yfph/core/talk.dart';
 import 'package:yfph/ui/parts.dart';
 
 const _sample =
@@ -33,12 +34,34 @@ class _PrompterScreenState extends ConsumerState<PrompterScreen>
   Duration _before = Duration.zero;
   Duration _read = Duration.zero;
 
+  StreamSubscription<ToldEvent>? _fromPc;
+
   bool get _reading => _ticker.isActive;
+
+  @override
+  void initState() {
+    super.initState();
+    // The computer can start it, stop it and close this page.
+    _fromPc = ref.read(coreProvider).told('prompter').listen((e) {
+      if (!mounted) return;
+      switch (e.v['do']) {
+        case 'toggle':
+          _reading ? _pause() : _begin?.call();
+        case 'close':
+          _pause();
+          unawaited(Navigator.of(context).maybePop());
+      }
+    });
+  }
+
+  /// Starts reading with what is set right now.
+  VoidCallback? _begin;
 
   @override
   void dispose() {
     _ticker.dispose();
     unawaited(_levels?.cancel());
+    unawaited(_fromPc?.cancel());
     _scroll.dispose();
     WakelockPlus.disable().ignore();
     super.dispose();
@@ -132,6 +155,9 @@ class _PrompterScreenState extends ConsumerState<PrompterScreen>
         ? _scroll.offset / _scroll.position.maxScrollExtent
         : 0.0;
     final left = whole * (1 - done.clamp(0, 1));
+
+    void begin() => _start(speed: speed, voice: voice, line: line);
+    _begin = begin;
 
     return DarkPage(
       builder: (context) {
@@ -266,7 +292,7 @@ class _PrompterScreenState extends ConsumerState<PrompterScreen>
               icon: Ph.play,
               label: done > 0.01 && done < 0.99 ? 'Go on reading' : 'Start reading',
               trailing: '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}',
-              onTap: () => _start(speed: speed, voice: voice, line: line),
+              onTap: begin,
             ),
           ],
         );

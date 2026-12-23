@@ -8,72 +8,8 @@ import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/talk.dart';
-import 'package:yfph/phone/camera/camera_look_screen.dart';
+import 'package:yfph/ui/camera_parts.dart';
 import 'package:yfph/ui/parts.dart';
-
-/// The name that the computer's own screen has among the cameras.
-const screenSource = 'screen';
-
-/// One thing that can be shown.
-class CamSource {
-  const CamSource({
-    required this.id,
-    required this.name,
-    required this.detail,
-    required this.icon,
-    required this.on,
-  });
-
-  final String id;
-  final String name;
-  final String detail;
-  final IconData icon;
-  final bool on;
-
-  static List<CamSource> of(CoreState s, String pcName, {required bool screenOn}) {
-    bool live(String id) => const {
-      RoleRun.on,
-      RoleRun.starting,
-      RoleRun.paused,
-    }.contains(s.roles[id]?[RoleId.camera]?.run);
-    final others = s.devices.where((d) => d.kind.isPhone && d.id != s.me.id);
-    return [
-      if (s.me.kind.isPhone)
-        CamSource(
-          id: s.me.id,
-          name: 'This phone',
-          detail: s.me.battery == null ? s.me.name : '${s.me.battery}%',
-          icon: Ph.deviceMobile,
-          on: live(s.me.id),
-        ),
-      for (final d in others)
-        if (d.link == LinkStatus.connected || live(d.id))
-          CamSource(
-            id: d.id,
-            name: d.name,
-            detail: d.battery == null ? 'Connected' : '${d.battery}%',
-            icon: Ph.deviceMobileCamera,
-            on: live(d.id),
-          ),
-      CamSource(
-        id: screenSource,
-        name: 'PC screen',
-        detail: pcName,
-        icon: Ph.monitor,
-        on: screenOn,
-      ),
-    ];
-  }
-}
-
-/// What the cameras of all phones share.
-Map<String, Object?> directorSettings(CoreState s) {
-  for (final r in s.roles.values) {
-    final cam = r[RoleId.camera];
-    if (cam != null && cam.run != RoleRun.off) return cam.settings;
-  }
-  return const {};
-}
 
 /// Several cameras at once: tap one and it is what the call sees (`Multicam.png`, always dark).
 class MulticamScreen extends ConsumerStatefulWidget {
@@ -141,14 +77,14 @@ class _MulticamScreenState extends ConsumerState<MulticamScreen> {
                     : Stack(
                         fit: StackFit.expand,
                         children: [
-                          LookPicture(key: ValueKey(active.id), id: active.id),
+                          SourcePicture(active.id),
                           if (small != null && small.id != active.id)
-                            _Corner(
+                            CornerPicture(
                               corner: pip!.str('corner', 'br'),
                               onMoved: (c) => _direct({
                                 'pip': {...pip, 'corner': c},
                               }),
-                              child: LookPicture(key: ValueKey('s${small.id}'), id: small.id),
+                              child: SourcePicture(small.id),
                             ),
                         ],
                       ),
@@ -164,7 +100,7 @@ class _MulticamScreenState extends ConsumerState<MulticamScreen> {
               physics: const NeverScrollableScrollPhysics(),
               children: [
                 for (final c in sources)
-                  _SourceTile(
+                  SourceTile(
                     source: c,
                     selected: c.id == active?.id,
                     onTap: () => unawaited(_tap(c, active?.id)),
@@ -209,137 +145,6 @@ class _MulticamScreenState extends ConsumerState<MulticamScreen> {
           ],
         );
       },
-    );
-  }
-}
-
-/// The small picture. It can be dragged into any corner.
-class _Corner extends StatefulWidget {
-  const _Corner({required this.corner, required this.onMoved, required this.child});
-
-  final String corner;
-  final ValueChanged<String> onMoved;
-  final Widget child;
-
-  @override
-  State<_Corner> createState() => _CornerState();
-}
-
-class _CornerState extends State<_Corner> {
-  Offset? _drag;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final size = Size(box.maxWidth * 0.28, box.maxHeight * 0.4);
-      const gap = YfSpace.m;
-      final home = Offset(
-        widget.corner.endsWith('l') ? gap : box.maxWidth - size.width - gap,
-        widget.corner.startsWith('t') ? gap : box.maxHeight - size.height - gap,
-      );
-      final at = _drag ?? home;
-      return Stack(
-        children: [
-          AnimatedPositioned(
-            duration: _drag == null ? const Duration(milliseconds: 180) : Duration.zero,
-            curve: Curves.easeOut,
-            left: at.dx,
-            top: at.dy,
-            width: size.width,
-            height: size.height,
-            child: GestureDetector(
-              onPanStart: (_) => setState(() => _drag = home),
-              onPanUpdate: (d) => setState(() => _drag = (_drag ?? home) + d.delta),
-              onPanEnd: (_) {
-                final mid = (_drag ?? home) + size.center(Offset.zero);
-                final c =
-                    '${mid.dy < box.maxHeight / 2 ? 't' : 'b'}'
-                    '${mid.dx < box.maxWidth / 2 ? 'l' : 'r'}';
-                setState(() => _drag = null);
-                if (c != widget.corner) widget.onMoved(c);
-              },
-              child: DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(YfRadii.chip),
-                  border: Border.all(color: context.yf.bg, width: 2),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(YfRadii.chip),
-                  child: widget.child,
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
-    },
-  );
-}
-
-class _SourceTile extends StatelessWidget {
-  const _SourceTile({required this.source, required this.selected, required this.onTap});
-
-  final CamSource source;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.yf;
-    final ink = selected ? p.onAccent : p.ink;
-    return YfPress(
-      onTap: onTap,
-      selected: selected,
-      label: source.on ? 'Show ${source.name}' : 'Start ${source.name}',
-      color: selected ? p.accent : p.surface,
-      radius: YfRadii.card,
-      haptic: true,
-      child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: 1.15,
-        child: Padding(
-          padding: const EdgeInsets.all(YfSpace.xs),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(YfRadii.chip),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: source.on
-                        ? LookPicture(id: source.id)
-                        : ColoredBox(
-                            color: p.raised,
-                            child: Icon(source.icon, size: 30, color: p.inkSoft),
-                          ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(YfSpace.s, YfSpace.s, YfSpace.s, YfSpace.xs),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      source.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: YfType.strong.copyWith(color: ink),
-                    ),
-                    Text(
-                      source.on ? source.detail : 'Tap to start',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: YfType.small.copyWith(color: selected ? p.onAccent : p.inkSoft),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

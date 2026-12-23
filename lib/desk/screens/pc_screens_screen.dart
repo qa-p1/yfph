@@ -10,6 +10,7 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/talk.dart';
+import 'package:yfph/desk/on_phone.dart';
 import 'package:yfph/ui/class_code.dart';
 import 'package:yfph/ui/desk_map.dart';
 import 'package:yfph/ui/parts.dart';
@@ -17,22 +18,6 @@ import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/wall_parts.dart';
 
 const _live = {RoleRun.on, RoleRun.starting, RoleRun.paused};
-
-/// Opens a page on a phone. Says so when the app is not open there.
-Future<bool> openOnPhone(BuildContext context, CoreApi core, Device phone, String page) async {
-  final ok = await tryIt(context, () async {
-    final Map<String, Object?> v;
-    try {
-      v = await core.ask('page.open', {'page': page}, phone.id, const Duration(seconds: 4));
-    } on AppFailure {
-      throw AppFailure(FailureCode.refused, 'Open yfph on ${phone.name} first.');
-    }
-    if (v['shown'] != true) {
-      throw AppFailure(FailureCode.refused, 'Open yfph on ${phone.name} first.');
-    }
-  });
-  return ok;
-}
 
 /// All screens of this desk, also phones and tablets (`PCScreens.png`).
 class PcScreensScreen extends ConsumerWidget {

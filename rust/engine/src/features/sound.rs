@@ -32,7 +32,7 @@ pub struct Pad {
     pub looped: bool,
     #[serde(default = "full")]
     pub volume: f32,
-    /// Keys on the computer that play it, like `ctrl+alt+1`.
+    /// Keys on the computer that play it: USB key codes with commas between, like `224,226,30`.
     #[serde(default)]
     pub keys: String,
     /// Only own sounds have a file.
