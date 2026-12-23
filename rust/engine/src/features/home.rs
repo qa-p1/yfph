@@ -67,7 +67,7 @@ fn collect(dir: &Path, deep: usize, to: &mut Vec<PathBuf>) {
 }
 
 /// A photo upright and small enough for the phone.
-fn shrink(path: &Path, w: u32, h: u32) -> Option<Vec<u8>> {
+pub fn shrink(path: &Path, w: u32, h: u32) -> Option<Vec<u8>> {
     use image::ImageDecoder;
     let mut reader = image::ImageReader::open(path)
         .ok()?

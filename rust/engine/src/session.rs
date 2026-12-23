@@ -26,7 +26,7 @@ use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
     auto, clip, deck, edge, files, guard, home, keys, look, pads, pc, phone, scan, screens, shoot,
-    slides, sound, wall, Feature, Features, Press, Run, Talk,
+    slides, sound, tv, wall, Feature, Features, Press, Run, Talk,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -411,6 +411,16 @@ impl Session {
         // Tests stay silent.
         if is_computer && cfg.announce {
             all.push(Arc::new(pads::PadsFeature(pads::real(&talk))));
+            let world = tv::Home {
+                dir: inner.dir.clone(),
+                name: format!("yfph on {}", inner.hub.identity().me().name),
+            };
+            let host = inner.media.as_ref().map(Arc::downgrade).unwrap_or_default();
+            all.push(Arc::new(tv::TvFeature(tv::Tvs::new(
+                &talk,
+                Box::new(world),
+                host,
+            ))));
         }
         if is_computer {
             let found = cfg.announce.then(crate::discovery::Finder::start).flatten();

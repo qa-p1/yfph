@@ -44,10 +44,11 @@ impl Drop for Rig {
     }
 }
 
-async fn rig(name: &str) -> Rig {
-    let dir = std::env::temp_dir().join(format!("yfph_pads_{name}_{}", std::process::id()));
+/// What a feature needs to talk, with a folder of its own.
+pub async fn talk(name: &str) -> (Talk, tokio::sync::broadcast::Receiver<CoreEvent>, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("yfph_feature_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("music")).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
     let (hub, _) = Hub::new(HubConfig {
         dir: dir.clone(),
         me: yfph_core::model::Me {
@@ -63,7 +64,12 @@ async fn rig(name: &str) -> Rig {
     .await
     .unwrap();
     let (tx, events) = tokio::sync::broadcast::channel(256);
-    let talk = Talk::new(Arc::new(hub), tx, dir.clone());
+    (Talk::new(Arc::new(hub), tx, dir.clone()), events, dir)
+}
+
+async fn rig(name: &str) -> Rig {
+    let (talk, events, dir) = talk(name).await;
+    std::fs::create_dir_all(dir.join("music")).unwrap();
     let (sent, playing) = (Sent::default(), Playing::default());
     let p = Arc::clone(&playing);
     let pads = Pads::new(

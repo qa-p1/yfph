@@ -813,4 +813,4 @@ pub fn real(talk: &Talk) -> Arc<Pads> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

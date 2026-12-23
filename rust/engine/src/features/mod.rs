@@ -20,6 +20,7 @@ pub mod screens;
 pub mod shoot;
 pub mod slides;
 pub mod sound;
+pub mod tv;
 pub mod wall;
 pub mod watch;
 

@@ -65,6 +65,8 @@ pub struct Edge {
     finder: Option<Finder>,
     page: Mutex<Option<Arc<Watched>>>,
     size: Box<dyn Fn() -> (f64, f64) + Send + Sync>,
+    /// The last answer of `size`, and when it was asked. Asking the system can be slow.
+    desk: Mutex<((f64, f64), Option<Instant>)>,
 }
 
 fn grab<T: ?Sized>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -156,6 +158,7 @@ impl Edge {
             finder,
             page: Mutex::default(),
             size,
+            desk: Mutex::new(((1920.0, 1080.0), None)),
         });
         let weak = Arc::downgrade(&me);
         *grab(&me.page) = Some(Watched::new(
@@ -344,6 +347,20 @@ impl Edge {
             .any(|d| d.id == id && d.kind.is_computer())
     }
 
+    /// How large the desktop is, as far as it is known, and looks again for the next time.
+    fn desk(self: &Arc<Self>) -> (f64, f64) {
+        let mut g = grab(&self.desk);
+        if g.1.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+            g.1 = Some(Instant::now());
+            let me = Arc::clone(self);
+            self.talk.rt.spawn_blocking(move || {
+                let size = (me.size)();
+                grab(&me.desk).0 = size;
+            });
+        }
+        g.0
+    }
+
     fn guest_leaves(&self, who: &str) {
         let mut g = grab(&self.guest);
         if g.as_ref().is_some_and(|(id, _)| id == who) {
@@ -453,6 +470,7 @@ impl Feature for EdgeFeature {
             }
             _ if here => {}
             "edge.ask" => {
+                e.desk();
                 let can = e.is_computer(from) && e.can_be_led();
                 e.talk.tell(from, "edge.can", json!({ "can": can }));
             }
@@ -468,7 +486,7 @@ impl Feature for EdgeFeature {
             "edge.enter" => {
                 let side = side_of(&v).filter(|_| e.is_computer(from) && e.can_be_led());
                 if let Some((side, at)) = side {
-                    let size = (e.size)();
+                    let size = e.desk();
                     let new = Visitor::enter(size, side, at);
                     let place = new.at;
                     *grab(&e.guest) = Some((from.clone(), new));
