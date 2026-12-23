@@ -62,6 +62,8 @@ class AppFailure implements Exception {
   factory AppFailure.of(FailureCode code, {String? message, String? fix}) =>
       AppFailure(code, message ?? code.defaultMessage, fix: fix ?? code.defaultFix);
 
+  factory AppFailure.fromCode(FailureCode code) => AppFailure.of(code);
+
   factory AppFailure.fromJson(Map<String, Object?> json) {
     final code = FailureCode.fromWire(json['code'] as String?);
     final msg = json['message'] as String?;

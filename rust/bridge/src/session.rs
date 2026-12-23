@@ -1,0 +1,1137 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::Engine as _;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::sync::{mpsc, oneshot};
+use yfph_core::error::CoreError;
+use yfph_core::hub::{Hub, HubConfig, HubEvent};
+use yfph_core::identity::Identity;
+use yfph_core::message::{Command, Message};
+use yfph_core::model::{
+    AppFailure, ByeReason, CoreEvent, CoreState, Deck, Device, DeviceId, DeviceKind, FailureCode,
+    JsonMap, LinkStatus, Me, Preset, RoleId, RoleRun, RoleStatus,
+};
+use yfph_core::reconnect::Reconnector;
+use yfph_core::roles::{RoleAction, RoleManager};
+
+const PRESETS_FILE: &str = "presets.json";
+const SETTINGS_FILE: &str = "settings.json";
+const ROLE_TICK_INTERVAL: Duration = Duration::from_millis(500);
+
+/// Sink receiving JSON push strings matching `ipc.rs` push envelopes:
+/// `{"state": ...}`, `{"event": ...}`, `{"levels": ...}`.
+pub trait EventSink: Send + Sync + 'static {
+    fn emit(&self, json: String) -> bool;
+}
+
+/// JSON configuration passed from Flutter on phones to `api::start(config, sink)`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct BridgeConfig {
+    pub dir: String,
+    #[serde(default)]
+    pub id: Option<String>,
+    pub name: String,
+    pub kind: DeviceKind,
+    #[serde(default)]
+    pub can: Vec<RoleId>,
+    /// Optional 32-byte Curve25519 private key (base64url or standard base64).
+    #[serde(default)]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub ask: bool,
+}
+
+#[derive(Deserialize)]
+struct RtcEnvelope {
+    device_id: DeviceId,
+    msg: Message,
+}
+
+#[derive(Deserialize)]
+struct RoleResultEnvelope {
+    device_id: DeviceId,
+    role: RoleId,
+    #[serde(default)]
+    run: Option<RoleRun>,
+    #[serde(default)]
+    used_by: Option<String>,
+    #[serde(default)]
+    error: Option<AppFailure>,
+}
+
+#[derive(Deserialize)]
+struct PhoneStatusEnvelope {
+    #[serde(default)]
+    battery: Option<u8>,
+    #[serde(default)]
+    charging: bool,
+    #[serde(default)]
+    hot: bool,
+}
+
+enum BridgeRequest {
+    Command {
+        req_id: Option<u64>,
+        cmd: Command,
+        reply: oneshot::Sender<Result<(), AppFailure>>,
+    },
+    Input(Message),
+    Rtc(RtcEnvelope),
+    RoleResult(RoleResultEnvelope),
+    PhoneStatus(PhoneStatusEnvelope),
+    Stop,
+}
+
+/// Phone-side bridge session running a Tokio runtime, `Hub`, `RoleManager`, and `Reconnector`s.
+pub struct BridgeSession {
+    req_tx: mpsc::UnboundedSender<BridgeRequest>,
+    runtime: Option<tokio::runtime::Runtime>,
+}
+
+impl BridgeSession {
+    /// Starts the phone bridge session from a JSON configuration string and an [`EventSink`].
+    pub fn start(config_json: &str, sink: Arc<dyn EventSink>) -> Result<Self, String> {
+        let cfg: BridgeConfig = serde_json::from_str(config_json)
+            .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+
+        let key_opt = match cfg.key.as_deref().filter(|s| !s.trim().is_empty()) {
+            Some(encoded) => Some(decode_key_32(encoded)?),
+            None => None,
+        };
+
+        let dir = PathBuf::from(&cfg.dir);
+        fs::create_dir_all(&dir)
+            .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+
+        let id = match cfg.id.clone().filter(|s| !s.trim().is_empty()) {
+            Some(id) => id,
+            None => {
+                let probe = match key_opt {
+                    Some(k) => Identity::from_key(
+                        k,
+                        Me {
+                            id: String::new(),
+                            name: cfg.name.clone(),
+                            kind: cfg.kind,
+                            can: cfg.can.clone(),
+                        },
+                    ),
+                    None => Identity::load_or_create(&dir)
+                        .map_err(|e| serialize_failure(&e.to_failure()))?,
+                };
+                if probe.me().id.is_empty() {
+                    URL_SAFE_NO_PAD.encode(&probe.public()[..12])
+                } else {
+                    probe.me().id.clone()
+                }
+            }
+        };
+
+        let me = Me {
+            id,
+            name: cfg.name,
+            kind: cfg.kind,
+            can: cfg.can,
+        };
+
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::EngineDown)))?;
+
+        let (req_tx, req_rx) = mpsc::unbounded_channel();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+
+        runtime.spawn(async move {
+            let hub_res = Hub::new(HubConfig {
+                dir: dir.clone(),
+                me,
+                key: key_opt,
+                port: cfg.port,
+                ask: cfg.ask,
+            })
+            .await;
+
+            let (hub, hub_rx) = match hub_res {
+                Ok(v) => v,
+                Err(err) => {
+                    let _ = ready_tx.send(Err(serialize_failure(&err.to_failure())));
+                    return;
+                }
+            };
+            let hub = Arc::new(hub);
+            let _ = ready_tx.send(Ok(()));
+
+            run_phone_loop(dir, hub, hub_rx, req_rx, sink).await;
+        });
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                req_tx,
+                runtime: Some(runtime),
+            }),
+            Ok(Err(err)) => {
+                runtime.shutdown_background();
+                Err(err)
+            }
+            Err(_) => {
+                runtime.shutdown_background();
+                Err(serialize_failure(&AppFailure::of(FailureCode::EngineDown)))
+            }
+        }
+    }
+
+    /// Parses and dispatches a JSON command or envelope from Flutter.
+    ///
+    /// Supports:
+    /// - Bare `Command`: `{"t": "pair.link", ...}`
+    /// - IPC-style command envelope: `{"id": 1, "cmd": {"t": ...}}`
+    /// - Input event envelope: `{"input": {"t": "in.move", ...}}` (fire-and-forget)
+    /// - RTC forward envelope: `{"rtc": {"device_id": "...", "msg": {...}}}` (fire-and-forget)
+    /// - Local driver result: `{"role_result": {"device_id": "...", "role": "camera", "run": "on"}}`
+    /// - Phone telemetry: `{"phone": {"battery": 90, "charging": true, "hot": false}}`
+    pub fn send(&self, message: &str) -> Result<(), String> {
+        let val: Value = serde_json::from_str(message)
+            .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+
+        if let Some(input_val) = val.get("input") {
+            let msg: Message = serde_json::from_value(input_val.clone())
+                .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+            return self
+                .req_tx
+                .send(BridgeRequest::Input(msg))
+                .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::EngineDown)));
+        }
+
+        if let Some(rtc_val) = val.get("rtc") {
+            let env: RtcEnvelope = serde_json::from_value(rtc_val.clone())
+                .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+            return self
+                .req_tx
+                .send(BridgeRequest::Rtc(env))
+                .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::EngineDown)));
+        }
+
+        if let Some(res_val) = val.get("role_result") {
+            let env: RoleResultEnvelope = serde_json::from_value(res_val.clone())
+                .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+            return self
+                .req_tx
+                .send(BridgeRequest::RoleResult(env))
+                .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::EngineDown)));
+        }
+
+        if let Some(phone_val) = val.get("phone") {
+            let env: PhoneStatusEnvelope = serde_json::from_value(phone_val.clone())
+                .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+            return self
+                .req_tx
+                .send(BridgeRequest::PhoneStatus(env))
+                .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::EngineDown)));
+        }
+
+        // Bare input message (`{"t": "in.move", ...}`) is also accepted fire-and-forget.
+        if let Some(tag) = val.get("t").and_then(Value::as_str) {
+            if tag.starts_with("in.") {
+                let msg: Message = serde_json::from_value(val)
+                    .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+                return self
+                    .req_tx
+                    .send(BridgeRequest::Input(msg))
+                    .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::EngineDown)));
+            }
+        }
+
+        let (req_id, cmd_val) = if let Some(cmd) = val.get("cmd") {
+            (val.get("id").and_then(Value::as_u64), cmd.clone())
+        } else {
+            (None, val)
+        };
+
+        let cmd: Command = serde_json::from_value(cmd_val)
+            .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+
+        let (reply_tx, reply_rx) = oneshot::channel();
+        self.req_tx
+            .send(BridgeRequest::Command {
+                req_id,
+                cmd,
+                reply: reply_tx,
+            })
+            .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::EngineDown)))?;
+
+        match reply_rx.blocking_recv() {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(failure)) => Err(serialize_failure(&failure)),
+            Err(_) => Err(serialize_failure(&AppFailure::of(FailureCode::EngineDown))),
+        }
+    }
+
+    /// Stops the phone session and shuts down the background Tokio runtime.
+    pub fn stop(mut self) {
+        let _ = self.req_tx.send(BridgeRequest::Stop);
+        if let Some(rt) = self.runtime.take() {
+            rt.shutdown_timeout(Duration::from_secs(2));
+        }
+    }
+}
+
+impl Drop for BridgeSession {
+    fn drop(&mut self) {
+        let _ = self.req_tx.send(BridgeRequest::Stop);
+        if let Some(rt) = self.runtime.take() {
+            rt.shutdown_background();
+        }
+    }
+}
+
+struct PhoneState {
+    core: CoreState,
+    settings: JsonMap,
+    roles: RoleManager,
+    connected: HashSet<DeviceId>,
+    reconnectors: HashMap<DeviceId, Reconnector>,
+}
+
+async fn run_phone_loop(
+    dir: PathBuf,
+    hub: Arc<Hub>,
+    mut hub_rx: mpsc::Receiver<HubEvent>,
+    mut req_rx: mpsc::UnboundedReceiver<BridgeRequest>,
+    sink: Arc<dyn EventSink>,
+) {
+    let presets: Vec<Preset> = load_json_or_default(&dir, PRESETS_FILE);
+    let settings: JsonMap = load_json_or_default(&dir, SETTINGS_FILE);
+    let me = hub.identity().me();
+
+    let initial_core = CoreState {
+        me: Device {
+            id: me.id.clone(),
+            name: me.name.clone(),
+            kind: me.kind,
+            link: LinkStatus::Connected,
+            active: true,
+            battery: None,
+            charging: false,
+            hot: false,
+            ping_ms: None,
+            via: None,
+            can: me.can.clone(),
+            last_seen: None,
+        },
+        devices: trust_to_devices(&hub, &HashSet::new(), None, &[]),
+        found: Vec::new(),
+        offer: None,
+        roles: Default::default(),
+        deck: Deck::default(),
+        presets,
+        running_preset: None,
+        computer: None,
+        setup: Vec::new(),
+        problem: None,
+    };
+
+    let state = Arc::new(Mutex::new(PhoneState {
+        core: initial_core.clone(),
+        settings,
+        roles: RoleManager::new(),
+        connected: HashSet::new(),
+        reconnectors: HashMap::new(),
+    }));
+
+    // Push initial CoreState immediately upon start.
+    emit_state(&sink, &initial_core);
+
+    let mut role_tick = tokio::time::interval(ROLE_TICK_INTERVAL);
+    role_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    loop {
+        tokio::select! {
+            maybe_req = req_rx.recv() => {
+                let Some(req) = maybe_req else { break; };
+                match req {
+                    BridgeRequest::Stop => {
+                        shutdown_phone(&hub, &state);
+                        break;
+                    }
+                    BridgeRequest::Input(msg) => {
+                        let target = {
+                            let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                            active_connected(&guard)
+                        };
+                        if let Some(peer) = target {
+                            hub.send(&peer, msg);
+                        }
+                    }
+                    BridgeRequest::Rtc(env) => {
+                        hub.send(&env.device_id, env.msg);
+                    }
+                    BridgeRequest::PhoneStatus(ps) => {
+                        let peers = {
+                            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                            guard.core.me.battery = ps.battery;
+                            guard.core.me.charging = ps.charging;
+                            guard.core.me.hot = ps.hot;
+                            emit_state(&sink, &guard.core);
+                            guard.connected.iter().cloned().collect::<Vec<_>>()
+                        };
+                        let msg = Message::Phone {
+                            battery: ps.battery,
+                            charging: ps.charging,
+                            hot: ps.hot,
+                        };
+                        for peer in peers {
+                            hub.send(&peer, msg.clone());
+                        }
+                    }
+                    BridgeRequest::RoleResult(rr) => {
+                        let actions = {
+                            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                            let actions = if let Some(err) = rr.error {
+                                guard.roles.mark_failed(&rr.device_id, rr.role, err)
+                            } else if rr.run == Some(RoleRun::Off) {
+                                guard.roles.stop(&rr.device_id, rr.role)
+                            } else {
+                                guard.roles.mark_on(&rr.device_id, rr.role, rr.used_by)
+                            };
+                            guard.core.roles = guard.roles.snapshot();
+                            emit_state(&sink, &guard.core);
+                            actions
+                        };
+                        dispatch_actions(&hub, actions);
+                    }
+                    BridgeRequest::Command { req_id, cmd, reply } => {
+                        let is_quit = matches!(cmd, Command::Quit);
+                        let res = handle_phone_command(&dir, &hub, &state, &sink, cmd).await;
+                        if let Some(id) = req_id {
+                            let reply_json = match &res {
+                                Ok(()) => json!({ "id": id, "ok": true }),
+                                Err(err) => json!({ "id": id, "error": err }),
+                            };
+                            if let Ok(s) = serde_json::to_string(&reply_json) {
+                                let _ = sink.emit(s);
+                            }
+                        }
+                        let _ = reply.send(res);
+                        if is_quit {
+                            break;
+                        }
+                    }
+                }
+            }
+            maybe_ev = hub_rx.recv() => {
+                let Some(ev) = maybe_ev else { break; };
+                handle_phone_hub_event(&dir, &hub, &state, &sink, ev);
+            }
+            _ = role_tick.tick() => {
+                let actions = {
+                    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                    let actions = guard.roles.tick(Instant::now());
+                    if !actions.is_empty() {
+                        guard.core.roles = guard.roles.snapshot();
+                        emit_state(&sink, &guard.core);
+                    }
+                    actions
+                };
+                dispatch_actions(&hub, actions);
+            }
+        }
+    }
+
+    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+    for (_, reconn) in guard.reconnectors.drain() {
+        reconn.stop();
+    }
+}
+
+async fn handle_phone_command(
+    dir: &Path,
+    hub: &Arc<Hub>,
+    state: &Arc<Mutex<PhoneState>>,
+    sink: &Arc<dyn EventSink>,
+    cmd: Command,
+) -> Result<(), AppFailure> {
+    match cmd {
+        Command::PairWithLink { link } => {
+            let peer_id = hub.pair_link(&link).await.map_err(AppFailure::from)?;
+            mark_connected(hub, state, sink, &peer_id);
+            Ok(())
+        }
+        Command::PairWithCode { device, code } => {
+            let peer_id = hub
+                .pair_code(&device, &code)
+                .await
+                .map_err(AppFailure::from)?;
+            mark_connected(hub, state, sink, &peer_id);
+            Ok(())
+        }
+        Command::UseDevice { id } => {
+            if hub.trust_store().get(&id).is_none() {
+                return Err(AppFailure::of(FailureCode::NotFound));
+            }
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                let actions = guard.roles.use_device(&id);
+                sync_state(hub, &mut guard, sink);
+                actions
+            };
+            dispatch_actions(hub, actions);
+            // Connect to the chosen computer if not already linked.
+            let already_linked = {
+                let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.connected.contains(&id)
+            };
+            if !already_linked {
+                let _ = hub.connect(&id).await;
+            }
+            Ok(())
+        }
+        Command::RenameDevice { id, name } => {
+            let trimmed = name.trim().to_owned();
+            if trimmed.is_empty() {
+                return Err(AppFailure::of(FailureCode::Unknown));
+            }
+            if !hub.trust_store().rename(&id, trimmed) {
+                return Err(AppFailure::of(FailureCode::NotFound));
+            }
+            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+            sync_state(hub, &mut guard, sink);
+            Ok(())
+        }
+        Command::ForgetDevice { id } => {
+            {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(reconn) = guard.reconnectors.remove(&id) {
+                    reconn.stop();
+                }
+                guard.connected.remove(&id);
+            }
+            hub.forget(&id);
+            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+            sync_state(hub, &mut guard, sink);
+            Ok(())
+        }
+        Command::RingDevice { id } => {
+            let linked = {
+                let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.connected.contains(&id)
+            };
+            if !linked {
+                return Err(AppFailure::of(FailureCode::LinkLost));
+            }
+            hub.send(&id, Message::Ring);
+            Ok(())
+        }
+        Command::StartRole {
+            phone_id,
+            role,
+            settings,
+        } => {
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                let actions = guard.roles.start(&phone_id, role, settings, Instant::now());
+                sync_state(hub, &mut guard, sink);
+                actions
+            };
+            dispatch_actions(hub, actions);
+            Ok(())
+        }
+        Command::ChangeRole {
+            phone_id,
+            role,
+            settings,
+        } => {
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                let actions = guard.roles.change(&phone_id, role, settings);
+                sync_state(hub, &mut guard, sink);
+                actions
+            };
+            dispatch_actions(hub, actions);
+            Ok(())
+        }
+        Command::StopRole { phone_id, role } => {
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                let actions = guard.roles.stop(&phone_id, role);
+                sync_state(hub, &mut guard, sink);
+                actions
+            };
+            dispatch_actions(hub, actions);
+            Ok(())
+        }
+        Command::StopAll => {
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                let actions = guard.roles.stop_all();
+                guard.core.running_preset = None;
+                sync_state(hub, &mut guard, sink);
+                actions
+            };
+            dispatch_actions(hub, actions);
+            Ok(())
+        }
+        Command::SaveDeck { deck } => {
+            let target = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.core.deck = deck.clone();
+                emit_state(sink, &guard.core);
+                active_connected(&guard)
+            };
+            if let Some(peer) = target {
+                hub.send(&peer, Message::DeckPut { deck });
+            }
+            Ok(())
+        }
+        Command::RunButton { id, long } => {
+            let target = {
+                let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                active_connected(&guard)
+            };
+            if let Some(peer) = target {
+                hub.send(&peer, Message::DeckRun { id, long });
+            }
+            Ok(())
+        }
+        Command::SavePresets { list } => {
+            write_json_atomic(dir, PRESETS_FILE, &list).map_err(AppFailure::from)?;
+            let peers = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.core.presets = list.clone();
+                emit_state(sink, &guard.core);
+                guard.connected.iter().cloned().collect::<Vec<_>>()
+            };
+            for peer in peers {
+                hub.send(
+                    &peer,
+                    Message::PresetsState {
+                        presets: list.clone(),
+                    },
+                );
+            }
+            Ok(())
+        }
+        Command::StartPreset { id } => {
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(preset) = guard.core.presets.iter().find(|p| p.id == id).cloned() else {
+                    return Err(AppFailure::of(FailureCode::NotFound));
+                };
+                let target = active_connected(&guard);
+                let mut actions = Vec::new();
+                if let Some(peer) = target {
+                    let now = Instant::now();
+                    for pr in preset.roles {
+                        actions.extend(guard.roles.start(&peer, pr.role, pr.settings, now));
+                    }
+                }
+                guard.core.running_preset = Some(id);
+                sync_state(hub, &mut guard, sink);
+                actions
+            };
+            dispatch_actions(hub, actions);
+            Ok(())
+        }
+        Command::StopPreset => {
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                let actions = guard.roles.stop_all();
+                guard.core.running_preset = None;
+                sync_state(hub, &mut guard, sink);
+                actions
+            };
+            dispatch_actions(hub, actions);
+            Ok(())
+        }
+        Command::SaveSettings { map } => {
+            let merged = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                for (k, v) in map {
+                    guard.settings.insert(k, v);
+                }
+                guard.settings.clone()
+            };
+            write_json_atomic(dir, SETTINGS_FILE, &merged).map_err(AppFailure::from)?;
+            Ok(())
+        }
+        Command::Quit => {
+            shutdown_phone(hub, state);
+            Ok(())
+        }
+        Command::ShowPairing
+        | Command::HidePairing
+        | Command::RunSetup { .. }
+        | Command::UndoSetup { .. }
+        | Command::TestSetup { .. }
+        | Command::SetVolume { .. } => Err(AppFailure::of(FailureCode::NotSupported)),
+        Command::Unknown { tag, .. } => {
+            log::debug!("ignoring unknown bridge command tag: {tag}");
+            Ok(())
+        }
+    }
+}
+
+fn handle_phone_hub_event(
+    dir: &Path,
+    hub: &Arc<Hub>,
+    state: &Arc<Mutex<PhoneState>>,
+    sink: &Arc<dyn EventSink>,
+    event: HubEvent,
+) {
+    match event {
+        HubEvent::OfferUsed(_) => {}
+        HubEvent::Linked(dev_id) => {
+            let (actions, presets) = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.connected.insert(dev_id.clone());
+                let mut actions = Vec::new();
+                if guard.roles.active_device().is_none() {
+                    actions.extend(guard.roles.use_device(&dev_id));
+                }
+                actions.extend(guard.roles.on_link_restored(&dev_id, Instant::now()));
+                sync_state(hub, &mut guard, sink);
+                (actions, guard.core.presets.clone())
+            };
+            dispatch_actions(hub, actions);
+            hub.send(&dev_id, Message::PresetsState { presets });
+        }
+        HubEvent::Lost(dev_id) => {
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.connected.remove(&dev_id);
+                let actions = guard.roles.on_link_lost(&dev_id);
+                sync_state(hub, &mut guard, sink);
+
+                if let Some(trusted) = hub.trust_store().get(&dev_id) {
+                    if !trusted.last_addresses.is_empty() {
+                        if let Some(reconn) = guard.reconnectors.get(&dev_id) {
+                            reconn.kick();
+                        } else {
+                            let hub_c = Arc::clone(hub);
+                            let id = dev_id.clone();
+                            let reconn = Reconnector::start(move || {
+                                let hub_c = Arc::clone(&hub_c);
+                                let id = id.clone();
+                                async move { hub_c.connect(&id).await.is_ok() }
+                            });
+                            guard.reconnectors.insert(dev_id.clone(), reconn);
+                        }
+                    }
+                }
+                actions
+            };
+            dispatch_actions(hub, actions);
+        }
+        HubEvent::Message(dev_id, msg) => match msg {
+            Message::RoleStart { role, settings } => {
+                let actions = {
+                    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                    let actions =
+                        guard
+                            .roles
+                            .on_remote_start(&dev_id, role, settings, Instant::now());
+                    sync_state(hub, &mut guard, sink);
+                    actions
+                };
+                dispatch_actions(hub, actions);
+            }
+            Message::RoleChange { role, settings } => {
+                let actions = {
+                    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                    let actions = guard.roles.on_remote_change(&dev_id, role, settings);
+                    sync_state(hub, &mut guard, sink);
+                    actions
+                };
+                dispatch_actions(hub, actions);
+            }
+            Message::RoleStop { role } => {
+                let actions = {
+                    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                    let actions = guard.roles.on_remote_stop(&dev_id, role);
+                    sync_state(hub, &mut guard, sink);
+                    actions
+                };
+                dispatch_actions(hub, actions);
+            }
+            Message::RoleState {
+                role,
+                run,
+                settings,
+                used_by,
+                problem,
+            } => {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.roles.on_remote_state(
+                    &dev_id,
+                    role,
+                    RoleStatus {
+                        run,
+                        settings,
+                        used_by,
+                        problem,
+                    },
+                    Instant::now(),
+                );
+                sync_state(hub, &mut guard, sink);
+            }
+            msg @ (Message::RtcOffer { .. }
+            | Message::RtcAnswer { .. }
+            | Message::RtcIce { .. }
+            | Message::RtcClose { .. }) => {
+                emit_event(
+                    sink,
+                    &CoreEvent::RtcSignal {
+                        device_id: dev_id,
+                        msg,
+                    },
+                );
+            }
+            Message::Ring => emit_event(sink, &CoreEvent::RingRequest { from: dev_id }),
+            Message::Toast { code } => emit_event(
+                sink,
+                &CoreEvent::Toast {
+                    code,
+                    message: None,
+                },
+            ),
+            Message::Computer { info } => {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.core.computer = Some(info);
+                emit_state(sink, &guard.core);
+            }
+            Message::DeckState { deck } | Message::DeckPut { deck } => {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.core.deck = deck;
+                emit_state(sink, &guard.core);
+            }
+            Message::PresetsState { presets } | Message::PresetsPut { presets } => {
+                let _ = write_json_atomic(dir, PRESETS_FILE, &presets);
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.core.presets = presets;
+                emit_state(sink, &guard.core);
+            }
+            Message::Levels { role, v } => {
+                if let Ok(s) = serde_json::to_string(&json!({ "levels": { "role": role, "v": v } }))
+                {
+                    let _ = sink.emit(s);
+                }
+            }
+            Message::Bye { why } => {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                if why == ByeReason::Forgotten {
+                    if let Some(reconn) = guard.reconnectors.remove(&dev_id) {
+                        reconn.stop();
+                    }
+                    hub.trust_store().remove(&dev_id);
+                }
+                guard.connected.remove(&dev_id);
+                let _ = guard.roles.on_link_lost(&dev_id);
+                sync_state(hub, &mut guard, sink);
+            }
+            _ => {}
+        },
+    }
+}
+
+fn shutdown_phone(hub: &Arc<Hub>, state: &Arc<Mutex<PhoneState>>) {
+    let (actions, peers) = {
+        let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+        for (_, reconn) in guard.reconnectors.drain() {
+            reconn.stop();
+        }
+        let actions = guard.roles.stop_all();
+        let peers: Vec<DeviceId> = guard.connected.iter().cloned().collect();
+        (actions, peers)
+    };
+    dispatch_actions(hub, actions);
+    for peer in peers {
+        hub.send(
+            &peer,
+            Message::Bye {
+                why: ByeReason::Closing,
+            },
+        );
+    }
+}
+
+fn mark_connected(
+    hub: &Hub,
+    state: &Mutex<PhoneState>,
+    sink: &Arc<dyn EventSink>,
+    peer_id: &DeviceId,
+) {
+    let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+    guard.connected.insert(peer_id.clone());
+    if guard.roles.active_device().is_none() {
+        let _ = guard.roles.use_device(peer_id);
+    }
+    sync_state(hub, &mut guard, sink);
+}
+
+fn sync_state(hub: &Hub, guard: &mut PhoneState, sink: &Arc<dyn EventSink>) {
+    let active = guard.roles.active_device();
+    guard.core.devices = trust_to_devices(hub, &guard.connected, active, &guard.core.devices);
+    guard.core.roles = guard.roles.snapshot();
+    emit_state(sink, &guard.core);
+}
+
+fn trust_to_devices(
+    hub: &Hub,
+    connected: &HashSet<DeviceId>,
+    active: Option<&DeviceId>,
+    previous: &[Device],
+) -> Vec<Device> {
+    hub.trust_store()
+        .list()
+        .into_iter()
+        .map(|t| {
+            let prev = previous.iter().find(|d| d.id == t.id);
+            let is_conn = connected.contains(&t.id);
+            let link = if is_conn {
+                LinkStatus::Connected
+            } else if prev.is_some_and(|p| p.link == LinkStatus::Connected) {
+                LinkStatus::Reconnecting
+            } else {
+                LinkStatus::Off
+            };
+            Device {
+                id: t.id.clone(),
+                name: t.name,
+                kind: t.kind,
+                link,
+                active: active.is_some_and(|a| a == &t.id),
+                battery: None,
+                charging: false,
+                hot: false,
+                ping_ms: None,
+                via: is_conn.then(|| "Wi-Fi".to_owned()),
+                can: Vec::new(),
+                last_seen: t.last_seen,
+            }
+        })
+        .collect()
+}
+
+fn active_connected(st: &PhoneState) -> Option<DeviceId> {
+    if let Some(active) = st.roles.active_device() {
+        if st.connected.contains(active) {
+            return Some(active.clone());
+        }
+    }
+    st.connected.iter().next().cloned()
+}
+
+fn dispatch_actions(hub: &Hub, actions: Vec<RoleAction>) {
+    for action in actions {
+        if let RoleAction::Send { to, msg } = action {
+            hub.send(&to, msg);
+        }
+    }
+}
+
+fn emit_state(sink: &Arc<dyn EventSink>, state: &CoreState) {
+    if let Ok(s) = serde_json::to_string(&json!({ "state": state })) {
+        let _ = sink.emit(s);
+    }
+}
+
+fn emit_event(sink: &Arc<dyn EventSink>, event: &CoreEvent) {
+    if let Ok(s) = serde_json::to_string(&json!({ "event": event })) {
+        let _ = sink.emit(s);
+    }
+}
+
+fn decode_key_32(encoded: &str) -> Result<[u8; 32], String> {
+    let raw = URL_SAFE_NO_PAD
+        .decode(encoded.trim().as_bytes())
+        .or_else(|_| STANDARD.decode(encoded.trim().as_bytes()))
+        .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
+    raw.try_into()
+        .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))
+}
+
+fn serialize_failure(f: &AppFailure) -> String {
+    serde_json::to_string(f).unwrap_or_else(|_| {
+        r#"{"code":"unknown","message":"Something went wrong. Try again."}"#.to_owned()
+    })
+}
+
+fn load_json_or_default<T: DeserializeOwned + Default>(dir: &Path, filename: &str) -> T {
+    let path = dir.join(filename);
+    if !path.exists() {
+        return T::default();
+    }
+    match fs::read_to_string(&path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<T>(&raw).ok())
+    {
+        Some(v) => v,
+        None => {
+            let broken = dir.join(format!("{filename}.broken"));
+            let _ = fs::rename(&path, &broken);
+            T::default()
+        }
+    }
+}
+
+fn write_json_atomic<T: Serialize>(dir: &Path, filename: &str, value: &T) -> Result<(), CoreError> {
+    fs::create_dir_all(dir)?;
+    let data = serde_json::to_vec_pretty(value)?;
+    let tmp = dir.join(format!("{filename}.tmp"));
+    {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(&data)?;
+        file.sync_all()?;
+    }
+    fs::rename(&tmp, dir.join(filename))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use yfph_core::offer::Offer;
+
+    struct ChannelSink(std::sync::mpsc::Sender<String>);
+
+    impl EventSink for ChannelSink {
+        fn emit(&self, json: String) -> bool {
+            self.0.send(json).is_ok()
+        }
+    }
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("yfph_bridge_{label}_{nanos}"));
+        fs::create_dir_all(&dir).expect("mkdir");
+        dir
+    }
+
+    #[test]
+    fn bridge_session_emits_initial_state_pairs_and_forwards_commands() {
+        let phone_dir = temp_dir("phone");
+        let pc_dir = temp_dir("pc");
+
+        // Spin up a peer PC Hub on a temporary runtime.
+        let pc_rt = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("pc rt");
+        let (pc_hub, mut pc_ev, link) = pc_rt.block_on(async {
+            let (hub, ev) = Hub::new(HubConfig {
+                dir: pc_dir.clone(),
+                me: Me {
+                    id: "pc-1".into(),
+                    name: "Desk PC".into(),
+                    kind: DeviceKind::Linux,
+                    can: vec![RoleId::Camera, RoleId::Mic],
+                },
+                key: None,
+                port: Some(0),
+                ask: false,
+            })
+            .await
+            .expect("pc hub");
+            let port = hub.listen().await.expect("listen");
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_secs();
+            let offer = Offer::new(
+                hub.identity().me(),
+                hub.identity().public(),
+                vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+                port,
+                now,
+            );
+            hub.set_offer(offer.clone());
+            (hub, ev, offer.link())
+        });
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cfg = json!({
+            "dir": phone_dir.to_string_lossy(),
+            "id": "phone-1",
+            "name": "Pixel",
+            "kind": "android",
+            "can": ["camera", "mic", "touchpad"]
+        });
+
+        let session = BridgeSession::start(&cfg.to_string(), Arc::new(ChannelSink(tx)))
+            .expect("start bridge session");
+
+        // Initial state push arrives immediately with `{"state": ...}` schema.
+        let first = rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("initial state push");
+        let first_val: Value = serde_json::from_str(&first).expect("valid json");
+        assert_eq!(first_val["state"]["me"]["id"], "phone-1");
+
+        // Pair via bare Command JSON.
+        let pair_cmd = json!({ "t": "pair.link", "link": link });
+        session
+            .send(&pair_cmd.to_string())
+            .expect("pair via bridge");
+
+        // Send an input event fire-and-forget and verify PC Hub receives it.
+        let move_env = json!({ "input": { "t": "in.move", "dx": 5.0, "dy": -2.5 } });
+        session.send(&move_env.to_string()).expect("send input");
+
+        let received = pc_rt.block_on(async {
+            tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    if let Some(HubEvent::Message(_, msg @ Message::InMove { .. })) =
+                        pc_ev.recv().await
+                    {
+                        return msg;
+                    }
+                }
+            })
+            .await
+            .expect("pc receives in.move")
+        });
+        assert_eq!(received, Message::InMove { dx: 5.0, dy: -2.5 });
+
+        // PC rings phone -> bridge pushes `{"event": {"t": "ring", "from": "pc-1"}}`.
+        pc_hub.send(&"phone-1".into(), Message::Ring);
+        let mut saw_ring = false;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if let Ok(raw) = rx.recv_timeout(Duration::from_millis(200)) {
+                if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                    if v.get("event")
+                        .and_then(|e| e.get("t"))
+                        .and_then(Value::as_str)
+                        == Some("ring")
+                    {
+                        saw_ring = true;
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(saw_ring, "bridge did not push ring CoreEvent");
+
+        session.stop();
+        drop(pc_hub);
+        pc_rt.shutdown_background();
+        let _ = fs::remove_dir_all(&phone_dir);
+        let _ = fs::remove_dir_all(&pc_dir);
+    }
+}
