@@ -104,6 +104,20 @@ Map<String, Answer> fakeAnswers() => {
     'why': null,
     'did': null,
   },
+  'party': (_) => const {
+    'on': true,
+    'url': 'http://192.168.1.42:47120/?k=q3Zf8vT0aXk2LmN7RwYb1g',
+    'players': [
+      {'n': 2, 'mode': 'wheel', 'here': true},
+      {'n': 3, 'mode': 'two', 'here': true},
+      {'n': 4, 'mode': 'gamepad', 'here': false},
+    ],
+    'winner': null,
+    'started': false,
+    'why': null,
+  },
+  'party.again': (_) => const {},
+  'party.remove': (_) => const {},
   'access': (_) => const {
     'can': true,
     'face': true,

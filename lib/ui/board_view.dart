@@ -8,6 +8,10 @@ Color boardInk(String ink) => switch (ink) {
   'brick' => YfSwatch.brick.color,
   'pine' => YfSwatch.pine.color,
   'sun' => YfSwatch.sun.color,
+  // The players of a party have a few more.
+  'plum' => YfSwatch.plum.color,
+  'apricot' => YfSwatch.apricot.color,
+  'mist' => YfSwatch.mist.color,
   _ => YfBrand.yfph.light.ink,
 };
 

@@ -563,6 +563,11 @@ impl MediaHost {
             .collect()
     }
 
+    /// Makes one more controller for games.
+    pub fn pads(&self) -> OpenPad {
+        Arc::clone(&self.parts.pad)
+    }
+
     pub fn models(&self) -> PathBuf {
         self.parts.models.clone()
     }

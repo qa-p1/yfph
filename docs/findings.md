@@ -192,3 +192,10 @@ the spec's platform tables.
 - **On Wayland** a part that cannot be pressed by name cannot be clicked by place either, because no app may know where windows are.
 - **Voice orders** are known in English, German, Spanish, French, Italian and Portuguese.
 - **The program in front** is asked for through X11 directly and through `NSWorkspace`, without helper programs. GNOME on Wayland does not tell it.
+
+## Party
+
+- **Browsers on plain `http` give no tilt**, and a real certificate for a home network does not exist, so the wheel is turned with a finger.
+- The page is one file without anything from outside, and works without internet. It gets the font from the computer.
+- **Each friend is a controller of their own** (ViGEmBus, `uinput`). The Mac has none, so there the players share the key map.
+- Drawings go to the whiteboard of the computer, in the colour of the player.

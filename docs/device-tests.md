@@ -174,3 +174,12 @@ the model and what worked in `docs/findings.md`.
 8. "Call family": the phone asks before it calls.
 9. **Touchpad, keyboard, slides and jog right after opening them:** the first touch already works, and the computer shows that the phone is used.
    After half a minute without a touch that is gone again.
+
+## Party
+
+1. Two other phones scan the code, one iPhone in Safari and one Android in Chrome. "Start the game" with a game for several players.
+2. Each phone moves its own player. One phone locks its screen while a button is held: the computer lets go of it.
+3. Buzzer: both press at once. One is first, on all screens. "Next question".
+4. Drawing pad: both draw at the same time on the whiteboard of the computer.
+5. Take one player out. The same phone cannot come back with the code.
+6. Windows: the firewall does not ask, or asks once.

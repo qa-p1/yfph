@@ -25,8 +25,9 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    access, auto, clip, deck, dictate, edge, files, guard, home, keys, look, pads, pc, phone, scan,
-    screens, shoot, slides, sound, tv, wall, Feature, Features, Press, Run, Talk, TypeText,
+    access, auto, clip, deck, dictate, edge, files, guard, home, keys, look, pads, party, pc,
+    phone, scan, screens, shoot, slides, sound, tv, wall, Feature, Features, Press, Run, Talk,
+    TypeText,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -414,6 +415,10 @@ impl Session {
                 sounds.as_ref(),
                 |fired| crate::hotkeys::system(fired, std::env::current_exe().ok()),
             )));
+        }
+        if let Some(m) = &inner.media {
+            let p = party::Parties::new(&talk, inner.state_tx.subscribe(), m.pads());
+            all.push(Arc::new(party::PartyFeature(p)));
         }
         // Tests stay silent.
         if is_computer && cfg.announce {

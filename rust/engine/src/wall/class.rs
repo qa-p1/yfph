@@ -216,7 +216,7 @@ struct Ask {
 }
 
 /// As long for a wrong key as for a right one.
-fn same(a: &str, b: &str) -> bool {
+pub(crate) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (a, b)| d | a ^ b) == 0
 }
 
