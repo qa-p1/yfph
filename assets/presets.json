@@ -1,0 +1,68 @@
+[
+  {
+    "id": "meeting",
+    "name": "Meeting",
+    "icon": "videoCamera",
+    "color": "cobalt",
+    "built_in": true,
+    "roles": [
+      { "role": "camera", "settings": { "res": 1080, "fps": 30, "background": "blur" } },
+      { "role": "mic", "settings": { "denoise": true, "echo": true, "steady": true } }
+    ]
+  },
+  {
+    "id": "gaming",
+    "name": "Gaming",
+    "icon": "gameController",
+    "color": "night",
+    "built_in": true,
+    "roles": [
+      { "role": "gamepad", "settings": { "layout": "gamepad" } },
+      { "role": "mic", "settings": { "denoise": true } }
+    ]
+  },
+  {
+    "id": "streaming",
+    "name": "Streaming",
+    "icon": "broadcast",
+    "color": "brick",
+    "built_in": true,
+    "roles": [
+      { "role": "camera", "settings": { "res": 1080, "fps": 60 } },
+      { "role": "mic", "settings": { "denoise": true, "steady": true } },
+      { "role": "deck", "settings": { "page": "streaming" } }
+    ]
+  },
+  {
+    "id": "presenting",
+    "name": "Presenting",
+    "icon": "presentationChart",
+    "color": "sun",
+    "built_in": true,
+    "roles": [
+      { "role": "slides", "settings": { "buzz_min": 5, "length_min": 20 } }
+    ]
+  },
+  {
+    "id": "drawing",
+    "name": "Drawing",
+    "icon": "penNib",
+    "color": "mist",
+    "built_in": true,
+    "roles": [
+      { "role": "draw", "settings": { "pressure": true, "tilt": true } }
+    ]
+  },
+  {
+    "id": "couch",
+    "name": "Couch",
+    "icon": "couch",
+    "color": "pine",
+    "built_in": true,
+    "roles": [
+      { "role": "touchpad", "settings": { "speed": 1.0, "natural": true } },
+      { "role": "keyboard", "settings": {} },
+      { "role": "media", "settings": {} }
+    ]
+  }
+]

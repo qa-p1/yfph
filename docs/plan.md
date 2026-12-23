@@ -230,33 +230,33 @@ a lost link gives `paused`, and the role is on again after it returns; a driver 
 
 # C: control
 
-### [ ] C1: Pointer and keys on three systems
+### [x] C1: Pointer and keys on three systems
 
 **Files:** `rust/engine/src/input/{mod,keymap,windows,macos,linux}.rs`, `rust/engine/tests/input.rs`
 **Needs:** L5
 **Gives:** `InputSink` and `pub fn system_input() -> Result<Box<dyn InputSink>, CoreError>`; `RecordingInput`
 
-- [ ] `keymap` maps USB HID usages to Windows scan codes, macOS key codes and evdev keys, for letters,
+- [x] `keymap` maps USB HID usages to Windows scan codes, macOS key codes and evdev keys, for letters,
       digits, punctuation, F1 to F24, arrows, editing keys, numpad, modifiers and media keys.
-- [ ] Fractions of a pixel are carried over, never lost. Scrolling is smooth: Windows in 1/120 steps, Linux
+- [x] Fractions of a pixel are carried over, never lost. Scrolling is smooth: Windows in 1/120 steps, Linux
       with `REL_WHEEL_HI_RES`, macOS in pixels.
-- [ ] macOS sends drag events, not moves, while a button is held, and counts double and triple clicks.
-- [ ] When a link closes or a role stops, `release_all` runs.
+- [x] macOS sends drag events, not moves, while a button is held, and counts double and triple clicks.
+- [x] When a link closes or a role stops, `release_all` runs.
 
 **Tests:** ten moves of 0.3 add up to 3; every HID usage in the list has a mapping on each system; a
 closed link with Shift and the left button held releases both; `in.*` without the role on does nothing.
 **Done when:** on each system: move, drag a window, select text with double click, scroll a long page,
 press Ctrl or Cmd + C.
 
-### [ ] C2: Typing
+### [x] C2: Typing
 
 **Files:** `rust/engine/src/input/text*.rs`, `lib/core/type_sync.dart`, `test/core/type_sync_test.dart`
 **Needs:** C1
 **Gives:** `class TypeSync { ({int back, String text})? change(String before, String after); }`
 
-- [ ] The phone keeps a hidden text field and sends only the difference: how many characters to delete, then
+- [x] The phone keeps a hidden text field and sends only the difference: how many characters to delete, then
       the new text. Characters are counted the way the person sees them (grapheme clusters).
-- [ ] Linux: letters through the current layout; anything else is pasted as the architecture says.
+- [x] Linux: letters through the current layout; anything else is pasted as the architecture says.
 
 **Tests:** typing, autocorrect that rewrites the last word, voice typing that adds a sentence, deleting
 an emoji with a skin tone, Hindi, Arabic and Japanese typing in progress: applying all changes gives
@@ -279,7 +279,7 @@ the same text; 40 characters in one second arrive in order.
 **Tests:** one per line above, with exact times and positions, plus: a cancelled touch releases the
 button; two fingers landing 60 ms apart still scroll.
 
-### [ ] C4: App in front, shortcuts and setup
+### [x] C4: App in front, shortcuts and setup
 
 **Files:** `rust/engine/src/apps/{mod,front,shortcuts}.rs`, `rust/engine/src/setup/{mod,input,vcam,vmic}.rs`,
 `assets/shortcuts.json`
@@ -287,33 +287,33 @@ button; two fingers landing 60 ms apart still scroll.
 **Gives:** `FrontApp { id, name }` watched twice a second; `Shortcuts::for_app(id) -> Option<&AppShortcuts>`;
 the `Setup` trait with `input`, `camera`, `mic`
 
-- [ ] `shortcuts.json` per app and system: `mute`, `video`, `hand`, `leave`, and up to 12 named keys. Fill in
+- [x] `shortcuts.json` per app and system: `mute`, `video`, `hand`, `leave`, and up to 12 named keys. Fill in
       Zoom, Teams, Meet (by window title), Discord, Slack, Chrome, Firefox, Edge, Safari, VS Code,
       Photoshop, Krita, DaVinci Resolve, PowerPoint, Keynote and LibreOffice Impress. Copy each key from the
       maker's own help page and put that page's address in the file.
-- [ ] The camera and mic setups do what M1 and M2 found to work. Until those are written, they report
+- [x] The camera and mic setups do what M1 and M2 found to work. Until those are written, they report
       `needs_setup`.
-- [ ] Setup on Linux writes the files the architecture names through one `pkexec` call, so there is one
+- [x] Setup on Linux writes the files the architecture names through one `pkexec` call, so there is one
       password question. `undo` removes exactly those files.
 
 **Tests:** the JSON matches its schema and every key exists in `keymap`; a setup that is refused reports
 `needs_setup`, not success; `undo` after `run` leaves no file behind (in a fake root folder).
 
-### [ ] C5: Deck, presets and slides
+### [x] C5: Deck, presets and slides
 
 **Files:** `rust/engine/src/deck/{mod,run,obs,window}.rs`, `lib/core/presets.dart`, `assets/{deck,presets}.json`
 **Needs:** C1, C4
 **Gives:** `DeckRunner::run(&self, button: &str, long: bool)`; `class PresetRunner { Future<void> start(Preset p); Future<void> stop(); }`
 
-- [ ] Steps run in order. Pressing the same button again while it runs stops it. A failing step stops the
+- [x] Steps run in order. Pressing the same button again while it runs stops it. A failing step stops the
       rest and tells the phone which step and why.
-- [ ] The computer owns the deck. A `deck.put` with an old `rev` is refused and the new deck is sent back.
-- [ ] Two-state buttons follow the real state for mute, OBS live and OBS scene.
-- [ ] Scripts run only if `scriptAllowed` was set on the computer itself. `deck.put` from a phone can never
+- [x] The computer owns the deck. A `deck.put` with an old `rev` is refused and the new deck is sent back.
+- [x] Two-state buttons follow the real state for mute, OBS live and OBS scene.
+- [x] Scripts run only if `scriptAllowed` was set on the computer itself. `deck.put` from a phone can never
       set it, and changing a script's path clears it.
-- [ ] Presets start their roles together. If one fails, the others stay on and the failure is shown. A
+- [x] Presets start their roles together. If one fails, the others stay on and the failure is shown. A
       preset's roles stop with it, except those that were on before.
-- [ ] Slides sends the keys of the app in front: next, back, black, white, start, end.
+- [x] Slides sends the keys of the app in front: next, back, black, white, start, end.
 
 **Tests:** `keys, wait 300, text` runs in order and in time; the second press stops; an old `rev` is
 refused; a phone cannot allow a script; Meeting with a refused camera still starts the mic; stopping a

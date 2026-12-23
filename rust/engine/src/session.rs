@@ -14,19 +14,24 @@ use yfph_core::hub::{Hub, HubConfig, HubEvent};
 use yfph_core::message::{Command, Message};
 use yfph_core::model::{
     AppFailure, ByeReason, ComputerInfo, CoreEvent, CoreState, Deck, Device, DeviceId, DeviceKind,
-    FailureCode, JsonMap, LinkStatus, Me, PairOffer, Preset, RoleId, RoleStatus, SetupItem,
-    SetupState,
+    FailureCode, JsonMap, LinkStatus, Me, PairOffer, Preset, RoleId, RoleRun, RoleStatus,
+    SetupItem,
 };
 use yfph_core::offer::{Offer, OFFER_TTL_SECS};
 use yfph_core::reconnect::Reconnector;
 use yfph_core::roles::{RoleAction, RoleManager};
 
+use crate::apps::current_front_app;
+use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
+use crate::input::{is_input_role, system_input, InputSink, RecordingInput};
+use crate::setup::{all_setups, Setup};
 
 const DECK_FILE: &str = "deck.json";
 const PRESETS_FILE: &str = "presets.json";
 const SETTINGS_FILE: &str = "settings.json";
 const ROLE_TICK_INTERVAL: Duration = Duration::from_millis(500);
+const FRONT_APP_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// Audio level meter update pushed to clients watching a role.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -59,6 +64,9 @@ struct SessionInner {
     dir: PathBuf,
     hub: Arc<Hub>,
     announcer: Mutex<Option<Announcer>>,
+    input: Arc<Mutex<Box<dyn InputSink>>>,
+    setups: Vec<Box<dyn Setup>>,
+    deck_runner: Arc<DeckRunner>,
     state: Mutex<SessionState>,
     state_tx: watch::Sender<CoreState>,
     event_tx: broadcast::Sender<CoreEvent>,
@@ -77,16 +85,26 @@ struct SessionState {
     reconnectors: HashMap<DeviceId, Reconnector>,
 }
 
-/// Owns the engine's `Hub`, `Announcer`, `RoleManager`, `Reconnector`s, persisted JSON stores,
-/// and broadcasts `CoreState`, `CoreEvent`, audio levels, and preview frames.
+/// Owns the engine's `Hub`, `Announcer`, `RoleManager`, `Reconnector`s, `InputSink`, `DeckRunner`,
+/// `Setup` tasks, persisted JSON stores, and broadcasts `CoreState`, `CoreEvent`, audio levels,
+/// and preview frames.
 pub struct Session {
     inner: Arc<SessionInner>,
 }
 
 impl Session {
-    /// Starts a new [`Session`], binds the TCP link listener, optionally starts mDNS announcement,
-    /// and spawns the `HubEvent` and role-timeout background tasks.
+    /// Starts a new [`Session`] using native OS input, setup, and deck host implementations.
     pub async fn start(cfg: SessionConfig) -> Result<Arc<Self>, CoreError> {
+        Self::start_with_backends(cfg, None, None, None).await
+    }
+
+    /// Starts a new [`Session`] with optional injected backends (e.g. `RecordingInput` in tests).
+    pub async fn start_with_backends(
+        cfg: SessionConfig,
+        input_override: Option<Box<dyn InputSink>>,
+        deck_host_override: Option<Arc<dyn DeckActionHost>>,
+        setups_override: Option<Vec<Box<dyn Setup>>>,
+    ) -> Result<Arc<Self>, CoreError> {
         fs::create_dir_all(&cfg.dir)?;
 
         let (hub, hub_rx) = Hub::new(HubConfig {
@@ -132,13 +150,28 @@ impl Session {
             last_seen: None,
         };
 
+        let setups = setups_override.unwrap_or_else(|| {
+            if me_info.kind.is_computer() {
+                all_setups()
+            } else {
+                Vec::new()
+            }
+        });
+        let setup_items: Vec<SetupItem> = setups.iter().map(|s| s.to_item()).collect();
+
+        let input_sink: Box<dyn InputSink> = match input_override {
+            Some(sink) => sink,
+            None => match system_input() {
+                Ok(sink) => sink,
+                Err(_) => Box::new(RecordingInput::new()),
+            },
+        };
+        let input = Arc::new(Mutex::new(input_sink));
+        let deck_host = deck_host_override.unwrap_or_else(|| Arc::new(SystemDeckHost::new()));
+        let deck_runner = Arc::new(DeckRunner::new(deck.clone(), Arc::clone(&input), deck_host));
+
         let devices = devices_from_trust(&hub, &HashSet::new(), None, &[]);
         let computer = me_info.kind.is_computer().then(ComputerInfo::default);
-        let setup = if me_info.kind.is_computer() {
-            default_setup_items()
-        } else {
-            Vec::new()
-        };
 
         let core = CoreState {
             me: me_device,
@@ -150,7 +183,7 @@ impl Session {
             presets,
             running_preset: None,
             computer,
-            setup,
+            setup: setup_items,
             problem: None,
         };
 
@@ -160,10 +193,14 @@ impl Session {
         let (preview_tx, _) = broadcast::channel(32);
         let (quit_tx, _) = watch::channel(false);
 
+        let is_computer = me_info.kind.is_computer();
         let inner = Arc::new(SessionInner {
             dir: cfg.dir,
             hub,
             announcer: Mutex::new(announcer),
+            input,
+            setups,
+            deck_runner,
             state: Mutex::new(SessionState {
                 core,
                 settings,
@@ -186,8 +223,16 @@ impl Session {
 
         spawn_hub_event_loop(Arc::clone(&inner), hub_rx);
         spawn_role_tick_loop(Arc::clone(&inner));
+        if is_computer && cfg.announce {
+            spawn_front_app_loop(Arc::clone(&inner));
+        }
 
         Ok(session)
+    }
+
+    /// Returns a reference to this session's [`DeckRunner`].
+    pub fn deck_runner(&self) -> &Arc<DeckRunner> {
+        &self.inner.deck_runner
     }
 
     /// Returns a snapshot of the current [`CoreState`].
@@ -398,6 +443,9 @@ impl Session {
                 Ok(())
             }
             Command::StopRole { phone_id, role } => {
+                if is_input_role(role) {
+                    release_input(&self.inner);
+                }
                 let actions = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     let actions = guard.roles.stop(&phone_id, role);
@@ -409,6 +457,7 @@ impl Session {
                 Ok(())
             }
             Command::StopAll => {
+                release_input(&self.inner);
                 let actions = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     let actions = guard.roles.stop_all();
@@ -421,41 +470,86 @@ impl Session {
                 Ok(())
             }
             Command::SaveDeck { deck } => {
-                write_json_atomic(&self.inner.dir, DECK_FILE, &deck).map_err(AppFailure::from)?;
+                let is_computer = {
+                    let guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.core.me.kind.is_computer()
+                };
+                let saved = if is_computer {
+                    match self.inner.deck_runner.apply_put(deck, false) {
+                        Ok(d) => d,
+                        Err(current) => {
+                            let mut guard =
+                                self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                            guard.core.deck = current;
+                            broadcast_core(&self.inner, &guard.core);
+                            return Err(AppFailure::of(FailureCode::Refused));
+                        }
+                    }
+                } else {
+                    deck
+                };
+                write_json_atomic(&self.inner.dir, DECK_FILE, &saved).map_err(AppFailure::from)?;
                 let peers = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.core.deck = deck.clone();
+                    guard.core.deck = saved.clone();
                     broadcast_core(&self.inner, &guard.core);
                     guard.connected.iter().cloned().collect::<Vec<_>>()
                 };
                 for peer in peers {
-                    self.inner
-                        .hub
-                        .send(&peer, Message::DeckState { deck: deck.clone() });
+                    let msg = if is_computer {
+                        Message::DeckState {
+                            deck: saved.clone(),
+                        }
+                    } else {
+                        Message::DeckPut {
+                            deck: saved.clone(),
+                        }
+                    };
+                    self.inner.hub.send(&peer, msg);
                 }
                 Ok(())
             }
             Command::RunButton { id, long } => {
-                let peers = {
+                let (is_phone, peers) = {
                     let guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     if guard.core.me.kind.is_phone() {
-                        active_connected_peer(&guard)
-                            .into_iter()
-                            .collect::<Vec<_>>()
+                        (
+                            true,
+                            active_connected_peer(&guard)
+                                .into_iter()
+                                .collect::<Vec<_>>(),
+                        )
                     } else {
-                        Vec::new()
+                        (false, Vec::new())
                     }
                 };
-                for peer in peers {
-                    self.inner.hub.send(
-                        &peer,
-                        Message::DeckRun {
-                            id: id.clone(),
-                            long,
-                        },
-                    );
+                if is_phone {
+                    for peer in peers {
+                        self.inner.hub.send(
+                            &peer,
+                            Message::DeckRun {
+                                id: id.clone(),
+                                long,
+                            },
+                        );
+                    }
+                    Ok(())
+                } else {
+                    match self.inner.deck_runner.run(&id, long).await {
+                        DeckRunOutcome::Completed | DeckRunOutcome::Cancelled => Ok(()),
+                        DeckRunOutcome::NotFound => Err(AppFailure::of(FailureCode::NotFound)),
+                        DeckRunOutcome::Failed(f) => Err(AppFailure::new(
+                            FailureCode::Refused,
+                            format!(
+                                "Step {} ({}) failed: {}",
+                                f.step_index + 1,
+                                f.kind,
+                                f.reason
+                            ),
+                            None,
+                        )),
+                    }
                 }
-                Ok(())
             }
             Command::SavePresets { list } => {
                 write_json_atomic(&self.inner.dir, PRESETS_FILE, &list)
@@ -500,6 +594,7 @@ impl Session {
                 Ok(())
             }
             Command::StopPreset => {
+                release_input(&self.inner);
                 let actions = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     let actions = guard.roles.stop_all();
@@ -511,19 +606,33 @@ impl Session {
                 dispatch_actions(&self.inner.hub, actions);
                 Ok(())
             }
-            Command::RunSetup { id } | Command::UndoSetup { id } | Command::TestSetup { id } => {
-                let found = {
-                    let guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-                    guard.core.setup.iter().find(|s| s.id == id).cloned()
+            Command::RunSetup { id } => {
+                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
+                    return Err(AppFailure::of(FailureCode::NotFound));
                 };
-                match found {
-                    None => Err(AppFailure::of(FailureCode::NotFound)),
-                    Some(item) if item.state == SetupState::Ok => Ok(()),
-                    Some(_) => Err(AppFailure::of(FailureCode::NeedsSetup)),
-                }
+                let res = setup.run().map_err(AppFailure::from);
+                refresh_setup_items(&self.inner);
+                res
+            }
+            Command::UndoSetup { id } => {
+                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
+                    return Err(AppFailure::of(FailureCode::NotFound));
+                };
+                let res = setup.undo().map_err(AppFailure::from);
+                refresh_setup_items(&self.inner);
+                res
+            }
+            Command::TestSetup { id } => {
+                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
+                    return Err(AppFailure::of(FailureCode::NotFound));
+                };
+                let res = setup.test().map_err(AppFailure::from);
+                refresh_setup_items(&self.inner);
+                res
             }
             Command::SetVolume { v } => {
                 let clamped = v.clamp(0.0, 1.0);
+                let _ = self.inner.deck_runner.host().set_volume(clamped);
                 let (info, peers) = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     let info = guard
@@ -569,9 +678,10 @@ impl Session {
         }
     }
 
-    /// Gracefully stops roles, notifies connected peers with `Bye(Closing)`, drops pairing offers,
-    /// stops background loops, and signals the quit watch channel.
+    /// Gracefully stops roles, releases any held input, notifies connected peers with `Bye(Closing)`,
+    /// drops pairing offers, stops background loops, and signals the quit watch channel.
     pub fn shutdown_gracefully(&self) {
+        release_input(&self.inner);
         cancel_offer_refresh_timer(&self.inner);
         self.inner.hub.drop_offer();
         clear_offer(&self.inner);
@@ -697,6 +807,7 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
             }
         }
         HubEvent::Lost(dev_id) => {
+            release_input(inner);
             let actions = {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.connected.remove(&dev_id);
@@ -754,6 +865,9 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             dispatch_actions(&inner.hub, actions);
         }
         Message::RoleStop { role } => {
+            if is_input_role(role) {
+                release_input(inner);
+            }
             let actions = {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 let actions = guard.roles.on_remote_stop(&dev_id, role);
@@ -770,6 +884,9 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             used_by,
             problem,
         } => {
+            if is_input_role(role) && run != RoleRun::On {
+                release_input(inner);
+            }
             let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
             guard.roles.on_remote_state(
                 &dev_id,
@@ -821,7 +938,7 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             guard.core.computer = Some(info);
             broadcast_core(inner, &guard.core);
         }
-        Message::DeckState { deck } | Message::DeckPut { deck } => {
+        Message::DeckState { deck } => {
             if let Err(err) = write_json_atomic(&inner.dir, DECK_FILE, &deck) {
                 log::warn!("failed to persist deck.json: {err}");
             }
@@ -829,8 +946,63 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             guard.core.deck = deck;
             broadcast_core(inner, &guard.core);
         }
+        Message::DeckPut { deck } => {
+            // Computer owns the deck: reject stale `rev` and strip phone-supplied `scriptAllowed`.
+            match inner.deck_runner.apply_put(deck, true) {
+                Ok(saved) => {
+                    if let Err(err) = write_json_atomic(&inner.dir, DECK_FILE, &saved) {
+                        log::warn!("failed to persist deck.json: {err}");
+                    }
+                    let peers = {
+                        let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                        guard.core.deck = saved.clone();
+                        broadcast_core(inner, &guard.core);
+                        guard.connected.iter().cloned().collect::<Vec<_>>()
+                    };
+                    for peer in peers {
+                        inner.hub.send(
+                            &peer,
+                            Message::DeckState {
+                                deck: saved.clone(),
+                            },
+                        );
+                    }
+                }
+                Err(authoritative) => {
+                    inner.hub.send(
+                        &dev_id,
+                        Message::DeckState {
+                            deck: authoritative,
+                        },
+                    );
+                }
+            }
+        }
         Message::DeckRun { id, long } => {
-            log::debug!("received deck.run for button {id} (long={long})");
+            let runner = Arc::clone(&inner.deck_runner);
+            let hub = Arc::clone(&inner.hub);
+            let event_tx = inner.event_tx.clone();
+            let peer = dev_id.clone();
+            tokio::spawn(async move {
+                if let DeckRunOutcome::Failed(f) = runner.run(&id, long).await {
+                    let msg = format!(
+                        "Step {} ({}) failed: {}",
+                        f.step_index + 1,
+                        f.kind,
+                        f.reason
+                    );
+                    let _ = event_tx.send(CoreEvent::Toast {
+                        code: "refused".to_owned(),
+                        message: Some(msg),
+                    });
+                    hub.send(
+                        &peer,
+                        Message::Toast {
+                            code: "refused".to_owned(),
+                        },
+                    );
+                }
+            });
         }
         Message::PresetsState { presets } | Message::PresetsPut { presets } => {
             if let Err(err) = write_json_atomic(&inner.dir, PRESETS_FILE, &presets) {
@@ -858,6 +1030,7 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             dispatch_actions(&inner.hub, actions);
         }
         Message::PresetStop => {
+            release_input(inner);
             let actions = {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 let actions = guard.roles.stop_all();
@@ -872,6 +1045,7 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             let _ = inner.levels_tx.send(LevelsPush { role, v });
         }
         Message::Bye { why } => {
+            release_input(inner);
             let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
             match why {
                 ByeReason::Forgotten => {
@@ -890,17 +1064,62 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             sync_devices_and_roles(inner, &mut guard);
             broadcast_core(inner, &guard.core);
         }
+        Message::InMove { dx, dy } => {
+            if peer_has_input_role(inner, &dev_id) {
+                let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.move_by(dx as f32, dy as f32);
+            }
+        }
+        Message::InScroll { dx, dy } => {
+            if peer_has_input_role(inner, &dev_id) {
+                let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.scroll(dx as f32, dy as f32);
+            }
+        }
+        Message::InZoom { d } => {
+            if peer_has_input_role(inner, &dev_id) {
+                let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.zoom(d as f32);
+            }
+        }
+        Message::InButton { b, down } => {
+            if peer_has_input_role(inner, &dev_id) {
+                let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.button(b, down);
+            }
+        }
+        Message::InKey { code, down } => {
+            if peer_has_input_role(inner, &dev_id) {
+                let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.key(code, down);
+            }
+        }
+        Message::InCombo { codes } => {
+            if peer_has_input_role(inner, &dev_id) {
+                let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                for &c in &codes {
+                    sink.key(c, true);
+                }
+                for &c in codes.iter().rev() {
+                    sink.key(c, false);
+                }
+            }
+        }
+        Message::InText { s, back } => {
+            if peer_has_input_role(inner, &dev_id) {
+                let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.text(&s, back);
+            }
+        }
+        Message::InMedia { k } => {
+            if peer_has_input_role(inner, &dev_id) {
+                let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.media(k);
+            }
+        }
         Message::Hello { .. }
         | Message::Ping { .. }
         | Message::Pong { .. }
-        | Message::InMove { .. }
-        | Message::InScroll { .. }
-        | Message::InZoom { .. }
-        | Message::InButton { .. }
-        | Message::InKey { .. }
-        | Message::InCombo { .. }
-        | Message::InText { .. }
-        | Message::InMedia { .. }
         | Message::Unknown { .. } => {}
     }
 }
@@ -1069,27 +1288,73 @@ fn is_input_message(msg: &Message) -> bool {
     )
 }
 
-fn default_setup_items() -> Vec<SetupItem> {
-    vec![
-        SetupItem {
-            id: "input".to_owned(),
-            state: SetupState::Needed,
-            title: "Mouse and keyboard".to_owned(),
-            why: "Lets your phone move the pointer and type.".to_owned(),
-        },
-        SetupItem {
-            id: "camera".to_owned(),
-            state: SetupState::Needed,
-            title: "Virtual camera".to_owned(),
-            why: "Lets call apps see yfph Camera.".to_owned(),
-        },
-        SetupItem {
-            id: "mic".to_owned(),
-            state: SetupState::Needed,
-            title: "Virtual microphone".to_owned(),
-            why: "Lets call apps hear yfph Mic.".to_owned(),
-        },
-    ]
+fn release_input(inner: &SessionInner) {
+    let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+    sink.release_all();
+}
+
+fn refresh_setup_items(inner: &SessionInner) {
+    let items: Vec<SetupItem> = inner.setups.iter().map(|s| s.to_item()).collect();
+    let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+    guard.core.setup = items;
+    broadcast_core(inner, &guard.core);
+}
+
+fn peer_has_input_role(inner: &SessionInner, dev_id: &DeviceId) -> bool {
+    let guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+    guard.core.roles.get(dev_id).is_some_and(|roles| {
+        roles
+            .iter()
+            .any(|(&role, status)| is_input_role(role) && status.run == RoleRun::On)
+    })
+}
+
+fn spawn_front_app_loop(inner: Arc<SessionInner>) {
+    let task_inner = Arc::clone(&inner);
+    let handle = tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(FRONT_APP_POLL_INTERVAL);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            ticker.tick().await;
+            let front = tokio::task::spawn_blocking(current_front_app)
+                .await
+                .ok()
+                .flatten();
+            let next_id = front.as_ref().map(|f| f.id.clone());
+            let next_name = front.as_ref().map(|f| f.name.clone());
+            let update = {
+                let mut guard = task_inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                let info = guard
+                    .core
+                    .computer
+                    .get_or_insert_with(ComputerInfo::default);
+                if info.front_app != next_id || info.front_app_name != next_name {
+                    info.front_app = next_id;
+                    info.front_app_name = next_name;
+                    let info_clone = info.clone();
+                    broadcast_core(&task_inner, &guard.core);
+                    Some((
+                        info_clone,
+                        guard.connected.iter().cloned().collect::<Vec<_>>(),
+                    ))
+                } else {
+                    None
+                }
+            };
+            if let Some((info, peers)) = update {
+                for peer in peers {
+                    task_inner
+                        .hub
+                        .send(&peer, Message::Computer { info: info.clone() });
+                }
+            }
+        }
+    });
+    inner
+        .bg_tasks
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(handle);
 }
 
 /// Loads a JSON file from `dir`, moving corrupt files to `<name>.broken` and returning `Default`.

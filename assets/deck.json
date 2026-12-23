@@ -1,0 +1,41 @@
+{
+  "rev": 1,
+  "pages": [
+    {
+      "id": "streaming",
+      "name": "Streaming",
+      "app": "obs",
+      "buttons": [
+        { "id": "live", "label": "Live", "icon": "broadcast", "color": "brick", "tap": [{ "kind": "obs", "args": { "do": "stream_toggle" } }] },
+        { "id": "scene_cam", "label": "Scene: cam", "icon": "videoCamera", "color": "cobalt", "tap": [{ "kind": "obs", "args": { "do": "scene", "name": "Camera" } }] },
+        { "id": "scene_game", "label": "Scene: game", "icon": "gameController", "color": "night", "tap": [{ "kind": "obs", "args": { "do": "scene", "name": "Game" } }] },
+        { "id": "break", "label": "Break", "icon": "coffee", "color": "sun", "tap": [{ "kind": "obs", "args": { "do": "scene", "name": "Break" } }] },
+        { "id": "mic", "label": "Mic", "icon": "microphone", "color": "pine", "tap": [{ "kind": "media", "args": { "k": "mute" } }] },
+        { "id": "cam", "label": "Cam", "icon": "camera", "color": "night", "tap": [{ "kind": "keys", "args": { "codes": [224, 226, 25] } }] },
+        { "id": "sounds", "label": "Sounds", "icon": "musicNotes", "color": "night", "tap": [{ "kind": "sound", "args": { "path": "applause.wav", "volume": 0.8 } }] },
+        { "id": "chat", "label": "Chat", "icon": "chats", "color": "night", "tap": [{ "kind": "text", "args": { "s": "Welcome to the stream!" } }] },
+        { "id": "volume", "label": "Volume", "icon": "speakerHigh", "color": "night", "slider": true, "tap": [{ "kind": "volume", "args": { "by": 0.05 } }] },
+        { "id": "browser", "label": "Browser", "icon": "globe", "color": "night", "tap": [{ "kind": "website", "args": { "url": "https://qa-p1.github.io/yfph/" } }] },
+        { "id": "two_win", "label": "Two windows", "icon": "columns", "color": "night", "tap": [{ "kind": "window", "args": { "place": "left" } }] },
+        { "id": "snip", "label": "Snip", "icon": "crop", "color": "night", "tap": [{ "kind": "keys", "args": { "codes": [227, 225, 22] } }] },
+        { "id": "paste_reply", "label": "Paste reply", "icon": "clipboard", "color": "night", "tap": [{ "kind": "text", "args": { "s": "Thanks for stopping by!" } }] },
+        { "id": "work_folder", "label": "Work folder", "icon": "folder", "color": "mist", "folder": [
+          { "id": "wf_mail", "label": "Mail", "icon": "envelope", "color": "night", "tap": [{ "kind": "website", "args": { "url": "https://mail.example.com" } }] },
+          { "id": "wf_cal", "label": "Calendar", "icon": "calendar", "color": "night", "tap": [{ "kind": "website", "args": { "url": "https://calendar.example.com" } }] }
+        ] },
+        { "id": "lock", "label": "Lock", "icon": "lock", "color": "night", "tap": [{ "kind": "lock", "args": {} }] }
+      ]
+    },
+    {
+      "id": "meeting",
+      "name": "Meeting",
+      "app": "zoom",
+      "buttons": [
+        { "id": "m_mute", "label": "Mute", "icon": "microphoneSlash", "color": "brick", "tap": [{ "kind": "keys", "args": { "codes": [226, 4] } }] },
+        { "id": "m_cam", "label": "Video", "icon": "videoCamera", "color": "cobalt", "tap": [{ "kind": "keys", "args": { "codes": [226, 25] } }] },
+        { "id": "m_hand", "label": "Raise hand", "icon": "handWaving", "color": "sun", "tap": [{ "kind": "keys", "args": { "codes": [226, 28] } }] },
+        { "id": "m_leave", "label": "Leave", "icon": "phoneDisconnect", "color": "night", "tap": [{ "kind": "keys", "args": { "codes": [226, 20] } }] }
+      ]
+    }
+  ]
+}

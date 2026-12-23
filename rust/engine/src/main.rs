@@ -1,7 +1,6 @@
 use std::env;
-use std::fs::OpenOptions;
-use std::path::{Path, PathBuf};
-use std::process::{Command as ProcessCommand, ExitCode};
+use std::path::PathBuf;
+use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use mdns_sd::ServiceDaemon;
@@ -112,86 +111,21 @@ fn run_serve(dir: PathBuf, port: Option<u16>) -> Result<(), String> {
 }
 
 fn run_check() {
-    println!("input: {}", check_input());
-    println!("vcam: {}", check_vcam());
-    println!("vmic: {}", check_vmic());
+    for item in yfph_engine::setup::all_setups() {
+        let key = match item.id() {
+            "camera" => "vcam",
+            "mic" => "vmic",
+            other => other,
+        };
+        let status = match item.state() {
+            yfph_core::model::SetupState::Ok => "ok".to_owned(),
+            yfph_core::model::SetupState::Needed => format!("needs setup ({})", item.why()),
+            yfph_core::model::SetupState::Broken => format!("broken ({})", item.why()),
+        };
+        println!("{key}: {status}");
+    }
     println!("discovery: {}", check_discovery());
     println!("network: {}", check_network());
-}
-
-fn check_input() -> String {
-    #[cfg(target_os = "linux")]
-    {
-        let uinput = Path::new("/dev/uinput");
-        if !uinput.exists() {
-            return "needs setup (uinput device not present)".to_owned();
-        }
-        match OpenOptions::new().write(true).open(uinput) {
-            Ok(_) => "ok".to_owned(),
-            Err(_) => "needs setup (no write permission on /dev/uinput)".to_owned(),
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "needs setup (Accessibility permission checked at runtime)".to_owned()
-    }
-    #[cfg(target_os = "windows")]
-    {
-        "ok".to_owned()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    {
-        "not supported on this platform".to_owned()
-    }
-}
-
-fn check_vcam() -> String {
-    #[cfg(target_os = "linux")]
-    {
-        if Path::new("/sys/module/v4l2loopback").exists() {
-            "ok".to_owned()
-        } else {
-            "needs setup (v4l2loopback module not loaded)".to_owned()
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "needs setup (OBS Virtual Camera extension not detected)".to_owned()
-    }
-    #[cfg(target_os = "windows")]
-    {
-        "needs setup (virtual camera driver not registered)".to_owned()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    {
-        "not supported on this platform".to_owned()
-    }
-}
-
-fn check_vmic() -> String {
-    #[cfg(target_os = "linux")]
-    {
-        match ProcessCommand::new("pactl").arg("--version").output() {
-            Ok(out) if out.status.success() => "ok".to_owned(),
-            _ => "needs setup (pactl not available)".to_owned(),
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if Path::new("/Library/Audio/Plug-Ins/HAL/yfph.driver").exists() {
-            "ok".to_owned()
-        } else {
-            "needs setup (yfph audio driver not installed)".to_owned()
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        "needs setup (VB-Cable not detected)".to_owned()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    {
-        "not supported on this platform".to_owned()
-    }
 }
 
 fn check_discovery() -> String {
