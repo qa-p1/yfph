@@ -89,7 +89,7 @@ class _MulticamScreenState extends ConsumerState<MulticamScreen> {
   Future<void> _tap(CamSource s, String? active) => tryIt(context, () async {
     if (!s.on) {
       if (s.id == screenSource) {
-        await _core.ask('director', {'screen': true});
+        await _core.ask('director', {'with_screen': true});
       } else {
         await _core.run(StartRole(s.id, RoleId.camera, const {}));
       }

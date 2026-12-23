@@ -37,6 +37,15 @@ extension Kept on WidgetRef {
     ...myRole(r).settings,
   };
 
+  /// The same without listening, for what happens on a tap.
+  Map<String, Object?> roleNow(RoleId r) {
+    final s = read(coreProvider).now;
+    return {
+      ...keptNow<Map<String, Object?>>('role.${r.wire}', const {}),
+      ...?s.roles[s.me.id]?[r]?.settings,
+    };
+  }
+
   /// Changes settings of this phone's own role. They are kept for the next time, and change at once
   /// what is on.
   void setRole(RoleId r, Map<String, Object?> patch) {

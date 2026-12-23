@@ -19,7 +19,12 @@ import 'package:yfph/phone/camera/camera_screen.dart';
 import 'package:yfph/phone/deck/deck_edit_screen.dart';
 import 'package:yfph/phone/deck/deck_screen.dart';
 import 'package:yfph/phone/devices/devices_screen.dart';
+import 'package:yfph/phone/draw/draw_screen.dart';
 import 'package:yfph/phone/gamepad/gamepad_screen.dart';
+import 'package:yfph/phone/gamepad/stream_screen.dart';
+import 'package:yfph/phone/screens/extended_screen.dart';
+import 'package:yfph/phone/screens/remote_screen.dart';
+import 'package:yfph/phone/screens/screens_screen.dart';
 import 'package:yfph/phone/home/home_screen.dart';
 import 'package:yfph/phone/jog/jog_screen.dart';
 import 'package:yfph/phone/keyboard/keyboard_screen.dart';
@@ -166,10 +171,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/sound', builder: (_, _) => const SoundScreen()),
       GoRoute(path: '/jog', builder: (_, _) => const JogScreen()),
       GoRoute(path: '/bluetooth', builder: (_, _) => const BluetoothScreen()),
-      GoRoute(
-        path: '/draw',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Drawing tablet', alwaysDark: true),
-      ),
+      GoRoute(path: '/draw', builder: (_, _) => const DrawScreen()),
       GoRoute(
         path: '/gamepad',
         builder: (_, s) => GamepadScreen(layoutId: s.uri.queryParameters['layout'] ?? 'gamepad'),
@@ -183,27 +185,15 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
         path: '/layouts/:id',
         builder: (_, s) => LayoutEditScreen(id: s.pathParameters['id'] ?? 'gamepad'),
       ),
-      GoRoute(
-        path: '/stream',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Game stream', alwaysDark: true),
-      ),
+      GoRoute(path: '/stream', builder: (_, _) => const StreamScreen()),
       GoRoute(path: '/party', builder: (_, _) => const PartyScreen()),
       GoRoute(
         path: '/pads',
         builder: (_, _) => const _PlaceholderScreen(title: 'Music pads', alwaysDark: true),
       ),
-      GoRoute(
-        path: '/screens',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Second screen'),
-      ),
-      GoRoute(
-        path: '/extended',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Monitor', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/remote',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Control the PC', alwaysDark: true),
-      ),
+      GoRoute(path: '/screens', builder: (_, _) => const ScreensScreen()),
+      GoRoute(path: '/extended', builder: (_, _) => const ExtendedScreen()),
+      GoRoute(path: '/remote', builder: (_, _) => const RemoteScreen()),
       GoRoute(
         path: '/wall',
         builder: (_, _) => const _PlaceholderScreen(title: 'Wall and frame'),

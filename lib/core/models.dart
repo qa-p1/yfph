@@ -1181,6 +1181,58 @@ final class MoveInput extends InputEvent {
   WireMessage toWire() => InMoveMessage(dx: dx, dy: dy);
 }
 
+/// Puts the pointer on a point of the picture this phone looks at, 0 to 1 both ways.
+final class PointInput extends InputEvent {
+  const PointInput(this.x, this.y, {required this.on});
+  final double x;
+  final double y;
+
+  /// The stream, like `remote`.
+  final String on;
+  @override
+  WireMessage toWire() => InPointMessage(x: x, y: y, on: on);
+}
+
+/// A pen above or on a point of the picture.
+final class PenInput extends InputEvent {
+  const PenInput(
+    this.x,
+    this.y, {
+    required this.on,
+    this.pressure = 0,
+    this.tiltX = 0,
+    this.tiltY = 0,
+    this.eraser = false,
+    this.down = false,
+    this.near = true,
+  });
+  final double x;
+  final double y;
+  final String on;
+  final double pressure;
+
+  /// Degrees to the right.
+  final double tiltX;
+
+  /// Degrees towards the person.
+  final double tiltY;
+  final bool eraser;
+  final bool down;
+  final bool near;
+  @override
+  WireMessage toWire() => InPenMessage(
+    x: x,
+    y: y,
+    on: on,
+    p: pressure,
+    tx: tiltX,
+    ty: tiltY,
+    e: eraser,
+    d: down,
+    n: near,
+  );
+}
+
 final class ScrollInput extends InputEvent {
   const ScrollInput(this.dx, this.dy);
   final double dx;
@@ -1295,6 +1347,22 @@ sealed class WireMessage {
       'in.move' => InMoveMessage(
         dx: (json['dx'] as num?)?.toDouble() ?? 0,
         dy: (json['dy'] as num?)?.toDouble() ?? 0,
+      ),
+      'in.point' => InPointMessage(
+        x: (json['x'] as num?)?.toDouble() ?? 0,
+        y: (json['y'] as num?)?.toDouble() ?? 0,
+        on: json['on'] as String? ?? '',
+      ),
+      'in.pen' => InPenMessage(
+        x: (json['x'] as num?)?.toDouble() ?? 0,
+        y: (json['y'] as num?)?.toDouble() ?? 0,
+        on: json['on'] as String? ?? '',
+        p: (json['p'] as num?)?.toDouble() ?? 0,
+        tx: (json['tx'] as num?)?.toDouble() ?? 0,
+        ty: (json['ty'] as num?)?.toDouble() ?? 0,
+        e: json['e'] == true,
+        d: json['d'] == true,
+        n: json['n'] == true,
       ),
       'in.scroll' => InScrollMessage(
         dx: (json['dx'] as num?)?.toDouble() ?? 0,
@@ -1592,6 +1660,67 @@ final class InMoveMessage extends WireMessage {
   bool operator ==(Object other) => other is InMoveMessage && other.dx == dx && other.dy == dy;
   @override
   int get hashCode => Object.hash(dx, dy);
+}
+
+final class InPointMessage extends WireMessage {
+  const InPointMessage({required this.x, required this.y, required this.on});
+  final double x;
+  final double y;
+  final String on;
+  @override
+  String get tag => 'in.point';
+  @override
+  Map<String, Object?> toJson() => {'t': tag, 'x': x, 'y': y, 'on': on};
+  @override
+  bool operator ==(Object other) =>
+      other is InPointMessage && other.x == x && other.y == y && other.on == on;
+  @override
+  int get hashCode => Object.hash(x, y, on);
+}
+
+final class InPenMessage extends WireMessage {
+  const InPenMessage({
+    required this.x,
+    required this.y,
+    required this.on,
+    this.p = 0,
+    this.tx = 0,
+    this.ty = 0,
+    this.e = false,
+    this.d = false,
+    this.n = false,
+  });
+  final double x;
+  final double y;
+  final String on;
+  final double p;
+  final double tx;
+  final double ty;
+  final bool e;
+  final bool d;
+  final bool n;
+  @override
+  String get tag => 'in.pen';
+  @override
+  Map<String, Object?> toJson() => {
+    't': tag,
+    'x': x,
+    'y': y,
+    'on': on,
+    'p': p,
+    'tx': tx,
+    'ty': ty,
+    'e': e,
+    'd': d,
+    'n': n,
+  };
+  @override
+  bool operator ==(Object other) =>
+      other is InPenMessage &&
+      (other.x, other.y, other.on, other.p, other.tx, other.ty, other.e, other.d, other.n) ==
+          (x, y, on, p, tx, ty, e, d, n);
+  @override
+  int get hashCode => Object.hash(x, y, on, p, tx, ty, e, d, n);
 }
 
 final class InScrollMessage extends WireMessage {

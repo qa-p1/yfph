@@ -89,4 +89,16 @@ Map<String, Answer> fakeAnswers() => {
     ],
   },
   'apps.open': (_) => const {},
+  'screens.list': (_) => const {
+    'asks': false,
+    'displays': [
+      {'id': '1', 'name': 'Desk PC', 'x': 0, 'y': 0, 'width': 1920, 'height': 1080, 'main': true},
+    ],
+    'windows': [
+      {'id': 'w1', 'app': 'Discord', 'title': 'Team chat', 'width': 1200, 'height': 800},
+      {'id': 'w2', 'app': 'Music player', 'title': 'Evening mix', 'width': 900, 'height': 700},
+      {'id': 'w3', 'app': 'System monitor', 'title': 'Processes', 'width': 900, 'height': 700},
+    ],
+  },
+  'clip.picture': (_) => const {},
 };

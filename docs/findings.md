@@ -61,7 +61,7 @@ the spec's platform tables.
 - **Screens:** The first modules for D1, D2 and D5 were stand-ins and are replaced, see `docs/progress/D.md`.
 - **Wayland helper:** `libpipewire` is missing on some desktops, and an engine linked to it would not start
   there. So only the small program `yfph-screen` links to it. It passes pictures through shared memory.
-- **Virtual Display Driver (Windows, MIT):** takes UTF-16 commands on `\\\\.\pipe\MTTVirtualDisplayPipe`, one for
+- **Virtual Display Driver (Windows, MIT):** takes UTF-16 commands on `\\.\pipe\MTTVirtualDisplayPipe`, one for
   each connection: `PING`, `SETDISPLAYCOUNT n`, `RELOAD_DRIVER` (read in its `Driver.cpp`). WinGet has it as
   `VirtualDrivers.Virtual-Display-Driver`.
 - **`CGVirtualDisplay` (macOS):** private, so every class is looked up while running and a Mac without it

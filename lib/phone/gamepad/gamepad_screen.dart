@@ -105,9 +105,12 @@ class _Top extends ConsumerWidget {
 /// The controls alone, live: they turn the gamepad role on while they are shown. Also lies on top of
 /// a streamed game.
 class PadControls extends ConsumerStatefulWidget {
-  const PadControls({super.key, required this.layoutId});
+  const PadControls({super.key, required this.layoutId, this.onPicture = false});
 
   final String layoutId;
+
+  /// Lies on a game: lets it shine through and leaves the top to the page.
+  final bool onPicture;
 
   @override
   ConsumerState<PadControls> createState() => _PadControlsState();
@@ -245,7 +248,7 @@ class _PadControlsState extends ConsumerState<PadControls> with WidgetsBindingOb
     final mic = const {RoleRun.on, RoleRun.starting}.contains(ref.myRole(RoleId.mic).run);
     ref.listen(keptProvider.select((s) => s['pad.tilt']), (_, _) => _sensors());
     final deg = _steer.round();
-    return Stack(
+    final controls = Stack(
       children: [
         PadSurface(
           layout: layout,
@@ -262,23 +265,25 @@ class _PadControlsState extends ConsumerState<PadControls> with WidgetsBindingOb
               _steer = 0;
             });
           },
-          chips: _Chips(
-            chips: [
-              (
-                Ph.deviceRotate,
-                tilt ? 'Tilt aim on' : 'Tilt aim',
-                tilt,
-                () => ref.keep('pad.tilt', !tilt),
-              ),
-              (Ph.vibrate, 'Vibration', shake, () => ref.keep('pad.vibration', !shake)),
-              (
-                mic ? Ph.microphone : Ph.microphoneSlash,
-                'Chat mic',
-                mic,
-                () => unawaited(_mic(!mic)),
-              ),
-            ],
-          ),
+          chips: widget.onPicture
+              ? const SizedBox.shrink()
+              : _Chips(
+                  chips: [
+                    (
+                      Ph.deviceRotate,
+                      tilt ? 'Tilt aim on' : 'Tilt aim',
+                      tilt,
+                      () => ref.keep('pad.tilt', !tilt),
+                    ),
+                    (Ph.vibrate, 'Vibration', shake, () => ref.keep('pad.vibration', !shake)),
+                    (
+                      mic ? Ph.microphone : Ph.microphoneSlash,
+                      'Chat mic',
+                      mic,
+                      () => unawaited(_mic(!mic)),
+                    ),
+                  ],
+                ),
         ),
         if (_hasWheel)
           Align(
@@ -298,6 +303,12 @@ class _PadControlsState extends ConsumerState<PadControls> with WidgetsBindingOb
           ),
       ],
     );
+    return widget.onPicture
+        ? Padding(
+            padding: const EdgeInsets.only(top: 56),
+            child: Opacity(opacity: 0.88, child: controls),
+          )
+        : controls;
   }
 }
 

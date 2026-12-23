@@ -17,6 +17,7 @@ export 'preset_tile.dart';
 export 'qr_card.dart';
 export 'role_card.dart';
 export 'roles.dart';
+export 'sample_desktop.dart';
 export 'sample_picture.dart';
 export 'setup_card.dart';
 export 'swatch_picker.dart';

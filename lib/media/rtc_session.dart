@@ -347,6 +347,18 @@ class RtcReceiver extends _Link {
     }
   }
 
+  /// How many pictures a second arrive, once the system knows.
+  Future<int?> videoFps() async {
+    try {
+      for (final r in await _pc?.getStats() ?? const <StatsReport>[]) {
+        if (r.type == 'inbound-rtp' && r.values['kind'] == 'video') {
+          return (r.values['framesPerSecond'] as num?)?.round();
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   @override
   Future<void> stop() async {
     if (!_closed) onStream?.call(null);

@@ -13,6 +13,7 @@ import 'package:yfph/media/care.dart';
 import 'package:yfph/media/mic_sender.dart';
 import 'package:yfph/media/pad_sender.dart';
 import 'package:yfph/media/phone_audio.dart';
+import 'package:yfph/media/screen_player.dart';
 import 'package:yfph/media/sound_player.dart';
 
 /// All hardware of this phone that a computer can use. Null on computers and with made-up devices.
@@ -37,7 +38,8 @@ class PhoneMedia with WidgetsBindingObserver {
     mic = MicSender(core, audio: audio, headphones: this.system.headphones);
     sound = SoundPlayer(core, audio: audio);
     pad = PadSender(core);
-    [camera, mic, sound, pad].forEach(core.addDriver);
+    screens = {for (final r in screenStreams.keys) r: ScreenPlayer(core, r)};
+    [camera, mic, sound, pad, ...screens.values].forEach(core.addDriver);
   }
 
   final RealCore core;
@@ -46,6 +48,9 @@ class PhoneMedia with WidgetsBindingObserver {
   late final MicSender mic;
   late final SoundPlayer sound;
   late final PadSender pad;
+
+  /// The screens of the computer, by the role that shows them.
+  late final Map<RoleId, ScreenPlayer> screens;
 
   /// Why the picture is smaller than asked for, or null.
   final ValueNotifier<String?> careNotice = ValueNotifier(null);
