@@ -12,6 +12,7 @@ import 'package:yfph/desk/input/pc_input_screen.dart';
 import 'package:yfph/desk/pair/pc_pair_screen.dart';
 import 'package:yfph/desk/settings/pc_settings_screen.dart';
 import 'package:yfph/desk/sound/pc_sound_screen.dart';
+import 'package:yfph/phone/avatar/avatar_screen.dart';
 import 'package:yfph/phone/camera/camera_look_screen.dart';
 import 'package:yfph/phone/camera/camera_screen.dart';
 import 'package:yfph/phone/deck/deck_edit_screen.dart';
@@ -21,14 +22,19 @@ import 'package:yfph/phone/home/home_screen.dart';
 import 'package:yfph/phone/keyboard/keyboard_screen.dart';
 import 'package:yfph/phone/main/main_screen.dart';
 import 'package:yfph/phone/mic/mic_screen.dart';
+import 'package:yfph/phone/multicam/multicam_screen.dart';
 import 'package:yfph/phone/pair/pair_screen.dart';
 import 'package:yfph/phone/presets/meeting_screen.dart';
 import 'package:yfph/phone/presets/preset_edit_screen.dart';
 import 'package:yfph/phone/presets/presets_screen.dart';
+import 'package:yfph/phone/prompter/prompter_screen.dart';
 import 'package:yfph/phone/roles/roles_screen.dart';
 import 'package:yfph/phone/settings/settings_screen.dart';
 import 'package:yfph/phone/slides/slides_screen.dart';
+import 'package:yfph/phone/sound/sound_screen.dart';
+import 'package:yfph/phone/soundboard/soundboard_screen.dart';
 import 'package:yfph/phone/touchpad/touchpad_screen.dart';
+import 'package:yfph/phone/voice/voice_screen.dart';
 
 /// All phone routes defined by docs/plan.md.
 const phoneRoutes = <String>[
@@ -129,22 +135,13 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/slides', builder: (_, _) => const SlidesScreen()),
       GoRoute(path: '/devices', builder: (_, _) => const DevicesScreen()),
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
-      GoRoute(
-        path: '/multicam',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Multi-camera', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/prompter',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Teleprompter', alwaysDark: true),
-      ),
+      GoRoute(path: '/multicam', builder: (_, _) => const MulticamScreen()),
+      GoRoute(path: '/prompter', builder: (_, _) => const PrompterScreen()),
       GoRoute(
         path: '/scan',
         builder: (_, _) => const _PlaceholderScreen(title: 'Document camera', alwaysDark: true),
       ),
-      GoRoute(
-        path: '/avatar',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Avatar', alwaysDark: true),
-      ),
+      GoRoute(path: '/avatar', builder: (_, _) => const AvatarScreen()),
       GoRoute(
         path: '/watch',
         builder: (_, _) => const _PlaceholderScreen(title: 'Watch', alwaysDark: true),
@@ -153,22 +150,13 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
         path: '/shoot',
         builder: (_, _) => const _PlaceholderScreen(title: 'Shoot', alwaysDark: true),
       ),
-      GoRoute(
-        path: '/voice',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Voice changer', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/soundboard',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Soundboard', alwaysDark: true),
-      ),
+      GoRoute(path: '/voice', builder: (_, _) => const VoiceScreen()),
+      GoRoute(path: '/soundboard', builder: (_, _) => const SoundboardScreen()),
       GoRoute(
         path: '/dictate',
         builder: (_, _) => const _PlaceholderScreen(title: 'Dictate', alwaysDark: true),
       ),
-      GoRoute(
-        path: '/sound',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Sound'),
-      ),
+      GoRoute(path: '/sound', builder: (_, _) => const SoundScreen()),
       GoRoute(
         path: '/jog',
         builder: (_, _) => const _PlaceholderScreen(title: 'Jog wheel', alwaysDark: true),

@@ -3,6 +3,7 @@
 pub mod linux;
 pub mod macos;
 pub mod windows;
+pub mod windows10;
 
 use thiserror::Error;
 

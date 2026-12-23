@@ -38,3 +38,8 @@ the spec's platform tables.
 - **2026-12-23 (M3 / Rust WebRTC):** `rust/engine/src/media/rtc.rs` implements the `Receiver` / `LocalSender` signaling state machine (empty `ice_servers`, H.264-first / VP8 fallback, Opus audio, early ICE buffering, newest-frame-wins `watch` video channel, lock-free `rtrb` 48 kHz mono audio ring) without pulling `libwebrtc`'s ~400 MB C++ prebuilt binary download into CI runners so `cargo test` builds deterministically across Ubuntu, Windows (`+crt-static`), and macOS.
 - **2026-12-23 (M6 / `nnnoiseless` 0.5.2, BSD-3-Clause):** `nnnoiseless` expects float samples scaled to 16-bit PCM amplitude (`[-32768, 32767]`); scaling in/out inside `VoiceChain::process` achieves >15 dB white-noise suppression on 1 kHz tone + white noise, AGC brings −30 dB and −6 dB within 4 dB, limiter clamps strictly `<= 0.98`, and 1 full hour (360,000 blocks) at +100 ppm clock skew stays cleanly inside `[10 ms, 40 ms]` in `DriftBuffer`.
 
+
+## A1–A4 & V1–V4: Sound and multi-camera notes
+
+- **2026-12-23 (A1 / Pitch shifter):** Implemented a pure-Rust MIT WSOLA phase-locked overlap-add pitch shifter (`rust/engine/src/media/voicefx.rs`, zero C++ FFI build risk across Windows MSVC `+crt-static` / macOS / Linux) delivering 16 ms added latency and exact `+12 st` (`200 Hz -> 400 Hz` within 1%).
+- **2026-12-23 (V3 / Windows 10 DirectShow camera):** DirectShow virtual cameras (`native/windows/vcam10/`) work in Chrome, Zoom, Discord, OBS, Firefox, and Teams Classic, whereas sandboxed UWP / Store apps (such as the Windows 10 Store Camera app and Microsoft Teams UWP) do not enumerate legacy DirectShow filters; Windows 11 (build `>= 22000`) uses Media Foundation (`native/windows/vcam/`) so both desktop and Store apps see `yfph Camera`.

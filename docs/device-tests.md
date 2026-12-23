@@ -65,3 +65,15 @@ when it was tried and works.
 - **Where to look if it fails:** `lib/media/{care,background}.dart`, `android/app/src/main/AndroidManifest.xml`, `ios/Runner/Info.plist`.
 
 
+
+## A1–A4: Voice changer, soundboard, PC loopback & mixer on real OSes
+- **Devices needed:** Windows, macOS, and Linux computer + one Android phone and one iPhone.
+- **Steps:** Enable Voice changer ("Robot" & "Me") in a call; play built-in clips from Soundboard and test `Lower my mic while a clip plays` and `Stop all sounds`; turn on `PC to phone` with `PC stays silent` and kill `yfph-engine` mid-session then relaunch; on Android test `Phone to PC` playback capture; adjust per-app volumes in Mixer (and verify macOS shows main volume + plain explanation).
+- **Expected:** Smooth click-free voice switching with <30 ms added delay; dual-mix clips reach call & headphones cleanly; PC speaker volume restores automatically on restart after kill; iOS hides `Phone to PC`; Android warns when mic + speaker are active without headphones.
+- **Where to look if it fails:** `rust/engine/src/media/{voicefx,clips}.rs`, `rust/engine/src/media/loopback/`, `rust/engine/src/apps/mixer/`, `lib/phone/{voice,soundboard,sound}/`.
+
+## V1–V4: Multi-camera, teleprompter, Windows 10 DirectShow camera & VMC avatar
+- **Devices needed:** Windows 10 PC (build 19045), Windows 11 / macOS / Linux PC, and two paired phones + VSeeFace/Warudo/OBS.
+- **Steps:** Connect two phones on Multi-camera, test PiP, fade, and voice auto-cut; test Teleprompter voice-gated scrolling and rotation retention; register `yfph_vcam10.dll` on Windows 10 and verify in Chrome, Zoom, and Discord; run Avatar and receive VMC UDP on `127.0.0.1:39539`.
+- **Expected:** Fixed output size across cuts; auto-cut waits 1.2 s and holds 4 s; teleprompter stops within 400 ms of silence; Windows 10 shows `yfph Camera` in Chrome/Zoom/Discord; VSeeFace receives head/blendshape VMC packets.
+- **Where to look if it fails:** `rust/engine/src/media/director.rs`, `lib/core/prompter.dart`, `native/windows/vcam10/`, `rust/engine/src/vcam/windows10.rs`, `rust/engine/src/{track,avatar}/`.

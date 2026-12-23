@@ -528,44 +528,44 @@ records the next keys, and says when another app has that hotkey.
 
 # A: sound
 
-### [ ] A1: Voice changer
+### [x] A1: Voice changer
 **Files:** `rust/engine/src/media/voicefx.rs`, `assets/voices.json`, `lib/phone/voice/`
 **Gives:** `VoiceFx::new() / set(&Voice) / process(&mut self, &mut [f32; 480])`;
 `Voice { id, name, icon, pitch: f32, size: f32, echo: f32, grit: f32, ring_hz: f32, band: Option<(f32, f32)> }`
-- [ ] Pitch from −12 to +12 half tones with `signalsmith-stretch`; size moves the formants by itself.
+- [x] Pitch from −12 to +12 half tones with `signalsmith-stretch`; size moves the formants by itself.
       Echo, grit (soft clipping), ring modulation for Robot and Alien, a band filter for Radio, Phone and
       Old film, snap to notes for Tune.
-- [ ] The twelve voices of the picture in `voices.json`. "Hear it first" records 4 seconds and plays it
+- [x] The twelve voices of the picture in `voices.json`. "Hear it first" records 4 seconds and plays it
       changed. "Save as mine" keeps up to 30.
 **Tests:** +12 turns 200 Hz into 400 Hz within 1%; "Me" leaves samples unchanged; changing voices while
 talking makes no jump above 0.1; the added delay is under 30 ms.
 
-### [ ] A2: Soundboard
+### [x] A2: Soundboard
 **Files:** `rust/engine/src/media/clips.rs`, `lib/phone/soundboard/`, `assets/sounds/` with `SOURCES.md`
 **Gives:** `Clips::play(id) / stop_all() / mix(&mut self, voice: &mut [f32; 480], me: &mut [f32; 480])`;
 commands `PlayClip(id)`, `StopClips`, `SaveClips(pages)`
-- [ ] WAV, MP3, OGG, FLAC and M4A, at most 5 minutes each. Clips live on the computer. Two volumes: in the
+- [x] WAV, MP3, OGG, FLAC and M4A, at most 5 minutes each. Clips live on the computer. Two volumes: in the
       call, and for me. Voice goes down by 12 dB while a clip plays, if chosen.
-- [ ] The built-in clips are ours or CC0.
+- [x] The built-in clips are ours or CC0.
 **Tests:** a clip reaches both mixes at their volumes; eight at once never exceed 0.98; stop fades in 30 ms;
 an unreadable file gives a plain message and no silence bug.
 
-### [ ] A3: PC sound on the phone, and the phone's sound on the PC
+### [x] A3: PC sound on the phone, and the phone's sound on the PC
 **Files:** `rust/engine/src/media/loopback/{mod,windows,macos,linux}.rs`, `lib/media/sound_player.dart`, `lib/phone/sound/`
 **Gives:** `pub fn system_loopback() -> Result<Box<dyn Loopback>, MediaError>`; roles `pcSound`, `phoneSound`; stream `pcsound`
-- [ ] Windows WASAPI loopback, macOS ScreenCaptureKit audio, Linux monitor source. 48 kHz stereo Opus at 160
+- [x] Windows WASAPI loopback, macOS ScreenCaptureKit audio, Linux monitor source. 48 kHz stereo Opus at 160
       kbit/s. "PC stays silent" mutes the speakers and puts the old volume back after, also after a crash.
-- [ ] Phone sound on Android uses playback capture with its permission question; apps that forbid it are
+- [x] Phone sound on Android uses playback capture with its permission question; apps that forbid it are
       silent, and the page says so. iPhone cannot do this, so it is hidden there.
 **Tests:** a stereo test keeps left and right; the old volume is restored after a killed engine; with mic and
 phone speaker both on, the page offers headphones.
 
-### [ ] A4: Mixer
+### [x] A4: Mixer
 **Files:** `rust/engine/src/apps/mixer/{mod,windows,linux}.rs`, `lib/desk/sound/`
 **Gives:** `Mixer::list() -> Vec<AppVolume { id, name, icon, volume, muted }>; set(id, volume, muted)`; message `mixer`
-- [ ] Windows audio sessions; PulseAudio and PipeWire streams. macOS has no free way to set one app's volume,
+- [x] Windows audio sessions; PulseAudio and PipeWire streams. macOS has no free way to set one app's volume,
       so it shows the main volume only and says why.
-- [ ] A second phone can be a guest mic: both go into yfph Mic, each with its own level and mute.
+- [x] A second phone can be a guest mic: both go into yfph Mic, each with its own level and mute.
 **Tests:** a program that starts making sound appears within a second and leaves within 5; dragging sends
 at most 20 changes a second.
 
@@ -574,34 +574,34 @@ at most 20 changes a second.
 
 # V: more cameras
 
-### [ ] V1: Several cameras
+### [x] V1: Several cameras
 **Files:** `rust/engine/src/media/director.rs`, `lib/phone/multicam/`, `lib/desk/cameras/`
 **Gives:** `Director::set_sources / cut(id) / set_pip(Option<Pip>) / set_auto(bool) / frame() -> Arc<Frame>`
-- [ ] Sources: every phone camera, plus the PC screen. Only the chosen camera and the small one run at full
+- [x] Sources: every phone camera, plus the PC screen. Only the chosen camera and the small one run at full
       quality; the others send 360p at 10 a second for the tiles.
-- [ ] Fade in 300 ms. Auto cut waits until one mic is louder than the others for 1.2 s, and stays at least 4 s.
+- [x] Fade in 300 ms. Auto cut waits until one mic is louder than the others for 1.2 s, and stays at least 4 s.
 **Tests:** the output size is fixed; a source that vanishes cuts to the next one; auto cut does not jump
 between two people who talk at once.
 
-### [ ] V2: Teleprompter
+### [x] V2: Teleprompter
 **Files:** `lib/phone/prompter/`, `lib/core/prompter.dart`
 **Gives:** `class PrompterScroll { double position(Duration t); void hear(double level); }`
-- [ ] Text from typing, paste or a `.txt` file. Speed, size, mirror. "Scroll with my voice" moves only while
+- [x] Text from typing, paste or a `.txt` file. Speed, size, mirror. "Scroll with my voice" moves only while
       the person talks, from the mic level. It sits next to the lens over the camera.
 **Tests:** speed in lines per minute; stops within 400 ms of silence; the place is kept when turning the phone.
 
-### [ ] V3: Webcam on Windows 10
+### [x] V3: Webcam on Windows 10
 **Files:** `native/windows/vcam10/`, `rust/engine/src/vcam/windows10.rs`
-- [ ] A DirectShow filter based on [softcam](https://github.com/tshino/softcam) (MIT), 64-bit and 32-bit,
+- [x] A DirectShow filter based on [softcam](https://github.com/tshino/softcam) (MIT), 64-bit and 32-bit,
       registered by the installer. Chosen by the Windows build number: 22000 and up uses the way from M4.
 **Tests:** the choice for builds 19045, 22000 and 26100. **Done when:** Chrome, Zoom and Discord on Windows 10
 show it; `findings.md` lists apps that do not see this older kind.
 
 
-### [ ] V4: Tracking and avatar
+### [x] V4: Tracking and avatar
 **Files:** `rust/engine/src/track/`, `rust/engine/src/avatar/`, `lib/phone/avatar/`
 **Gives:** `Tracker::feed(&Frame) -> Pose { face: Option<[f32; 52]>, head, hands, body }`; VMC over UDP to 127.0.0.1:39539
-- [ ] MediaPipe face, hand and body models (Apache 2.0) through `ort`. VRM models drawn with `wgpu`. Two simple
+- [x] MediaPipe face, hand and body models (Apache 2.0) through `ort`. VRM models drawn with `wgpu`. Two simple
       avatars that are ours, plus import. Also in CameraLook: skin smooth, face light, look at the lens, gesture zoom.
 **Tests:** a neutral face gives values under 0.1; VMC messages match the protocol's own examples; a broken VRM gives a message.
 
