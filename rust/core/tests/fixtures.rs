@@ -345,10 +345,11 @@ fn forward_compat_and_optional_field_omission() {
         battery: None,
         charging: false,
         hot: false,
+        cable: false,
     };
     assert_eq!(
         serde_json::to_value(&phone).expect("encode Phone"),
-        json!({ "t": "phone", "charging": false, "hot": false })
+        json!({ "t": "phone", "charging": false, "hot": false, "cable": false })
     );
 
     let ice = Message::RtcIce {

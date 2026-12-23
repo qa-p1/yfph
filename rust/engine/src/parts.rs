@@ -9,7 +9,7 @@ use crate::gamepad::Pad;
 use crate::media::host::Parts;
 use crate::media::peer::PeerOptions;
 
-/// The folder with models, sounds and backgrounds that ships with the app.
+/// The folder with sounds and backgrounds that ships with the app.
 pub fn assets_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("YFPH_ASSETS") {
         return PathBuf::from(d);
@@ -36,6 +36,33 @@ pub fn assets_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("assets"))
 }
 
+/// Every model that ships with the app.
+pub const MODELS: &[&str] = &[
+    "body_points.onnx",
+    "face.onnx",
+    "face_moves.onnx",
+    "face_points.onnx",
+    "hand_points.onnx",
+    "palm.onnx",
+    "person.onnx",
+    "person_wide.onnx",
+    "sounds.onnx",
+];
+
+/// The models that look and listen. Only computers need them, so they lie beside the engine and not
+/// among the files that phones get, too.
+pub fn models_dir() -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let here = exe.parent().map(PathBuf::from).unwrap_or_default();
+    let places = [
+        assets_dir().join("models"),
+        here.join("models"),
+        here.join("../Resources/models"),
+    ];
+    let there = places.iter().find(|p| p.is_dir());
+    there.unwrap_or(&places[1]).clone()
+}
+
 pub fn system_parts() -> Parts {
     let assets = assets_dir();
     Parts {
@@ -47,7 +74,7 @@ pub fn system_parts() -> Parts {
         extra: Arc::new(crate::media::screen::extra::system_extra),
         place: Arc::new(crate::media::screen::place_of),
         mic_used_by: Arc::new(crate::vmic::used_by),
-        models: assets.join("models"),
+        models: models_dir(),
         backgrounds: vec![assets.join("backgrounds")],
         sounds: assets.join("sounds"),
         peer: PeerOptions::default(),

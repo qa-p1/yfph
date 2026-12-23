@@ -42,14 +42,21 @@ the spec's platform tables.
 ## A1–A4 & V1–V4: Sound and multi-camera notes
 
 - **2026-12-23 (A1 / Pitch shifter):** Implemented a pure-Rust MIT WSOLA phase-locked overlap-add pitch shifter (`rust/engine/src/media/voicefx.rs`, zero C++ FFI build risk across Windows MSVC `+crt-static` / macOS / Linux) delivering 16 ms added latency and exact `+12 st` (`200 Hz -> 400 Hz` within 1%).
-- **2026-12-23 (V3 / Windows 10 DirectShow camera):** DirectShow virtual cameras (`native/windows/vcam10/`) work in Chrome, Zoom, Discord, OBS, Firefox, and Teams Classic, whereas sandboxed UWP / Store apps (such as the Windows 10 Store Camera app and Microsoft Teams UWP) do not enumerate legacy DirectShow filters; Windows 11 (build `>= 22000`) uses Media Foundation (`native/windows/vcam/`) so both desktop and Store apps see `yfph Camera`.
+- **2026-12-23 (V3 / Windows 10 DirectShow camera):** DirectShow virtual cameras (`native/windows/vcam/`, which holds both) work in Chrome, Zoom, Discord, OBS, Firefox, and Teams Classic, whereas sandboxed UWP / Store apps (such as the Windows 10 Store Camera app and Microsoft Teams UWP) do not enumerate legacy DirectShow filters; Windows 11 (build `>= 22000`) uses Media Foundation (`native/windows/vcam/`) so both desktop and Store apps see `yfph Camera`.
 
-## K1: USB cable transport matrix
+## The cable
 
-| Phone | Computer OS | Supported USB modes |
+| Phone | What to do | What happens |
 |---|---|---|
-| **Android** | Windows / Linux / macOS | USB tethering (`usb0` / `rndis0` / `192.168.42.*`) preferred automatically as `"USB"`; fallback `adb reverse` control + WebRTC TCP media tunnel when USB debugging is enabled |
-| **iPhone / iPad** | macOS / Windows / Linux | USB Personal Hotspot (`172.20.10.*`) preferred automatically as `"USB"`; Apple `usbmuxd` (`/var/run/usbmuxd` on macOS/Linux, `127.0.0.1:27015` on Windows with Apple Mobile Device Support) for tunnel forwarding |
+| Android | Share the connection over USB | The usual link, over the addresses of the cable, which go first. |
+| Android with USB debugging, and `adb` on the computer | Plug it in | Nothing is shared and no network is needed: `adb` opens a door on the phone (port 47119) for the link, and one for each picture and sound, which then go over TCP. |
+| iPhone, iPad | Turn on Personal Hotspot | The usual link, over 172.20.10.x. |
+
+- An iPhone could also be reached through Apple's own USB service, but there the computer has to call the phone, and an app that is not
+  open does not answer. So it is not offered.
+- yfph speaks to `adb` itself (its text protocol on port 5037) and brings no part of it along.
+- **Pulling the cable** in the test: the camera is back over the network after 0.2 seconds, and the call kept its camera (`tests/cable.rs`).
+  The spec allows 3 seconds.
 
 ## Additional Rust dependencies (beyond `docs/architecture.md`)
 
@@ -220,3 +227,21 @@ the spec's platform tables.
 - **Android** plays through `AudioTrack`, because its newer way (AAudio) needs Android 8, and old phones are good speakers. **iPhone** plays through `cpal`
   (Apache 2.0), which the computer's part uses too. `jni-sys` 0.4 (MIT or Apache 2.0) lets Java call the Rust part.
 - A phone alone still hears the computer as in a call, which is quicker.
+
+## When things go wrong, and what it costs
+
+- **Broken links:** a test breaks the link 120 times in a minute at random moments while a key and a mouse button are held down. Nothing stayed
+  pressed, the webcam, mic and keyboard came back each time, and other apps saw one camera of one size (`tests/media.rs`, `YFPH_CHAOS=60`).
+- **Nothing on:** the engine takes 0.7 % of one core (Xeon at 2.1 GHz, Linux), and the app 0.0 %. Try it with `dart run tool/measure.dart --idle`.
+- **Webcam in 1080p at 30 pictures a second** on the same processor: unpacking takes 4.6 ms a picture, so about 14 % of a core. A phone that stands
+  upright needs 9.2 ms more, for turning and for the soft sides. It was 15.1 ms before the picture was made smaller first and turned then. That
+  is over the 25 % of the plan, and only then. (`cargo run --example speed`)
+- **Not measured:** everything in the Speed table that needs a real phone. The steps are in `docs/device-tests.md`, R2.
+
+## Packages
+
+- **Found by starting the finished package:** the models for faces, hands and sounds were only found when yfph ran from its source folder, and the
+  command line looked for the running yfph in another folder than the app. `tool/smoke.py` now checks both on every system.
+- **Linux** is built on Ubuntu 22.04, the oldest that GitHub has, so that it runs on everything as new.
+- **Windows:** only the camera and the rule for the firewall need an administrator. The installer asks for that once, and a no is fine.
+- `appimagetool` 1.9.1 and its runtime (MIT) make the AppImage. They are checked by their sums and are not part of yfph, but for the runtime.

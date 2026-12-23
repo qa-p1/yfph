@@ -1,6 +1,5 @@
 //! Integration tests for Groups G (Gamepad, Overlay/Slides) and K (USB cable, Stats/Power, CLI).
 
-use std::net::{IpAddr, Ipv4Addr};
 use std::time::{Duration, Instant};
 
 use yfph_core::model::{DeviceKind, Me, RoleId};
@@ -17,7 +16,6 @@ use yfph_engine::input::RecordingInput;
 use yfph_engine::ipc::IpcServer;
 use yfph_engine::session::{Session, SessionConfig};
 use yfph_engine::stats::StatsSampler;
-use yfph_engine::usb::{is_usb_interface, CandidateLink, LinkSelector, LinkVia};
 
 #[test]
 fn g1_gamepad_drops_late_packets_timeout_releases_xbox_bits_and_keymap() {
@@ -80,52 +78,6 @@ fn g1_gamepad_drops_late_packets_timeout_releases_xbox_bits_and_keymap() {
     assert!(kpad.held_keys().contains(&0x07)); // D
     kpad.set(&PadState::neutral());
     assert!(kpad.held_keys().is_empty());
-}
-
-#[test]
-fn k1_usb_preferred_over_wifi_and_unplug_falls_back_under_3s() {
-    let t0 = Instant::now();
-    assert!(is_usb_interface(
-        "usb0",
-        IpAddr::V4(Ipv4Addr::new(192, 168, 42, 129))
-    ));
-    assert!(!is_usb_interface(
-        "wlan0",
-        IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20))
-    ));
-
-    let wifi = CandidateLink {
-        interface: "wlan0".to_string(),
-        addr: IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20)),
-        port: 47110,
-        via: LinkVia::Wifi,
-        reachable: true,
-    };
-    let usb = CandidateLink {
-        interface: "usb0".to_string(),
-        addr: IpAddr::V4(Ipv4Addr::new(192, 168, 42, 129)),
-        port: 47110,
-        via: LinkVia::Usb,
-        reachable: true,
-    };
-
-    let mut sel = LinkSelector::new();
-    let chosen = sel
-        .choose(&[wifi.clone(), usb.clone()], t0)
-        .expect("chosen");
-    assert_eq!(chosen.via, LinkVia::Usb);
-    assert_eq!(chosen.via.display_label(), "USB");
-
-    // Unplug cable -> falls back to Wi-Fi well inside 3 seconds
-    let (next, elapsed) = sel
-        .on_usb_unplugged(
-            std::slice::from_ref(&wifi),
-            t0,
-            t0 + Duration::from_millis(180),
-        )
-        .expect("fallback");
-    assert_eq!(next.via, LinkVia::Wifi);
-    assert!(elapsed < Duration::from_secs(3));
 }
 
 #[test]
@@ -281,9 +233,13 @@ async fn k4_cli_commands_exit_codes_and_ambiguous_matching() {
     assert_eq!(st.code, EXIT_OK);
     assert!(st.stdout.contains("CliPC"));
 
-    let m = run_cli(&tmp, &["mute".to_string(), "--on".to_string()]).await;
-    assert_eq!(m.code, EXIT_OK);
-    assert_eq!(m.stdout, "muted");
+    // No phone is here, and nothing says that it was done.
+    for words in [vec!["mute", "--on"], vec!["start", "camera"]] {
+        let words: Vec<String> = words.into_iter().map(str::to_owned).collect();
+        let r = run_cli(&tmp, &words).await;
+        assert_eq!((r.code, r.stdout.as_str()), (EXIT_FAILED, ""));
+        assert!(r.stderr.starts_with("No phone is"), "{}", r.stderr);
+    }
 
     let p_ok = run_cli(&tmp, &["preset".to_string(), "NIGHT".to_string()]).await;
     assert_eq!(p_ok.code, EXIT_OK);
@@ -295,8 +251,6 @@ async fn k4_cli_commands_exit_codes_and_ambiguous_matching() {
     let d_ok = run_cli(&tmp, &["deck".to_string(), "mute mic".to_string()]).await;
     assert_eq!(d_ok.code, EXIT_OK);
 
-    let s_ok = run_cli(&tmp, &["start".to_string(), "camera".to_string()]).await;
-    assert_eq!(s_ok.code, EXIT_OK);
     let stop_ok = run_cli(&tmp, &["stop".to_string(), "camera".to_string()]).await;
     assert_eq!(stop_ok.code, EXIT_OK);
 

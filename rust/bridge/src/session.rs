@@ -409,13 +409,8 @@ async fn run_phone_loop(
                             emit_state(&sink, &guard.core);
                             guard.connected.iter().cloned().collect::<Vec<_>>()
                         };
-                        let msg = Message::Phone {
-                            battery: ps.battery,
-                            charging: ps.charging,
-                            hot: ps.hot,
-                        };
                         for peer in peers {
-                            hub.send(&peer, msg.clone());
+                            tell_about_phone(&hub, &state, &peer);
                         }
                     }
                     BridgeRequest::RoleResult(rr) => {
@@ -783,6 +778,7 @@ fn handle_phone_hub_event(
                 (actions, guard.core.presets.clone())
             };
             dispatch_actions(hub, sink, actions);
+            tell_about_phone(hub, state, &dev_id);
             // The computer has the presets. It hears of those that were changed without it.
             if dir.join(PRESETS_CHANGED).exists() {
                 hub.send(&dev_id, Message::PresetsPut { presets });
@@ -992,8 +988,11 @@ fn trust_to_devices(
                 charging: false,
                 hot: false,
                 ping_ms: None,
-                via: is_conn.then(|| "Wi-Fi".to_owned()),
-                can: Vec::new(),
+                via: is_conn.then(|| {
+                    let cable = hub.over_cable(&t.id);
+                    if cable { "USB" } else { "Wi-Fi" }.to_owned()
+                }),
+                can: hub.can_of(&t.id),
                 last_seen: t.last_seen,
             }
         })
@@ -1031,6 +1030,20 @@ fn role_peer(st: &PhoneState, id: &DeviceId) -> Result<DeviceId, AppFailure> {
     active_connected(st).ok_or_else(|| AppFailure::of(FailureCode::LinkLost))
 }
 
+/// The battery, the heat, and whether a cable joins the two.
+fn tell_about_phone(hub: &Hub, state: &Mutex<PhoneState>, to: &DeviceId) {
+    let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+    let me = &guard.core.me;
+    let msg = Message::Phone {
+        battery: me.battery,
+        charging: me.charging,
+        hot: me.hot,
+        cable: hub.over_cable(to),
+    };
+    drop(guard);
+    hub.send(to, msg);
+}
+
 /// Connects to a known computer as soon as it can be reached, unless the person does not want that.
 fn keep_trying(hub: &Arc<Hub>, guard: &mut PhoneState, id: &DeviceId) {
     let wanted = guard
@@ -1042,10 +1055,12 @@ fn keep_trying(hub: &Arc<Hub>, guard: &mut PhoneState, id: &DeviceId) {
     if !wanted || guard.connected.contains(id) {
         return;
     }
+    // Over a cable an Android phone needs no address.
+    let cable = guard.core.me.kind == DeviceKind::Android;
     if hub
         .trust_store()
         .get(id)
-        .is_none_or(|t| t.last_addresses.is_empty())
+        .is_none_or(|t| t.last_addresses.is_empty() && !cable)
     {
         return;
     }

@@ -26,6 +26,20 @@
 	<string>yfph connects to your paired phones and tablets on your local network.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>$(PRODUCT_COPYRIGHT)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>yfph shows your phone's picture as a camera of this Mac.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>yfph listens to a microphone of this Mac when you dictate or show captions.</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>yfph plays the sound of this Mac on your phone when you turn that on.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>yfph turns slides, plays music and does what you put on your deck.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_yfph._tcp</string>
+	</array>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>

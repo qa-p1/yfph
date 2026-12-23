@@ -4,7 +4,7 @@ import 'dart:io';
 ///
 ///   dart run tool/engine.dart build [--release] [--universal] [--out folder]
 ///
-/// - everywhere: `yfph-engine`. `--universal` makes it for both kinds of Mac.
+/// - everywhere: `yfph-engine`, and `models`, with which it sees and hears. `--universal` makes it for both kinds of Mac.
 /// - Linux: `yfph-screen`, which gets pictures from Wayland.
 /// - Windows: `yfph_vcam.dll`, the camera, also for old 32-bit apps.
 /// - macOS: `yfph.driver`, the microphone.
@@ -25,6 +25,7 @@ Future<void> main(List<String> args) async {
     if (Platform.isLinux) await _screen(release),
     if (Platform.isWindows) ...await _camera(),
     if (Platform.isMacOS) await _microphone(),
+    _models(),
   ];
   final to = out == null ? _bundles(release) : [Directory(out)..createSync(recursive: true)];
   if (to.isEmpty) stdout.writeln('Built. There is no app to copy to yet: run flutter build first.');
@@ -32,16 +33,28 @@ Future<void> main(List<String> args) async {
     for (final part in made) {
       final name = part.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
       if (part is Directory) {
-        // A driver is a folder, which belongs with the resources of the app.
+        // A folder belongs with the resources of the app.
         final res = Directory('${dir.parent.path}/Resources');
         final into = out == null && res.existsSync() ? res : dir;
         final old = Directory('${into.path}/$name');
         if (old.existsSync()) old.deleteSync(recursive: true);
-        await _run('cp', ['-R', part.path, into.path]);
+        if (Platform.isWindows) {
+          final to = Directory('${into.path}/$name')..createSync();
+          for (final f in part.listSync().whereType<File>()) {
+            f.copySync('${to.path}/${f.uri.pathSegments.last}');
+          }
+        } else {
+          await _run('cp', ['-R', part.path, into.path]);
+        }
       } else {
         File(part.path).copySync('${dir.path}/$name');
       }
       stdout.writeln('Copied $name to ${dir.path}');
+    }
+    if (Platform.isWindows) {
+      // The word for a terminal, in a folder of its own that the installer puts into the path.
+      final bin = Directory('${dir.path}/bin')..createSync();
+      File('windows/yfph.cmd').copySync('${bin.path}/yfph.cmd');
     }
   }
 }
@@ -113,6 +126,18 @@ Future<List<File>> _camera() async {
     made.add(File('$dir/Release/yfph_vcam.dll').copySync('build/vcam/$name'));
   }
   return made;
+}
+
+/// Without the page that says where they are from.
+Directory _models() {
+  final to = Directory('build/models');
+  if (to.existsSync()) to.deleteSync(recursive: true);
+  to.createSync(recursive: true);
+  for (final f in Directory('assets/models').listSync().whereType<File>()) {
+    final name = f.uri.pathSegments.last;
+    if (name.endsWith('.onnx')) f.copySync('${to.path}/$name');
+  }
+  return to;
 }
 
 Future<Directory> _microphone() async {

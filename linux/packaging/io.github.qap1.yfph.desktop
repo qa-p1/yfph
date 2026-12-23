@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=yfph
+Comment=Your phone is the webcam, mic, touchpad and controller of this computer
+Exec=yfph
+Icon=io.github.qap1.yfph
+Categories=Utility;AudioVideo;Network;
+Keywords=webcam;camera;microphone;touchpad;remote;gamepad;phone;
+Terminal=false
+StartupWMClass=io.github.qap1.yfph

@@ -341,6 +341,9 @@ tagged_wire_enum! {
             charging: bool,
             #[serde(default)]
             hot: bool,
+            /// The link goes over a cable, which only the phone knows for sure.
+            #[serde(default)]
+            cable: bool,
         },
         "levels" => Levels {
             role: RoleId,

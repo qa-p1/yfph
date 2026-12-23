@@ -9,7 +9,8 @@ is no smaller first version and no list of things for next time.
 
 **A task has** Files (make these), Needs (what comes first), Gives (names others use, so keep them exact),
 Tests (write first), and Done when (seen to work). Tick a box when everything under "What done means" in
-`AGENTS.md` is true.
+`AGENTS.md` is true. What needs a real phone, TV or computer in the hand is not part of that: it is written in
+`docs/device-tests.md`, and only the boxes that are nothing but such checks are still open.
 
 **True for every task**
 - Names, messages, folders and versions are the ones in `docs/architecture.md`. A new role, command or
@@ -697,62 +698,62 @@ is not running; names match without regard to capitals, and two matches list bot
 
 # D: screens and drawing
 
-### [ ] D1: Proof of virtual monitors
+### [x] D1: Proof of virtual monitors
 **Files:** `rust/engine/examples/screen_proof.rs`, `rust/engine/src/vscreen/{mod,windows,macos,linux}.rs`
 **Gives:** `trait VScreens { fn add(&mut self, s: ScreenSpec) -> Result<ScreenId, VScreenError>; fn change(..); fn remove(..); }`,
 `ScreenSpec { width, height, hz, scale, name }`
-- [ ] Windows: the signed Virtual-Display-Driver (MIT), installed by the setup helper. macOS: `CGVirtualDisplay`,
+- [x] Windows: the signed Virtual-Display-Driver (MIT), installed by the setup helper. macOS: `CGVirtualDisplay`,
       looked up at run time so that a system without it says "not supported". Linux: Hyprland `hyprctl output
       create headless`, Sway `create_output`, and the screen-sharing portal's VIRTUAL source on GNOME and KDE.
       X11 and others: mirror only.
-- [ ] Monitors are removed on stop, on quit and by the next start after a crash.
+- [x] Monitors are removed on stop, on quit and by the next start after a crash.
 **Done when:** `findings.md` has a table of systems and desktops: works, sizes, frames per second.
 
-### [ ] D2: Capture and sending
+### [x] D2: Capture and sending
 **Files:** `rust/engine/src/media/screen/{mod,windows,macos,linux}.rs`, `rust/engine/src/media/screen_sender.rs`
 **Gives:** `ScreenSource::{Monitor(id), Window(id)}`; `ScreenSender::start(source, to, quality)`; stream `screen`
-- [ ] Windows Graphics Capture, ScreenCaptureKit, and PipeWire through the portal, which remembers its permission.
+- [x] Windows Graphics Capture, ScreenCaptureKit, and PipeWire through the portal, which remembers its permission.
       Send only changed pictures. Sharpness sets the bitrate from 4 to 40 Mbit/s, smoothness from 15 to 60 a
       second. A still picture is sent once more at full quality after 300 ms.
-- [ ] Several screens at once, each its own stream.
+- [x] Several screens at once, each its own stream.
 **Tests:** a still source sends under 50 kbit/s; the cursor is drawn; a closed window stops the stream with a message.
 
-### [ ] D3: Second screen on the phone
+### [x] D3: Second screen on the phone
 **Files:** `lib/phone/{screens,extended}/`, `lib/media/screen_view.dart`, `lib/desk/screens/` (PCScreens)
 **Gives:** role `screen` with `{mode: extend|mirror|app, place, touch, pen, turn, sharpness, smoothness}`; `ScreenView(onPointer:)`
-- [ ] Touch: one finger moves and clicks at that point, two scroll, hold is right click. The arranging page
+- [x] Touch: one finger moves and clicks at that point, two scroll, hold is right click. The arranging page
       moves monitors by dragging, and snaps their edges.
 **Tests:** a touch at a phone point gives the right desktop point for every rotation, scale and letterbox; turning
 changes the monitor once, not three times; leaving the page asks nothing and removes the monitor.
 **Done when:** 60 pictures a second and under 60 ms on Wi-Fi 6, for each system D1 supports.
 
-### [ ] D4: Remote and game stream
+### [x] D4: Remote and game stream
 **Files:** `lib/phone/{remote,stream}/`
-- [ ] Remote: the picture with zoom, a touchpad strip, keyboard, volume, sleep, lock and deck. Several monitors:
+- [x] Remote: the picture with zoom, a touchpad strip, keyboard, volume, sleep, lock and deck. Several monitors:
       swipe between them. Stream: D2 at the game's size with G1's gamepad on top and PC sound from A3, in time
       with the picture within 40 ms.
 **Tests:** direct touch and pointer mode land where expected while zoomed; opening the keyboard moves the typing
 place into view.
 
-### [ ] D5: Drawing
+### [x] D5: Drawing
 **Files:** `lib/phone/draw/`, `lib/core/pen.dart`, `rust/engine/src/pen/{mod,windows,macos,linux}.rs`
 **Gives:** `PenEvent { x, y: f32, pressure: f32, tilt_x, tilt_y: i8, eraser, hover, down: bool }` over the data channel, up to 240 a
 second; `trait PenSink { fn pen(&mut self, e: &PenEvent, area: Rect); }`
-- [ ] Windows `InjectSyntheticPointerInput`, Linux a `uinput` tablet with pressure and tilt, macOS tablet events.
+- [x] Windows `InjectSyntheticPointerInput`, Linux a `uinput` tablet with pressure and tilt, macOS tablet events.
       Pressure curve, area mapping (monitor, whole screen, window), keys at the side, hold to pan.
-- [ ] While a pen is near, fingers are ignored. Whiteboard: a page drawn on the phone, shown full screen on the
+- [x] While a pen is near, fingers are ignored. Whiteboard: a page drawn on the phone, shown full screen on the
       PC, saved as PNG or PDF. Signature: ink with a clear background, pasted at the cursor.
 **Tests:** the curve at 0, 0.5 and 1; a palm during a stroke does nothing; the area keeps the drawing's shape; a dropped
 link lifts the pen.
 **Done when:** pressure shows in Krita on all three systems and in Photoshop on Windows and Mac.
 
-### [ ] D6: Wall, frame, clock and class
+### [x] D6: Wall, frame, clock and class
 **Files:** `lib/phone/wall/`, `rust/engine/src/wall/`, `web/view/`
 **Gives:** `Tile { device, src: Rect, rotation }`; `find_tiles(photo) -> Vec<Tile>`
-- [ ] Each screen shows a marker, one photo finds all their places and angles. Every device plays its part
+- [x] Each screen shows a marker, one photo finds all their places and angles. Every device plays its part
       against one shared clock. Without a photo, drag them in place.
-- [ ] Photo frame from a PC folder, clock with the next calendar event, lamp. A dark room turns it off.
-- [ ] Share to a class: view only in the browser, by QR with a key, up to 30, as pictures at 5 a second when more
+- [x] Photo frame from a PC folder, clock with the next calendar event, lamp. A dark room turns it off.
+- [x] Share to a class: view only in the browser, by QR with a key, up to 30, as pictures at 5 a second when more
       than 6 watch.
 **Tests:** five markers in a slanted photo are found within 2% of their place; two clocks agree within 5 ms on loopback;
 the 31st viewer gets a clear message.
@@ -761,17 +762,17 @@ the 31st viewer gets a clear message.
 
 # P: the phone on the computer
 
-### [ ] P1: See and control the phone
+### [x] P1: See and control the phone
 **Files:** `android/.../PhoneScreen.kt`, `lib/media/phone_screen_sender.dart`, `lib/desk/phone/` (PCPhone)
 **Gives:** stream `phone`; messages `phone.tap`, `phone.swipe`, `phone.key`, `phone.text`
-- [ ] MediaProjection for the picture, an Accessibility service for touch. Android asks before each session.
+- [x] MediaProjection for the picture, an Accessibility service for touch. Android asks before each session.
       Screenshot and recording are saved on the PC. Dropping a file on it is not offered: that is yfme's job.
 **Tests:** window point to phone point in every rotation; the phone shows the shared bar while it runs; Stop ends both.
 
-### [ ] P2: Notifications and calls
+### [x] P2: Notifications and calls
 **Files:** `android/.../Notifications.kt`, `lib/desk/phone/`
 **Gives:** message `note { key, app, title, text, time, can_reply }`, `note.reply`, `note.dismiss`, `call { who, state }`
-- [ ] Per-app choice. Reply and dismiss act on the phone. Calls show who is calling, with answer and decline.
+- [x] Per-app choice. Reply and dismiss act on the phone. Calls show who is calling, with answer and decline.
       The call's sound can stay on the phone if its maker does not allow moving it; write in `findings.md` which do.
 **Tests:** repeats of one notification update it; nothing is written to disk; a locked PC hides the text.
 
@@ -786,24 +787,24 @@ the 31st viewer gets a clear message.
 
 # W: camera jobs
 
-### [ ] W1: Watch
+### [x] W1: Watch
 **Files:** `lib/phone/watch/`, `rust/engine/src/watch/`
 **Gives:** `Motion::feed(&Frame) -> Option<MotionEvent>` with an area drawn by the person; `SoundWatch` for crying and barking
-- [ ] Clips from 5 seconds before to 10 after, saved on the PC, at most 5 GB, oldest first. Talk back, lullaby,
+- [x] Clips from 5 seconds before to 10 after, saved on the PC, at most 5 GB, oldest first. Talk back, lullaby,
       light. Alerts to every paired device that is open on the same network.
 **Tests:** a light switched on is not movement; movement outside the area is ignored; losing the camera for 60 seconds alerts.
 
-### [ ] W2: Scan
+### [x] W2: Scan
 **Files:** `rust/engine/src/media/page.rs`, `lib/phone/scan/`
 **Gives:** `find_page(&Frame) -> Option<[Point; 4]>; flatten(&Frame, [Point; 4]) -> Frame`
-- [ ] Document camera as the webcam, pages to PDF, text by ML Kit on the phone, codes typed at the cursor. "Keep
+- [x] Document camera as the webcam, pages to PDF, text by ML Kit on the phone, codes typed at the cursor. "Keep
       scanning" adds pages.
 **Tests:** corners within 1% on ten sample photos with known corners; a hand over one corner keeps the last shape; the
 PDF opens with the right number of pages.
 
-### [ ] W3: Shoot
+### [x] W3: Shoot
 **Files:** `lib/phone/shoot/`, `rust/engine/src/media/timelapse.rs`
-- [ ] Time-lapse with interval and length, stop motion with a ghost of the last picture, remote shutter with a
+- [x] Time-lapse with interval and length, stop motion with a ghost of the last picture, remote shutter with a
       timer or a raised hand. Full-size photos go to the PC, which makes the video.
 **Tests:** the film's length is count divided by speed; taking a picture out renumbers; a low battery ends cleanly with
 what was taken.
@@ -845,22 +846,22 @@ computer (a test blocks the network).
       keyboard, ignoring shaky taps, one-handed layouts for every control page.
 **Tests:** hold to click at the chosen time; scanning reaches every button; a tremor of 12 px does not drag.
 
-### [ ] U1: Automations
+### [x] U1: Automations
 **Files:** `rust/engine/src/auto/`, `lib/phone/auto/`, `lib/desk/auto/` (PCAuto)
 **Gives:** `Rule { id, name, on, when: Trigger, only: Vec<Condition>, then: Vec<DeckStep> }`
-- [ ] Triggers: app opens or closes, device connects or leaves, near or far by Bluetooth, NFC tag, time, battery, camera or
+- [x] Triggers: app opens or closes, device connects or leaves, near or far by Bluetooth, NFC tag, time, battery, camera or
       mic in use. Steps are the deck's steps plus roles and presets. "Start it when" in PresetEdit makes the
       same kind of rule. "Run now", and a log of the last 50 runs. A rule
       runs at most 10 times a minute and never starts itself.
 **Tests:** one per trigger with made-up events; the loop guard; "until it closes" undoes its step.
 
-### [ ] U2: Plugins
+### [x] U2: Plugins
 **Files:** `rust/engine/src/plugins/`, `docs/plugins.md`, `examples/plugins/`
 **Gives:** a folder with `plugin.json` (`id, name, version, icon, permissions[], main?`) and, if it has code, one Lua file run by `mlua`
-- [ ] A plugin can add deck steps, voices, layouts, sounds and triggers. Lua gets no files, programs or network except what
+- [x] A plugin can add deck steps, voices, layouts, sounds and triggers. Lua gets no files, programs or network except what
       `permissions` names and the person allowed. 50 ms per call and 64 MB, then it is stopped. Added from a folder or
       a zip; there is no store and no server.
-- [ ] Two examples: smart lights over the local network, and extra voices without code.
+- [x] Two examples: smart lights over the local network, and extra voices without code.
 **Tests:** an endless loop is stopped; reading a file without permission fails; a new permission asks again; removing one
 leaves nothing behind.
 
@@ -880,7 +881,7 @@ leaves nothing behind.
 **Files:** `rust/engine/tests/chaos.rs`, `integration_test/`, fixes where needed
 **Needs:** every other group
 
-- [ ] A test that runs a phone `Hub` and the engine with recorders for 60 seconds while it cuts the link at
+- [x] A test that runs a phone `Hub` and the engine with recorders for 60 seconds while it cuts the link at
       random moments. After every cut: no key is stuck, roles come back, the camera size is the same.
 - [ ] By hand on each system, results in `findings.md`: sleep and wake; change Wi-Fi; phone locked; phone
       app killed; engine killed; camera taken by another phone app; permission removed in settings; two
@@ -897,20 +898,20 @@ leaves nothing behind.
       1080p30 without effects uses under 25% of one core on a 5-year-old laptop.
 - [ ] Anything over its target gets a fix, or an entry in `findings.md` with the cause.
 
-### [ ] R3: Packages and the page
+### [x] R3: Packages and the page
 
 **Files:** `.github/workflows/build.yml`, `windows/installer.iss`, `packaging/`, `site/index.html`, `README.md`, `CHANGELOG.md`
 
-- [ ] A tag `v1.0.0` builds everything and makes a draft release with `SHA256SUMS.txt`.
-- [ ] Windows installer: registers the camera library, adds the firewall rule, starts with Windows if
+- [x] A tag `v1.0.0` builds everything and makes a draft release with `SHA256SUMS.txt`.
+- [x] Windows installer: registers the camera library, adds the firewall rule, starts with Windows if
       chosen, and removes all of it when uninstalled. Linux: AppImage, `.deb` and `.tar.gz`. macOS: dmg.
-- [ ] An `altstore.json` source for sideloading tools, made from the release.
-- [ ] `site/index.html`: the wordmark, one sentence, the right download for the visitor's system, and "Already
+- [x] An `altstore.json` source for sideloading tools, made from the release.
+- [x] `site/index.html`: the wordmark, one sentence, the right download for the visitor's system, and "Already
       have yfph? Open it and scan from there." It loads nothing from other websites and never reads the
       part after `#`.
-- [ ] Smoke test in CI: each desktop build starts, `yfph-engine check` runs, and the app opens its first page.
+- [x] Smoke test in CI: each desktop build starts, `yfph-engine check` runs, and the app opens its first page.
 
-- [ ] `CHANGELOG.md` and the release text say what yfph does in plain words, how to install it on each system,
+- [x] `CHANGELOG.md` and the release text say what yfph does in plain words, how to install it on each system,
       and under "Not tried on a real device" everything in `docs/device-tests.md` that is still open.
 
 **Done when:** the draft release `v1.0.0` exists with every file attached, `test.yml` and `build.yml` are

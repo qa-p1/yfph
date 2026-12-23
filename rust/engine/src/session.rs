@@ -155,8 +155,12 @@ pub struct Session {
 impl Session {
     /// Starts a new [`Session`] using native OS input, setup, and deck host implementations.
     pub async fn start(cfg: SessionConfig) -> Result<Arc<Self>, CoreError> {
-        let parts = crate::parts::system_parts();
-        Self::start_with_parts(cfg, None, None, None, Some(parts)).await
+        let mut parts = crate::parts::system_parts();
+        let cables = crate::usb::Cables::default();
+        parts.peer.cable = Some(cables.door());
+        let me = Self::start_with_parts(cfg, None, None, None, Some(parts)).await?;
+        cables.follow(crate::usb::ADB, me.local_port());
+        Ok(me)
     }
 
     /// Starts a new [`Session`] with optional injected backends (e.g. `RecordingInput` in tests).
@@ -1318,12 +1322,14 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             battery,
             charging,
             hot,
+            cable,
         } => {
             let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(dev) = guard.core.devices.iter_mut().find(|d| d.id == dev_id) {
                 dev.battery = battery;
                 dev.charging = charging;
                 dev.hot = hot;
+                dev.via = Some(if cable { "USB" } else { "Wi-Fi" }.to_owned());
                 broadcast_core(inner, &guard.core);
             }
         }
@@ -1700,7 +1706,7 @@ fn devices_from_trust(
                 } else {
                     None
                 },
-                can: prev.map(|p| p.can.clone()).unwrap_or_default(),
+                can: hub.can_of(&t.id),
                 last_seen: t.last_seen,
             }
         })

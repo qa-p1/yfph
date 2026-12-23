@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::fmt;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
@@ -192,6 +192,10 @@ pub fn local_addrs() -> Vec<IpAddr> {
         .map(|iface| iface.ip());
     select_addrs(candidates)
 }
+
+/// Where an Android phone with USB debugging finds the computer at the other end of its cable. The computer
+/// asks `adb` to open this door (`usb.rs` of the engine).
+pub const TUNNEL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 47_119);
 
 /// The networks (first three numbers) of cables that share a connection between phone and computer.
 pub fn cable_nets() -> Vec<[u8; 3]> {

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
+import 'package:yfph/desk/auto/terminal_word.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/rules.dart';
 import 'package:yfph/core/talk.dart';
@@ -392,6 +393,7 @@ class _Tinker extends ConsumerWidget {
     final p = context.yf;
     final dark = YfBrand.yfph.dark;
     final preset = ref.live.presets.firstOrNull?.name ?? 'Meeting';
+    final word = ref.watch(terminalWordProvider);
     final lines = ['yfph start webcam', 'yfph preset "$preset"', 'yfph mute --toggle'];
     return YfCard(
       child: Column(
@@ -409,7 +411,9 @@ class _Tinker extends ConsumerWidget {
                 for (final l in lines)
                   InkWell(
                     onTap: () {
-                      unawaited(Clipboard.setData(ClipboardData(text: l)));
+                      unawaited(
+                        Clipboard.setData(ClipboardData(text: l.replaceFirst('yfph', word))),
+                      );
                       say(context, 'Copied');
                     },
                     child: Semantics(
@@ -436,7 +440,10 @@ class _Tinker extends ConsumerWidget {
             ),
           ),
           Text(
-            'Everything here also works from the command line. Click a line to copy it.',
+            word == 'yfph'
+                ? 'Everything here also works from the command line. Click a line to copy it.'
+                : 'Everything here also works from the command line. Click a line to copy it, with the '
+                      'place of yfph on this computer.',
             style: YfType.caption.copyWith(color: p.inkSoft),
           ),
         ],

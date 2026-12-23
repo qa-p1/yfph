@@ -2,5 +2,6 @@
   "t": "phone",
   "battery": 92,
   "charging": true,
-  "hot": false
+  "hot": false,
+  "cable": true
 }

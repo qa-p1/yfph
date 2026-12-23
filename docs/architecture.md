@@ -82,7 +82,7 @@ rust/
                         input/ (mod keymap windows macos linux)
                         media/ (rtc fx voice framing) vcam/ (mod windows macos linux)
                         vmic/ (mod windows macos linux) deck/ apps/ setup/ discovery.rs
-                        gamepad/ overlay/ party/ usb/ stats/ wall/ watch/ edge/ track/
+                        gamepad/ overlay/ party/ usb.rs stats/ wall/ watch/ edge/ track/
                         avatar/ speech/ midi/ access/ auto/ plugins/ tv/
 web/                    party/ and view/: small pages the engine serves to browsers on the network
 rust_builder/           cargokit glue that builds `bridge`, for Android and iOS only
@@ -239,7 +239,7 @@ newer one. `hello.v` is the protocol version; a different major version shows "U
 | `deck.state`, `deck.put`, `deck.run` | deck; deck; `id, long` | computer owns the deck |
 | `presets.state`, `presets.put`, `preset.start`, `preset.stop` | list; list; `id`; none | phone owns presets |
 | `computer` | `ComputerInfo` | computer to phone, on change |
-| `phone` | `battery, charging, hot` | phone to computer, on change |
+| `phone` | `battery, charging, hot, cable` | phone to computer, on change |
 | `levels` | `role, v` | computer to phone, 20 a second, only while watched |
 | `ring`, `toast` | none; `code` | both |
 

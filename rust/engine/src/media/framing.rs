@@ -133,54 +133,114 @@ pub fn fit_i420(src: &Frame, rotation: u16, out_size: Size, crop: Option<Rect>) 
         return src.clone();
     }
 
-    let turned;
-    let src = if p.rotation == 0 {
-        src
-    } else {
-        turned = rotate_i420(src, p.rotation);
-        &turned
-    };
     let (ow, oh) = (out_size.width as usize, out_size.height as usize);
     let mut out = Frame::new_blank(out_size.width, out_size.height, src.seq);
     out.timestamp_us = src.timestamp_us;
-
-    if p.pillarbox_blur {
-        soft_sides(src, &mut out);
-    }
 
     // Everything that is written starts on an even pixel, so that colour and light stay together.
     let x0 = (p.dst.x.max(0.0) as usize).min(ow) & !1;
     let y0 = (p.dst.y.max(0.0) as usize).min(oh) & !1;
     let dw = (p.dst.w.round() as usize).min(ow - x0);
     let dh = (p.dst.h.round() as usize).min(oh - y0);
-    let (sw, sh) = (src.width as usize, src.height as usize);
-    scale_plane(
-        &Plane {
-            data: &src.y,
-            w: sw,
-            h: sh,
-        },
-        p.src_crop,
-        &mut out.y,
-        ow,
-        (x0, y0, dw, dh),
+    if dw == 0 || dh == 0 {
+        return out;
+    }
+    if p.rotation == 0 && !p.pillarbox_blur {
+        scale_i420(src, p.src_crop, &mut out, (x0, y0, dw, dh));
+        return out;
+    }
+    // First smaller, and only then turned: that is a third of the work.
+    let lying = matches!(p.rotation, 90 | 270);
+    let (sw, sh) = if lying { (dh, dw) } else { (dw, dh) };
+    let mut part = Frame::new_blank(sw as u32, sh as u32, src.seq);
+    scale_i420(
+        src,
+        unturned(p.src_crop, p.rotation),
+        &mut part,
+        (0, 0, sw, sh),
     );
-    let (cw, ch) = (sw.div_ceil(2), sh.div_ceil(2));
-    let area = (x0 / 2, y0 / 2, dw.div_ceil(2), dh.div_ceil(2));
-    for (from, to) in [(&src.u, &mut out.u), (&src.v, &mut out.v)] {
-        scale_plane(
-            &Plane {
-                data: from,
-                w: cw,
-                h: ch,
-            },
-            p.src_crop,
-            to,
-            ow.div_ceil(2),
-            area,
-        );
+    if p.rotation != 0 {
+        part = rotate_i420(&part, p.rotation);
+    }
+    if p.pillarbox_blur {
+        soft_sides(&part, &mut out, (x0, dw));
+    }
+    let half = |n: usize| n.div_ceil(2);
+    for (from, to, w, h, x, y, row) in [
+        (&part.y, &mut out.y, dw, dh, x0, y0, ow),
+        (
+            &part.u,
+            &mut out.u,
+            half(dw),
+            half(dh),
+            x0 / 2,
+            y0 / 2,
+            half(ow),
+        ),
+        (
+            &part.v,
+            &mut out.v,
+            half(dw),
+            half(dh),
+            x0 / 2,
+            y0 / 2,
+            half(ow),
+        ),
+    ] {
+        for j in 0..h {
+            to[(y + j) * row + x..][..w].copy_from_slice(&from[j * w..][..w]);
+        }
     }
     out
+}
+
+/// The same part of a picture before it was turned.
+fn unturned(r: Rect, rotation: u16) -> Rect {
+    match rotation {
+        90 => Rect {
+            x: r.y,
+            y: 1.0 - r.x - r.w,
+            w: r.h,
+            h: r.w,
+        },
+        180 => Rect {
+            x: 1.0 - r.x - r.w,
+            y: 1.0 - r.y - r.h,
+            ..r
+        },
+        270 => Rect {
+            x: 1.0 - r.y - r.h,
+            y: r.x,
+            w: r.h,
+            h: r.w,
+        },
+        _ => r,
+    }
+}
+
+/// Scales the part `crop` of `src` into `area` (x, y, width, height) of `out`. x and y are even.
+fn scale_i420(
+    src: &Frame,
+    crop: Rect,
+    out: &mut Frame,
+    (x, y, w, h): (usize, usize, usize, usize),
+) {
+    let (sw, sh, ow) = (src.width as usize, src.height as usize, out.width as usize);
+    let light = Plane {
+        data: &src.y,
+        w: sw,
+        h: sh,
+    };
+    scale_plane(&light, crop, &mut out.y, ow, (x, y, w, h));
+    let area = (x / 2, y / 2, w.div_ceil(2), h.div_ceil(2));
+    for (from, to) in [(&src.u, &mut out.u), (&src.v, &mut out.v)] {
+        let colour = Plane {
+            data: from,
+            w: sw.div_ceil(2),
+            h: sh.div_ceil(2),
+        };
+        scale_plane(&colour, crop, to, ow.div_ceil(2), area);
+    }
 }
 
 /// Turns a picture clockwise by 90, 180 or 270 degrees.
@@ -286,8 +346,9 @@ pub fn scale_plane(
     }
 }
 
-/// Fills `out` with a very soft, darker copy of the middle of `src`.
-fn soft_sides(src: &Frame, out: &mut Frame) {
+/// Fills `out` left and right of the picture, which starts at `x0` and is `dw` wide, with a very soft, darker copy of
+/// its middle.
+fn soft_sides(src: &Frame, out: &mut Frame, (x0, dw): (usize, usize)) {
     const W: usize = 32;
     const H: usize = 18;
     let aspect = src.width as f32 / src.height.max(1) as f32;
@@ -331,23 +392,25 @@ fn soft_sides(src: &Frame, out: &mut Frame) {
                 *v = 16 + (v.saturating_sub(16) as u16 * 5 / 10) as u8;
             }
         }
-        let whole = Rect {
-            x: 0.0,
-            y: 0.0,
-            w: 1.0,
-            h: 1.0,
+        let small = Plane {
+            data: &small,
+            w: W,
+            h: H,
         };
-        scale_plane(
-            &Plane {
-                data: &small,
-                w: W,
-                h: H,
-            },
-            whole,
-            to,
-            tw,
-            (0, 0, tw, th),
-        );
+        let (x0, x1) = if light {
+            (x0, x0 + dw)
+        } else {
+            (x0 / 2, x0 / 2 + dw.div_ceil(2))
+        };
+        for (from, to_x) in [(0, x0), (x1.min(tw), tw)] {
+            let part = Rect {
+                x: from as f32 / tw as f32,
+                y: 0.0,
+                w: (to_x - from) as f32 / tw as f32,
+                h: 1.0,
+            };
+            scale_plane(&small, part, to, tw, (from, 0, to_x - from, th));
+        }
     }
 }
 

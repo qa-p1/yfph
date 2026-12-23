@@ -39,6 +39,12 @@ enum Sub {
     /// Hears the hotkeys on a Mac. Started by the engine.
     #[command(hide = true)]
     Hotkeys,
+    /// What the installer of Windows adds and removes: the camera and the rule for the firewall. It runs as
+    /// administrator, and once more with `show` as the person.
+    #[command(hide = true)]
+    Parts { what: String },
+    /// Open yfph.
+    Open,
     /// Check local system abilities and print one line per ability.
     Check,
     /// Start a role on the active paired phone.
@@ -85,7 +91,26 @@ fn main() -> ExitCode {
     };
     log::debug!("yfph-engine protocol {}", yfph_core::PROTOCOL);
 
-    match cli.command.unwrap_or(Sub::Serve) {
+    // As `yfph` it is the command for a terminal, and alone that opens the app.
+    let named = env::args_os().next().map(PathBuf::from);
+    let named = named.and_then(|p| Some(p.file_stem()?.eq_ignore_ascii_case("yfph")));
+    let alone = if named == Some(true) {
+        Sub::Open
+    } else {
+        Sub::Serve
+    };
+    match cli.command.unwrap_or(alone) {
+        Sub::Open => open_app(),
+        #[cfg(target_os = "windows")]
+        Sub::Parts { what } => match yfph_engine::setup::windows::installer(&what) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{}", e.message);
+                ExitCode::FAILURE
+            }
+        },
+        #[cfg(not(target_os = "windows"))]
+        Sub::Parts { .. } => ExitCode::from(2),
         Sub::Overlay => ExitCode::from(yfph_engine::overlay::run() as u8),
         #[cfg(target_os = "macos")]
         Sub::Hotkeys => ExitCode::from(yfph_engine::hotkeys::macos::run() as u8),
@@ -129,7 +154,12 @@ fn main() -> ExitCode {
                         vec!["status".to_string()]
                     }
                 }
-                Sub::Serve | Sub::Check | Sub::Overlay | Sub::Hotkeys => unreachable!(),
+                Sub::Serve
+                | Sub::Check
+                | Sub::Overlay
+                | Sub::Hotkeys
+                | Sub::Open
+                | Sub::Parts { .. } => unreachable!(),
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -145,6 +175,29 @@ fn main() -> ExitCode {
                 eprintln!("{}", out.stderr);
             }
             ExitCode::from(out.code as u8)
+        }
+    }
+}
+
+/// Starts the app that lies beside this program.
+fn open_app() -> ExitCode {
+    let name = if cfg!(windows) { "yfph.exe" } else { "yfph" };
+    let app = env::current_exe().ok().map(|e| e.with_file_name(name));
+    let Some(app) = app.filter(|a| a.is_file()) else {
+        eprintln!("The app is not beside this program.");
+        return ExitCode::from(yfph_engine::cli::EXIT_FAILED as u8);
+    };
+    let quiet = std::process::Stdio::null;
+    let begun = std::process::Command::new(app)
+        .stdin(quiet())
+        .stdout(quiet())
+        .stderr(quiet())
+        .spawn();
+    match begun {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("yfph did not open: {e}");
+            ExitCode::from(yfph_engine::cli::EXIT_FAILED as u8)
         }
     }
 }
@@ -217,6 +270,7 @@ fn run_check() {
     }
     println!("discovery: {}", check_discovery());
     println!("network: {}", check_network());
+    println!("models: {}", check_models());
 }
 
 fn check_discovery() -> String {
@@ -229,6 +283,24 @@ fn check_discovery() -> String {
     }
 }
 
+/// Whether everything that sees and hears came along.
+fn check_models() -> String {
+    let dir = yfph_engine::parts::models_dir();
+    let missing: Vec<&str> = yfph_engine::parts::MODELS
+        .iter()
+        .copied()
+        .filter(|m| !dir.join(m).is_file())
+        .collect();
+    let sounds = yfph_engine::parts::assets_dir().join("sounds/pads.json");
+    if !missing.is_empty() {
+        format!("missing ({})", missing.join(", "))
+    } else if !sounds.is_file() {
+        "missing (sounds)".to_owned()
+    } else {
+        "ok".to_owned()
+    }
+}
+
 fn check_network() -> String {
     let addrs = local_addrs();
     if addrs.is_empty() {
@@ -238,6 +310,11 @@ fn check_network() -> String {
     }
 }
 
+/// The name of the app for the system.
+#[cfg(not(target_os = "windows"))]
+const ID: &str = "io.github.qap1.yfph";
+
+/// The same folder as the app's, which `path_provider` gives it (`lib/app/boot.dart`).
 fn resolve_data_dir(cli_dir: Option<PathBuf>) -> PathBuf {
     if let Some(dir) = cli_dir {
         return dir;
@@ -250,7 +327,7 @@ fn resolve_data_dir(cli_dir: Option<PathBuf>) -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         if let Ok(appdata) = env::var("APPDATA") {
-            return PathBuf::from(appdata).join("yfph");
+            return PathBuf::from(appdata).join("io.github.qap1").join("yfph");
         }
     }
     #[cfg(target_os = "macos")]
@@ -259,21 +336,18 @@ fn resolve_data_dir(cli_dir: Option<PathBuf>) -> PathBuf {
             return PathBuf::from(home)
                 .join("Library")
                 .join("Application Support")
-                .join("yfph");
+                .join(ID);
         }
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
         if let Ok(xdg) = env::var("XDG_DATA_HOME") {
             if !xdg.trim().is_empty() {
-                return PathBuf::from(xdg).join("yfph");
+                return PathBuf::from(xdg).join(ID);
             }
         }
         if let Ok(home) = env::var("HOME") {
-            return PathBuf::from(home)
-                .join(".local")
-                .join("share")
-                .join("yfph");
+            return PathBuf::from(home).join(".local").join("share").join(ID);
         }
     }
     env::temp_dir().join("yfph")

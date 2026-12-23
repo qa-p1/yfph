@@ -93,8 +93,9 @@ pub struct Sends {
     pub most: u64,
 }
 
-/// Called with the port to open on the phone, for the USB cable without a shared network.
-pub type CableHook = Arc<dyn Fn(u16) + Send + Sync>;
+/// Opens a port on the phones that hang on a cable with USB debugging, so that they need no shared network. False when
+/// there is no such phone.
+pub type CableHook = Arc<dyn Fn(u16) -> bool + Send + Sync>;
 
 #[derive(Clone, Default)]
 pub struct PeerOptions {
@@ -453,9 +454,8 @@ impl Net {
                         .host(addr)
                         .tcptype(TcpType::Passive)
                         .build();
-                    if let Ok(c) = made {
+                    if let (Ok(c), true) = (made, hook(addr.port())) {
                         rtc.add_local_candidate(c);
-                        hook(addr.port());
                         net.tasks.push(tokio::spawn(accept_tcp(
                             listener,
                             addr,

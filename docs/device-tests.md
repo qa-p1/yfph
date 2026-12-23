@@ -31,7 +31,7 @@ when it was tried and works.
 ## M1: Virtual camera visibility across host apps
 - **Devices needed:** Windows 11 PC (build >= 22000), Linux PC with PipeWire + `v4l2loopback`, and macOS 13+ Mac with OBS Studio 30+.
 - **Steps:**
-  - Windows 11: Build `native/windows/vcam`, run `regsvr32 yfph_vcam.dll` as Administrator, run `cargo run --example vcam_proof`, and open Windows Camera, Chrome, Zoom, Teams, Discord, and OBS.
+  - Windows 11: Run the installer with "Add yfph Camera" on, start the webcam, and open Windows Camera, Chrome, Zoom, Teams, Discord, and OBS.
   - Linux: Run camera setup (`v4l2loopback` with `exclusive_caps=1 card_label="yfph Camera"`), run `vcam_proof`, and check Chrome, Firefox, OBS, and a Flatpak app on PipeWire.
   - macOS: Start OBS Virtual Camera once, quit OBS, run `vcam_proof`, and check FaceTime, Chrome, Zoom, and Safari.
 - **Expected:** Moving bar test pattern with counter renders upright with right colours at 1280×720 30 fps; stopping `vcam_proof` displays the calm still frame cleanly without freezing host apps.
@@ -64,8 +64,6 @@ when it was tried and works.
 - **Expected:** Session runs the full hour without OS killing it; battery/thermal care drops smoothly to 720p30/720p24 if warm and recovers after 2 minutes; phone call pauses mic and resumes automatically afterward.
 - **Where to look if it fails:** `lib/media/{care,background}.dart`, `android/app/src/main/AndroidManifest.xml`, `ios/Runner/Info.plist`.
 
-
-
 ## A1–A4: Voice changer, soundboard, PC loopback & mixer on real OSes
 - **Devices needed:** Windows, macOS, and Linux computer + one Android phone and one iPhone.
 - **Steps:** Enable Voice changer ("Robot" & "Me") in a call; play built-in clips from Soundboard and test `Lower my mic while a clip plays` and `Stop all sounds`; turn on `PC to phone` with `PC stays silent` and kill `yfph-engine` mid-session then relaunch; on Android test `Phone to PC` playback capture; adjust per-app volumes in Mixer (and verify macOS shows main volume + plain explanation).
@@ -74,9 +72,9 @@ when it was tried and works.
 
 ## V1–V4: Multi-camera, teleprompter, Windows 10 DirectShow camera & VMC avatar
 - **Devices needed:** Windows 10 PC (build 19045), Windows 11 / macOS / Linux PC, and two paired phones + VSeeFace/Warudo/OBS.
-- **Steps:** Connect two phones on Multi-camera, test PiP, fade, and voice auto-cut; test Teleprompter voice-gated scrolling and rotation retention; register `yfph_vcam10.dll` on Windows 10 and verify in Chrome, Zoom, and Discord; run Avatar and receive VMC UDP on `127.0.0.1:39539`.
+- **Steps:** Connect two phones on Multi-camera, test PiP, fade, and voice auto-cut; test Teleprompter voice-gated scrolling and rotation retention; run the installer on Windows 10 and verify `yfph Camera` in Chrome, Zoom, and Discord; run Avatar and receive VMC UDP on `127.0.0.1:39539`.
 - **Expected:** Fixed output size across cuts; auto-cut waits 1.2 s and holds 4 s; teleprompter stops within 400 ms of silence; Windows 10 shows `yfph Camera` in Chrome/Zoom/Discord; VSeeFace receives head/blendshape VMC packets.
-- **Where to look if it fails:** `rust/engine/src/media/director.rs`, `lib/core/prompter.dart`, `native/windows/vcam10/`, `rust/engine/src/vcam/windows10.rs`, `rust/engine/src/{features/avatar.rs,avatar/}`.
+- **Where to look if it fails:** `rust/engine/src/media/director.rs`, `lib/core/prompter.dart`, `native/windows/vcam/`, `rust/engine/src/{features/avatar.rs,avatar/}`.
 
 ## G1–G4: Virtual gamepad, steering wheel, presentation overlay & Party mode
 - **Devices needed:** Windows PC (ViGEmBus 1.22.0), Linux PC (`uinput`), macOS Mac (keymap mode), 1 host phone + 2 guest phones/browsers.
@@ -86,9 +84,9 @@ when it was tried and works.
 
 ## K1–K3: USB cable unplug failover, Android Bluetooth HID, Wake-on-LAN & walk-away lock
 - **Devices needed:** Android 9+ phone, iPhone, Windows/macOS/Linux PC, and a Bluetooth host (TV or laptop without yfph installed).
-- **Steps:** Connect phone via USB tethering with Webcam active, verify `"USB"` badge, then unplug cable; open No-install mode on Android and pair directly to a laptop/TV without yfph; test Wake-on-LAN packet from phone and 20 s Bluetooth walk-away lock + Linux `loginctl` fingerprint unlock.
+- **Steps:** Connect phone via USB tethering with Webcam active, verify `"USB"` badge, then unplug cable; do the same with USB debugging on and Wi-Fi off; open No-install mode on Android and pair directly to a laptop/TV without yfph; test Wake-on-LAN packet from phone and 20 s Bluetooth walk-away lock + Linux `loginctl` fingerprint unlock.
 - **Expected:** Unplugging USB switches to Wi-Fi within 3 s without stopping the camera; Android types and moves cursor over Bluetooth HID (or displays `"Your phone's maker turned this off"` if OEM disabled HID); WoL wakes sleeping PC.
-- **Where to look if it fails:** `rust/engine/src/usb/`, `android/app/src/main/kotlin/io/github/qap1/yfph/HidBridge.kt`, `lib/core/bluetooth_keyboard.dart`, `rust/engine/src/apps/power.rs`.
+- **Where to look if it fails:** `rust/engine/src/usb.rs`, `android/app/src/main/kotlin/io/github/qap1/yfph/HidBridge.kt`, `lib/core/bluetooth_keyboard.dart`, `rust/engine/src/apps/power.rs`.
 
 ## Screens
 
@@ -199,3 +197,54 @@ the model and what worked in `docs/findings.md`.
   for ten minutes. Turn a third phone on. Try Left, Right and Back.
 - **Expected:** After lining up there is one sound and no echo, also after ten minutes. The third phone starts in time. The computer stays silent.
 - **Where to look if it fails:** `rust/core/src/clock.rs`, `rust/bridge/src/speaker.rs`, `InTimeSpeaker.kt`, `rust/engine/src/media/ear.rs`.
+
+## Scan
+
+1. Live desk: put a phone over a sheet of paper, start it, and look at yfph Camera in a call. The sheet is straight and upright.
+2. Page: three pages with "Keep scanning", then one PDF. Try a crumpled page and a receipt in bad light.
+3. Text: printed words and handwriting, in the light and in the dark. They arrive where the cursor of the computer is.
+4. Code: the code of a Wi-Fi network, a web page and the barcode of a book. The meaning shows first.
+
+## Watch
+
+1. An old phone on a charger looks at a room for a night. In the morning "Last night" has the clips, and the phone is not hot.
+2. Draw an area. Walk past outside of it: nothing. Walk through it: an alert on the computer and on your other phone.
+3. Bark, crying and glass from a video, one metre away. Talk back through the phone, play the lullaby, turn the light on.
+
+## Shoot
+
+1. Time-lapse: one picture every 5 seconds for an hour with the phone on a charger. The film is as long as it said before.
+2. Stop motion: twenty pictures with the ghost of the last one. Take the last one back.
+3. Release the shutter from the computer, with the countdown, and with a raised hand.
+
+## OBS
+
+1. In OBS: Tools, WebSocket Server Settings, turn it on. In yfph put "OBS" on a deck button and type the password.
+2. Change the scene, start and stop recording, and mute a sound. The button shows what is on. Close OBS and press: it says so.
+
+## R1: When things go wrong
+
+One phone is webcam and keyboard in a call. Do each, and afterwards nothing needs a restart of either app: the picture is back, no key is
+stuck, and the call kept its camera.
+
+1. The computer sleeps and wakes. The phone is locked and unlocked.
+2. The phone changes its Wi-Fi, from 5 GHz to 2.4 GHz and back. A VPN is turned on, on the phone and on the computer.
+3. Swipe the phone app away and open it. End `yfph-engine` in the task manager.
+4. Open the camera app of the phone. Take the camera permission away in the settings of the phone.
+5. A second phone starts its camera, too.
+
+## R2: Speed and size
+
+1. Both devices on 5 GHz. Film a clock with milliseconds on the computer, and photograph the clock and yfph Camera together: the difference is
+   the delay of the webcam. Write it in the Speed table of `docs/findings.md`, one line for each system.
+2. The same for the pointer: film the finger and the screen with 240 pictures a second.
+3. `dart run tool/measure.dart` while a webcam in 1080p30 runs, on a laptop that is about five years old.
+
+## R3: Installing and removing
+
+1. Windows 11 and 10: install with everything on. Windows asks once. "yfph Camera" is in the Camera app, the phone connects without a question
+   of the firewall, `yfph status` works in a new terminal, and yfph is there after signing in. Uninstall: all of it is gone.
+2. macOS on both kinds of processor: the image opens, "Open Anyway" works, and the microphone can be set up and undone.
+3. The .deb on Debian 12 and Ubuntu 24.04, the AppImage on Fedora and Arch.
+4. An iPhone with AltStore: add the source, install, and renew.
+5. An Android phone: open the APK from the browser. Then a newer one over it: the paired devices are still there.

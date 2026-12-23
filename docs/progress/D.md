@@ -25,6 +25,8 @@ They were replaced.
 
 `cargo run --example screen_proof [-- --extra]` shows on a computer whether these work.
 
-## Open
+## The pages
 
-The pages on the phone and the computer, the wall between devices, and sharing to a class.
+- **Phone:** `lib/phone/{screens,draw,wall}/` with Screens, Extended, Remote, Stream, Draw, Wall, Frame, Clock and Light. **Computer:**
+  `lib/desk/{screens,board}/` with the arranging page, the whiteboard and sharing to a class (`web/view/`).
+- What can only be seen on real computers is in `docs/device-tests.md` under Screens.

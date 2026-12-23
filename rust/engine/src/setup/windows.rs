@@ -193,6 +193,43 @@ Remove-Item $to -Recurse -Force -ErrorAction SilentlyContinue
 exit 0
 "#;
 
+/// The rule that lets phones in. Only devices that were paired get further than the first word.
+const FIREWALL_ON: &str = r#"$exe = Join-Path $here 'yfph-engine.exe'
+Get-NetFirewallRule -DisplayName 'yfph' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName 'yfph' -Direction Inbound -Action Allow -Program $exe -Profile Any | Out-Null
+"#;
+const FIREWALL_OFF: &str =
+    "Get-NetFirewallRule -DisplayName 'yfph' -ErrorAction SilentlyContinue | \
+     Remove-NetFirewallRule\n";
+
+/// Called by the installer, which has the rights already. `show` runs as the person whose list of cameras it is.
+pub fn installer(what: &str) -> Done {
+    let run = |script: String| {
+        let out = powershell(&script).map_err(|e| failed(e.to_string()))?;
+        if out.status.success() {
+            return Ok(());
+        }
+        Err(failed(String::from_utf8_lossy(&out.stderr).into_owned()))
+    };
+    let exe = std::env::current_exe().map_err(|e| failed(e.to_string()))?;
+    let here = exe.parent().unwrap_or(&exe).to_string_lossy();
+    let here = format!("$here = '{}'\n", here.replace('\'', "''"));
+    match what {
+        // The rule first: the camera's script ends the program when something of it fails.
+        "on" => run(format!("{here}{FIREWALL_ON}{CAMERA_ON}")),
+        "off" => run(format!("{FIREWALL_OFF}{CAMERA_OFF}")),
+        // Whether there is anything that needs an administrator to take away.
+        "there" => run(
+            "if ((Test-Path (Join-Path $env:ProgramFiles 'yfph Camera')) -or \
+             (Get-NetFirewallRule -DisplayName 'yfph' -ErrorAction SilentlyContinue)) { exit 0 }\nexit 1"
+                .to_owned(),
+        ),
+        "show" => vcam::show_camera(true).map_err(|e| failed(e.to_string())),
+        "hide" => vcam::show_camera(false).map_err(|e| failed(e.to_string())),
+        _ => Err(failed("on, off, there, show or hide")),
+    }
+}
+
 fn camera_on() -> Done {
     let part = camera_part("yfph_vcam.dll").ok_or_else(|| failed(MISSING))?;
     let here = part.parent().unwrap_or(&part).to_string_lossy();

@@ -1,6 +1,8 @@
 //! A phone without a phone: the real phone core, with a made-up camera and microphone.
 #![allow(dead_code)]
 
+pub mod desk;
+
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -81,7 +83,7 @@ impl FakePhone {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let cfg = json!({
             "dir": dir.to_string_lossy(), "id": name, "name": name, "kind": "android",
-            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall", "phone_screen", "scan", "watch", "avatar"]
+            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall", "phone_screen", "scan", "watch", "avatar", "keyboard"]
         });
         let core = Arc::new(
             BridgeSession::start(&cfg.to_string(), Arc::new(Sink(tx))).expect("phone core"),

@@ -183,15 +183,26 @@ async fn captions_come_from_the_sound_of_the_computer() {
         lang: "en".into(),
     });
     r.set(json!({ "mode": "captions", "sound": "pc" }));
-    std::thread::sleep(Duration::from_millis(2_500));
-    let shown = grab(&r.s.captions).clone();
-    assert!(
-        shown.contains(&(String::new(), "Good evening.".into())),
-        "{shown:?}"
-    );
+    let shows = |r: &Rig, what: &(String, String)| {
+        // A busy machine can take a while.
+        for _ in 0..200 {
+            if grab(&r.s.captions).contains(what) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
+    };
+    let words = (String::new(), "Good evening.".to_owned());
+    assert!(shows(&r, &words), "{:?}", grab(&r.s.captions));
     assert_eq!(r.d.show()["now"], "Good evening.");
     *grab(&r.s.who) = None;
-    std::thread::sleep(Duration::from_millis(600));
+    for _ in 0..100 {
+        if grab(&r.s.captions).last().is_some_and(|c| c.1.is_empty()) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
     // The last words count, and then nothing is left over the screen.
     assert_eq!(r.d.show()["lines"][0]["text"], "Good evening.");
     assert_eq!(

@@ -1,5 +1,6 @@
 //! Prints how long the picture steps take on this computer.
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use yfph_engine::media::codec::{VideoCodec, VideoContent, VideoDecoder, VideoEncoder};
 use yfph_engine::media::framing::{fit_i420, Size};
 use yfph_engine::media::rtc::Frame;
 
@@ -27,4 +28,25 @@ fn main() {
     time("720p to 1080p", &mut || {
         std::hint::black_box(fit_i420(&small, 0, hd, None));
     });
+    // A film with movement, as a phone sends it.
+    let mut enc = VideoEncoder::new(VideoContent::Camera, 8_000_000, 30).expect("encoder");
+    let film: Vec<Vec<u8>> = (0..61u64)
+        .filter_map(|n| {
+            let mut f = Frame::new_blank(1920, 1080, n);
+            for (i, p) in f.y.iter_mut().enumerate() {
+                let (x, y) = (i % 1920, i / 1920);
+                *p = ((x + 7 * n as usize) ^ (y + 3 * n as usize)) as u8 / 2 + 60;
+            }
+            let at = Duration::from_millis(n * 33);
+            enc.encode(&f, n == 0, at).expect("encodes").map(|p| p.data)
+        })
+        .collect();
+    let mut dec = VideoDecoder::new(VideoCodec::H264).expect("decoder");
+    let t = Instant::now();
+    for p in &film {
+        std::hint::black_box(dec.decode(p).expect("decodes"));
+    }
+    let ms = t.elapsed().as_secs_f32() * 1000.0 / film.len() as f32;
+    let kb = film.iter().map(Vec::len).sum::<usize>() / film.len() / 1000;
+    println!("1080p unpacked: {ms:.2} ms, {kb} KB a picture");
 }

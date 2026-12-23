@@ -7,6 +7,7 @@ import 'package:yfph/app/app.dart';
 import 'package:yfph/app/boot.dart';
 import 'package:yfph/app/quiet_binding.dart';
 import 'package:yfph/core/core_api.dart';
+import 'package:yfph/core/licences.dart';
 import 'package:yfph/core/log.dart';
 import 'package:yfph/desk/tray/desk_window.dart';
 import 'package:yfph/media/phone_media.dart';
@@ -14,6 +15,7 @@ import 'package:yfph/media/phone_media.dart';
 Future<void> main(List<String> args) async {
   YfphBinding.start();
   YfLog.configure(enableEcho: kDebugMode);
+  LicenseRegistry.addLicense(ourLicences);
   final window = currentDeviceKind().isComputer ? DeskWindow(await resolveDataDir()) : null;
   // yfph runs already, and has shown its window.
   if (window != null && !await window.claim()) exit(0);

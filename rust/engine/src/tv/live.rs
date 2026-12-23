@@ -479,10 +479,12 @@ mod tests {
     use super::*;
     use crate::media::codec::{VideoCodec, VideoDecoder};
 
-    struct Tone(u32);
+    /// As fast as a sound card, also on a machine that sleeps too long.
+    struct Tone(u32, Instant);
     impl Loopback for Tone {
         fn read_stereo_48k(&mut self, out: &mut [f32]) -> usize {
-            std::thread::sleep(Duration::from_millis(10));
+            let due = Duration::from_micros(u64::from(self.0) * 1_000 / 48);
+            std::thread::sleep(due.saturating_sub(self.1.elapsed()));
             for f in out.chunks_mut(2) {
                 self.0 += 1;
                 f.fill((self.0 as f32 * 0.0576).sin() * 0.4);
@@ -518,7 +520,7 @@ mod tests {
 
     #[test]
     fn a_tv_gets_pictures_and_sound_in_parts_and_in_one_piece() {
-        let live = Live::start((640, 360), Some(Box::new(Tone(0))));
+        let live = Live::start((640, 360), Some(Box::new(Tone(0, Instant::now()))));
         let long = live.follow();
         let to = live.sink();
         let feed = std::thread::spawn(move || {
