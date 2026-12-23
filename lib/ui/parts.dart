@@ -2,6 +2,7 @@ export 'ask_sheet.dart';
 export 'deck_grid.dart';
 export 'device_card.dart';
 export 'failure_card.dart';
+export 'inline_button.dart';
 export 'key_row.dart';
 export 'mute_button.dart';
 export 'preset_tile.dart';
