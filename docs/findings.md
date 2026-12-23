@@ -92,8 +92,8 @@ the spec's platform tables.
   AAC in MP4; Opus in MP4 does not play on older iPhones and in QuickTime. The `mp4` crate leaves the
   last field of the sound's description empty, which `media/film.rs` repairs.
 - **`sounds.onnx`** (YAMNet, Apache 2.0, 5 MB): hears barking, crying, meowing, breaking glass and
-  alarms. Tried on 48 recordings of the ESC-50 collection (not in this repository): all dogs and all
-  but one cat were heard, four of six babies, and there was no false alarm for rain, knocks, clapping, vacuum
+  alarms. Tried on 48 recordings of the ESC-50 collection (not in this repository): all six dogs and all six
+  cats were heard (one cat also as crying), four of six babies, and there was no false alarm for rain, knocks, clapping, vacuum
   cleaners and snoring. Own recordings can be tried with `YFPH_SOUNDS=folder cargo test own_recordings`.
 - **Alerts on an iPhone** arrive while yfph is open or plays the room ("Listen"). iOS stops every
   other app in the background, and a push message would need a server and a paid account.

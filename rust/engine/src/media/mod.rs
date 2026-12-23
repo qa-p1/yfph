@@ -19,6 +19,7 @@ pub mod preview;
 pub mod rtc;
 pub mod screen;
 pub mod speaker;
+pub mod timelapse;
 pub mod voice;
 pub mod voicefx;
 

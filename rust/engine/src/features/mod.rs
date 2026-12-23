@@ -12,6 +12,7 @@ pub mod pc;
 pub mod phone;
 pub mod scan;
 pub mod screens;
+pub mod shoot;
 pub mod slides;
 pub mod sound;
 pub mod wall;

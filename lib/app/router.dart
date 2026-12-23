@@ -46,6 +46,7 @@ import 'package:yfph/phone/presets/presets_screen.dart';
 import 'package:yfph/phone/prompter/prompter_screen.dart';
 import 'package:yfph/phone/roles/roles_screen.dart';
 import 'package:yfph/phone/settings/settings_screen.dart';
+import 'package:yfph/phone/shoot/shoot_screen.dart';
 import 'package:yfph/phone/slides/slides_screen.dart';
 import 'package:yfph/phone/sound/sound_screen.dart';
 import 'package:yfph/phone/soundboard/soundboard_screen.dart';
@@ -160,10 +161,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/scan', builder: (_, _) => const ScanScreen()),
       GoRoute(path: '/avatar', builder: (_, _) => const AvatarScreen()),
       GoRoute(path: '/watch', builder: (_, _) => const WatchScreen()),
-      GoRoute(
-        path: '/shoot',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Shoot', alwaysDark: true),
-      ),
+      GoRoute(path: '/shoot', builder: (_, _) => const ShootScreen()),
       GoRoute(path: '/voice', builder: (_, _) => const VoiceScreen()),
       GoRoute(path: '/soundboard', builder: (_, _) => const SoundboardScreen()),
       GoRoute(
