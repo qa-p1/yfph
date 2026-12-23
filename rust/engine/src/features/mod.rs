@@ -5,6 +5,7 @@
 
 pub mod clip;
 pub mod files;
+pub mod guard;
 pub mod home;
 pub mod look;
 pub mod pc;

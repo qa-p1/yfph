@@ -53,6 +53,7 @@ import 'package:yfph/phone/stats/stats_screen.dart';
 import 'package:yfph/phone/touchpad/touchpad_screen.dart';
 import 'package:yfph/phone/voice/voice_screen.dart';
 import 'package:yfph/phone/wall/wall_screen.dart';
+import 'package:yfph/phone/watch/watch_screen.dart';
 
 /// All phone routes defined by docs/plan.md.
 const phoneRoutes = <String>[
@@ -158,10 +159,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/prompter', builder: (_, _) => const PrompterScreen()),
       GoRoute(path: '/scan', builder: (_, _) => const ScanScreen()),
       GoRoute(path: '/avatar', builder: (_, _) => const AvatarScreen()),
-      GoRoute(
-        path: '/watch',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Watch', alwaysDark: true),
-      ),
+      GoRoute(path: '/watch', builder: (_, _) => const WatchScreen()),
       GoRoute(
         path: '/shoot',
         builder: (_, _) => const _PlaceholderScreen(title: 'Shoot', alwaysDark: true),

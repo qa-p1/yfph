@@ -2,12 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
+import 'package:yfph/media/camera_sender.dart';
 import 'package:yfph/media/phone_media.dart';
 import 'package:yfph/ui/sample_picture.dart';
 
 /// What the phone's camera sees right now. With made-up devices it is a drawing.
 class CameraPicture extends ConsumerWidget {
-  const CameraPicture({super.key, required this.front, this.off, this.contain = false});
+  const CameraPicture({super.key, required this.front, this.off, this.contain = false, this.of});
 
   /// The front camera is shown like a mirror, as people expect from a camera on themselves.
   final bool front;
@@ -16,12 +17,15 @@ class CameraPicture extends ConsumerWidget {
   final Widget? off;
   final bool contain;
 
+  /// Another use of the camera than the webcam.
+  final CameraSender? of;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final media = ref.watch(phoneMediaProvider);
     if (media == null) return off ?? const SamplePicture();
     return ValueListenableBuilder(
-      valueListenable: media.camera.picture,
+      valueListenable: (of ?? media.camera).picture,
       builder: (context, stream, _) => stream == null
           ? off ?? ColoredBox(color: context.yf.surface)
           : _Live(stream: stream, mirror: front, contain: contain),

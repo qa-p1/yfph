@@ -745,3 +745,127 @@ async fn the_screen_of_a_phone_is_shown_kept_and_filmed() {
         .unwrap()
         .contains("Show the screen"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_desk_is_a_camera_of_its_own_and_takes_over() {
+    let d = desk("deskcam").await;
+    let p = d.phone("pixel").await;
+    p.role("role.start", "camera", json!({"res": 720})).await;
+    until("camera", || {
+        d.run("pixel", RoleId::Camera) == RoleRun::On && !d.got.lock().unwrap().pictures.is_empty()
+    })
+    .await;
+    p.role("role.stop", "camera", json!({})).await;
+    p.role(
+        "role.start",
+        "scan",
+        json!({"res": 720, "desk": [0.2, 0.2, 0.8, 0.2, 0.9, 0.9, 0.1, 0.9]}),
+    )
+    .await;
+    until("desk", || d.run("pixel", RoleId::Scan) == RoleRun::On).await;
+    let plan = d.session.media().unwrap().camera().plan();
+    assert!(plan.on["pixel"].desk.is_some());
+    let n = d.got.lock().unwrap().pictures.len();
+    until("its pictures", || {
+        d.got.lock().unwrap().pictures.len() > n + 10
+    })
+    .await;
+    p.role("role.stop", "scan", json!({})).await;
+    until("closed", || {
+        d.session.media().unwrap().camera().plan().on.is_empty()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_watches_and_the_other_one_hears_of_it() {
+    let d = desk("watching").await;
+    let room = d.phone("nursery").await;
+    let mine = d.phone("mine").await;
+    room.role("role.start", "watch", json!({"mode": "baby"}))
+        .await;
+    until("watching", || {
+        d.run("nursery", RoleId::Watch) == RoleRun::On
+    })
+    .await;
+    // The picture has something that always moves.
+    let told = |p: &FakePhone, topic: &str| -> Vec<serde_json::Value> {
+        let g = p.seen.lock().unwrap();
+        g.events
+            .iter()
+            .filter(|e| e["topic"] == topic)
+            .map(|e| e["v"].clone())
+            .collect()
+    };
+    until("an alert", || !told(&mine, "watch.alert").is_empty()).await;
+    let a = &told(&mine, "watch.alert")[0];
+    assert_eq!(
+        (&a["phone"], &a["kind"]),
+        (&json!("nursery"), &json!("movement"))
+    );
+    assert!(
+        told(&room, "watch.alert").is_empty(),
+        "not where it happened"
+    );
+
+    // The other phone sees and hears the room.
+    let say = |topic: &'static str, v: serde_json::Value| {
+        mine.run(json!({"t": "tell", "to": "pc", "topic": topic, "v": v}))
+    };
+    say("look", json!({"on": true, "ids": ["watch:nursery"]}))
+        .await
+        .unwrap();
+    until("its picture", || {
+        told(&mine, "look")
+            .iter()
+            .any(|v| v["id"] == "watch:nursery")
+    })
+    .await;
+    mine.role("role.start", "pc_sound", json!({"source": "nursery"}))
+        .await;
+    until("its sound", || {
+        let g = mine.seen.lock().unwrap();
+        g.heard > 48_000 && g.loudest > 0.05
+    })
+    .await;
+
+    // It can switch the light on there, but nothing else that is not its business.
+    say("watch", json!({"on": true})).await.unwrap();
+    say(
+        "watch.set",
+        json!({"phone": "nursery", "patch": {"light": true, "lens": "front"}}),
+    )
+    .await
+    .unwrap();
+    until("the light", || {
+        told(&mine, "watch").last().is_some_and(|v| {
+            let s = &v["cams"][0]["set"];
+            s["light"] == true && s["lens"].is_null()
+        })
+    })
+    .await;
+
+    // Stopped by a person: the film is kept, and nobody is alarmed.
+    room.role("role.stop", "watch", json!({})).await;
+    until("a film", || {
+        told(&mine, "watch")
+            .last()
+            .is_some_and(|v| !v["clips"].as_array().unwrap().is_empty())
+    })
+    .await;
+    let last = told(&mine, "watch").pop().unwrap();
+    assert_eq!(last["clips"][0]["what"], "Moved around");
+    assert!(last["cams"].as_array().unwrap().is_empty());
+    say("watch.remove", json!({"id": last["clips"][0]["id"]}))
+        .await
+        .unwrap();
+    until("removed", || {
+        told(&mine, "watch")
+            .last()
+            .is_some_and(|v| v["clips"].as_array().unwrap().is_empty())
+    })
+    .await;
+    assert!(told(&mine, "watch.alert")
+        .iter()
+        .all(|a| a["kind"] != "lost"));
+}

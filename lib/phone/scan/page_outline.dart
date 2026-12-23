@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
+import 'package:yfph/ui/finger.dart';
 
 /// Where points of a picture land in a box that the picture fills.
 class CoverFit {
@@ -61,9 +62,8 @@ class PageOutline extends StatelessWidget {
                 top: o.dy - YfSize.minTap / 2,
                 child: Semantics(
                   label: '${_names[i]} corner, drag to move',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onPanUpdate: (d) {
+                  child: Finger(
+                    onMove: (d) {
                       final to = fit.toPicture(
                         fit.toBox(corners[i * 2], corners[i * 2 + 1]) + d.delta,
                       );
@@ -74,7 +74,7 @@ class PageOutline extends StatelessWidget {
                         done: false,
                       );
                     },
-                    onPanEnd: (_) => moved(corners, done: true),
+                    onEnd: () => moved(corners, done: true),
                     child: SizedBox.square(
                       dimension: YfSize.minTap,
                       child: Center(

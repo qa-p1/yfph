@@ -25,8 +25,8 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    clip, files, home, look, pc, phone, scan, screens, slides, sound, wall, Feature, Features,
-    Press, Run, Talk,
+    clip, files, guard, home, look, pc, phone, scan, screens, slides, sound, wall, Feature,
+    Features, Press, Run, Talk,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -388,6 +388,13 @@ impl Session {
                 media,
                 phone::folders(&talk),
             )));
+            all.push(Arc::new(guard::Watching(guard::Rooms::new(
+                &talk,
+                media,
+                inner.state_tx.subscribe(),
+                phone::folders(&talk),
+                media.models(),
+            ))));
             all.push(Arc::new(sound::HearFirst::new(&talk, media.microphone())));
         }
         inner.features.set(all);

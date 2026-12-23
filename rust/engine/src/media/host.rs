@@ -110,8 +110,22 @@ impl Drop for SoundOut {
     }
 }
 
+/// What a phone that watches a room brings.
+#[derive(Clone)]
+pub struct Watching {
+    pub video: watch::Receiver<Option<Shot>>,
+    pub since: Instant,
+}
+
+/// Gets the sound of phones that watch: one channel of 48 kHz.
+pub type WatchSound = Arc<dyn Fn(&DeviceId, &[f32]) + Send + Sync>;
+
 #[derive(Default)]
 struct State {
+    watching: HashMap<DeviceId, Watching>,
+    watch_sound: Option<WatchSound>,
+    /// Phones that listen to a phone that watches.
+    listeners: HashMap<DeviceId, (DeviceId, SoundSender)>,
     slots: HashMap<Key, Slot>,
     turn: u64,
     roles: BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>,
@@ -293,6 +307,9 @@ impl MediaHost {
             if stream == "phone" {
                 self.lock().screens.remove(&id);
             }
+            if stream == "watch" {
+                self.lock().watching.remove(&id);
+            }
         }
         // A phone has one camera for all of these, so the next one may already be there.
         for id in before.keys() {
@@ -309,7 +326,12 @@ impl MediaHost {
                 old.and_then(|o| o.get(&role))
                     .is_some_and(|s| s.run == RoleRun::On)
             };
-            if let (Some(s), false) = (on(RoleId::PcSound), was(RoleId::PcSound)) {
+            let from = |s: &RoleStatus| text(&s.settings, "source").map(str::to_owned);
+            if let Some(room) = on(RoleId::PcSound).and_then(from) {
+                if !was(RoleId::PcSound) {
+                    self.send_room(id, DeviceId::from(room.as_str()));
+                }
+            } else if let (Some(s), false) = (on(RoleId::PcSound), was(RoleId::PcSound)) {
                 self.send_sound(
                     id,
                     flag(&s.settings, "mute_pc", true),
@@ -335,10 +357,16 @@ impl MediaHost {
         let quiet = roles
             .values()
             .filter_map(|r| r.get(&RoleId::PcSound))
-            .find(|s| s.run == RoleRun::On)
+            .find(|s| s.run == RoleRun::On && text(&s.settings, "source").is_none())
             .map(|s| flag(&s.settings, "mute_pc", true));
         {
             let mut g = self.lock();
+            g.listeners.retain(|id, _| {
+                roles
+                    .get(id)
+                    .and_then(|r| r.get(&RoleId::PcSound))
+                    .is_some_and(|s| s.run == RoleRun::On)
+            });
             match quiet {
                 None => g.sound_out = None,
                 Some(q) => {
@@ -359,7 +387,12 @@ impl MediaHost {
 
     /// A phone left. Its streams are gone; the camera shows "reconnecting" if its role is paused.
     pub fn on_lost(&self, id: &DeviceId) {
-        self.lock().slots.retain(|(d, _), _| d != id);
+        {
+            let mut g = self.lock();
+            g.slots.retain(|(d, _), _| d != id);
+            g.watching.remove(id);
+            g.listeners.remove(id);
+        }
         self.end_shows_of(id);
         self.cam.remove_source(id);
         self.mic.hear_me(id, None);
@@ -470,11 +503,94 @@ impl MediaHost {
     fn opened(&self, key: &Key, r: &Receiver) {
         match key.1.as_str() {
             "cam" | "desk" => self.cam.add_source(key.0.clone(), r.video()),
+            "watch" => {
+                let w = Watching {
+                    video: r.video(),
+                    since: Instant::now(),
+                };
+                self.lock().watching.insert(key.0.clone(), w);
+            }
             "phone" => {
                 self.lock().screens.insert(key.0.clone(), r.video());
                 self.show_phone(&key.0, r.video());
             }
             _ => {}
+        }
+    }
+
+    /// The phones that watch a room right now.
+    pub fn watching(&self) -> HashMap<DeviceId, Watching> {
+        self.lock().watching.clone()
+    }
+
+    /// The settings of every phone whose `role` is on, coming, or waiting for the phone.
+    pub fn wanted(&self, role: RoleId) -> Vec<(DeviceId, RoleStatus)> {
+        let g = self.lock();
+        let of = |r: &BTreeMap<RoleId, RoleStatus>| r.get(&role).cloned();
+        g.roles
+            .iter()
+            .filter_map(|(id, r)| Some((id.clone(), of(r).filter(|s| is_wanted(s.run))?)))
+            .collect()
+    }
+
+    pub fn models(&self) -> PathBuf {
+        self.parts.models.clone()
+    }
+
+    pub fn on_watch_sound(&self, to: WatchSound) {
+        self.lock().watch_sound = Some(to);
+    }
+
+    pub fn change(&self, id: &DeviceId, role: RoleId, patch: JsonMap) {
+        self.out.change(id, role, patch);
+    }
+
+    /// Shows a picture to those who look at `name` right now.
+    pub fn give_picture(&self, name: &DeviceId, f: &crate::media::frame::Frame, most: u32) {
+        if self.cam.is_watched(name) {
+            self.out.preview(i420_to_rgba(name, f, most));
+        }
+    }
+
+    /// Lets this computer's own speakers play the sound of a phone.
+    pub fn play_here(&self, mono: &[f32]) {
+        if let Some(s) = self.speaker() {
+            s.push_mono(mono);
+        }
+    }
+
+    /// Sends the sound of the phone `room` to the phone `id`.
+    fn send_room(&self, id: &DeviceId, room: DeviceId) {
+        let who = id.clone();
+        self.give(
+            id,
+            "pcsound",
+            SOUND_ONLY,
+            Handlers::default(),
+            move |me, s| {
+                if let Ok(sender) = SoundSender::new(Arc::clone(&s.peer), 96_000) {
+                    me.lock().listeners.insert(who, (room, sender));
+                }
+            },
+        );
+    }
+
+    fn hear_room(&self, room: &DeviceId, mono: &[f32]) {
+        let tell = {
+            let mut g = self.lock();
+            let mut both: Option<Vec<f32>> = None;
+            for (from, to) in g.listeners.values_mut() {
+                if from == room {
+                    let pcm = both.get_or_insert_with(|| {
+                        mono.iter().flat_map(|s| [*s, *s]).collect::<Vec<f32>>()
+                    });
+                    let _ = to.push(pcm);
+                }
+            }
+            g.watch_sound.clone()
+        };
+        if let Some(t) = tell {
+            t(room, mono);
         }
     }
 
@@ -530,6 +646,18 @@ impl MediaHost {
                 let mic = Arc::clone(&self.mic);
                 Handlers {
                     sound: Some(Box::new(move |pcm| mic.feed(&id, pcm, Instant::now()))),
+                    state,
+                    ..Default::default()
+                }
+            }
+            "watch" => {
+                let me = Arc::downgrade(self);
+                Handlers {
+                    sound: Some(Box::new(move |pcm| {
+                        if let Some(me) = me.upgrade() {
+                            me.hear_room(&id, pcm);
+                        }
+                    })),
                     state,
                     ..Default::default()
                 }
@@ -835,6 +963,7 @@ const CAMERAS: [RoleId; 2] = [RoleId::Camera, RoleId::Scan];
 const STREAMS: &[(RoleId, &[&str])] = &[
     (RoleId::Camera, &["cam"]),
     (RoleId::Scan, &["desk"]),
+    (RoleId::Watch, &["watch"]),
     (RoleId::Mic, &["mic", "me"]),
     (RoleId::PcSound, &["pcsound"]),
     (RoleId::PhoneSound, &["phonesound"]),

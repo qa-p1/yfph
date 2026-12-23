@@ -186,12 +186,24 @@ class _Watched extends Notifier<int> {
 /// The finished picture of one camera, as the computer makes it. Until it comes, and for this
 /// phone's own camera, the plain picture is shown.
 class LookPicture extends ConsumerStatefulWidget {
-  const LookPicture({super.key, required this.id, this.fallback});
+  const LookPicture({
+    super.key,
+    required this.id,
+    this.fallback,
+    this.sample = const SamplePicture(),
+    this.onSize,
+  });
 
   final String id;
 
   /// Whether the front camera is on, for this phone's own picture. Null shows nothing meanwhile.
   final bool? fallback;
+
+  /// What made-up devices see.
+  final Widget sample;
+
+  /// The shape of the picture, on its first arrival and on every change.
+  final ValueChanged<Size>? onSize;
 
   @override
   ConsumerState<LookPicture> createState() => _LookPictureState();
@@ -200,6 +212,7 @@ class LookPicture extends ConsumerStatefulWidget {
 class _LookPictureState extends ConsumerState<LookPicture> {
   late final _Watched _watched;
   Uint8List? _jpg;
+  Size? _size;
   StreamSubscription<ToldEvent>? _sub;
   Timer? _old;
 
@@ -215,6 +228,8 @@ class _LookPictureState extends ConsumerState<LookPicture> {
         if (mounted) setState(() => _jpg = null);
       });
       setState(() => _jpg = base64Decode(e.v.str('jpg')));
+      final size = Size(e.v.num0('w').toDouble(), e.v.num0('h').toDouble());
+      if (size != _size && !size.isEmpty) widget.onSize?.call(_size = size);
     });
   }
 
@@ -240,7 +255,7 @@ class _LookPictureState extends ConsumerState<LookPicture> {
     }
     final front = widget.fallback;
     if (ref.watch(phoneMediaProvider) == null && ref.watch(coreProvider) is FakeCore) {
-      return const SamplePicture();
+      return widget.sample;
     }
     return front == null
         ? ColoredBox(

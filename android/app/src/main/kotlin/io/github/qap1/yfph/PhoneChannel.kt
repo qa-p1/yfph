@@ -1,6 +1,7 @@
 package io.github.qap1.yfph
 
 import android.app.Activity
+import android.app.Dialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,6 +19,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.media.RingtoneManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -29,6 +31,10 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.MediaController
+import android.widget.VideoView
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -76,6 +82,8 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
         onCancel(null)
         sound.stop()
         play(null, null)
+        loop(null)
+        recorded()
         ring(false)
     }
 
@@ -199,6 +207,16 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
                 result.success(null)
             }
             "play" -> play(call.argument("path"), result)
+            "loop" -> {
+                loop(call.arguments as? String)
+                result.success(null)
+            }
+            "voice.record" -> result.success(record(call.arguments as? String))
+            "voice.done" -> result.success(recorded())
+            "film" -> {
+                film(call.arguments as? String)
+                result.success(null)
+            }
             "ring" -> {
                 ring(call.arguments == true)
                 result.success(null)
@@ -307,6 +325,86 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
         } catch (_: Exception) {
             over()
         }
+    }
+
+    private var looper: MediaPlayer? = null
+
+    /** A lullaby: again and again, without a gap, until null. */
+    private fun loop(path: String?) {
+        looper?.release()
+        looper = null
+        if (path == null) return
+        looper = runCatching {
+            MediaPlayer().apply {
+                setDataSource(path)
+                isLooping = true
+                prepare()
+                start()
+            }
+        }.getOrNull()
+    }
+
+    private var recorder: MediaRecorder? = null
+
+    /** A few words, as an m4a file. False when the microphone is not allowed or busy. */
+    private fun record(path: String?): Boolean {
+        recorded()
+        if (path == null) return false
+        val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(app)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+        return try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(44_100)
+            r.setAudioEncodingBitRate(96_000)
+            r.setOutputFile(path)
+            r.prepare()
+            r.start()
+            recorder = r
+            true
+        } catch (_: Exception) {
+            r.release()
+            false
+        }
+    }
+
+    /** Ends it. False when nothing was recorded, as after a very short tap. */
+    private fun recorded(): Boolean {
+        val r = recorder ?: return false
+        recorder = null
+        val ok = runCatching { r.stop() }.isSuccess
+        r.release()
+        return ok
+    }
+
+    /** Shows a film on the whole screen, with sound and a bar to jump in it. */
+    private fun film(path: String?) {
+        if (path == null) return
+        val dialog = Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val video = VideoView(activity)
+        val bar = MediaController(activity)
+        bar.setAnchorView(video)
+        video.setMediaController(bar)
+        val room = FrameLayout(activity)
+        room.addView(
+            video,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ),
+        )
+        dialog.setContentView(room)
+        dialog.setOnDismissListener { video.stopPlayback() }
+        video.setOnCompletionListener { dialog.dismiss() }
+        video.setVideoPath(path)
+        dialog.show()
+        video.start()
     }
 
     /** As loud as the phone can, also when it is on silent, to be found under a pillow. */

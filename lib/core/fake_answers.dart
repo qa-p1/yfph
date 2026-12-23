@@ -190,6 +190,48 @@ Map<String, Answer> fakeAnswers() => {
   'agenda.set': (_) => const {},
   'clip.picture': (_) => const {},
   'clip.text': (_) => const {},
+  'watch': (_) {
+    final now = DateTime.now();
+    int ago(int hours, int minutes) =>
+        now.subtract(Duration(hours: hours, minutes: minutes)).millisecondsSinceEpoch;
+    return {
+      'cams': [
+        {
+          'id': 'living',
+          'name': 'Living room',
+          'battery': 82,
+          'charging': true,
+          'night': true,
+          'lost': false,
+          'set': {
+            'mode': 'pet',
+            'area': [0.17, 0.52, 0.5, 0.45, 0.84, 0.5, 0.86, 0.74, 0.5, 0.78, 0.15, 0.74],
+          },
+        },
+      ],
+      'clips': [
+        {
+          'id': 'c1',
+          'name': 'Living room',
+          'what': 'Moved around',
+          'kind': 'movement',
+          'at': ago(0, 22),
+          'secs': 14,
+        },
+        {
+          'id': 'c2',
+          'name': 'Living room',
+          'what': 'Barked twice',
+          'kind': 'sound',
+          'at': ago(2, 34),
+          'secs': 6,
+        },
+      ],
+    };
+  },
+  'watch.set': (_) => const {},
+  'watch.say': (_) => const {},
+  'watch.remove': (_) => const {},
   'scan.save': (_) => const {'path': '/scan.pdf', 'name': 'Scan.pdf', 'folder': 'yfph'},
   'scan.open': (_) => const {},
   'scan.link': (_) => const {},

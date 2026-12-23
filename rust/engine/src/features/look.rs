@@ -65,13 +65,17 @@ impl Look {
                 if to.is_empty() {
                     continue;
                 }
-                let id = f.device_id.clone();
+                let (id, w, h) = (f.device_id.clone(), f.width, f.height);
                 let Ok(Some(pic)) = tokio::task::spawn_blocking(move || jpeg(&f)).await else {
                     continue;
                 };
                 let b64 = base64::engine::general_purpose::STANDARD.encode(pic);
-                for w in to {
-                    me.talk.tell(&w, "look", json!({ "id": id, "jpg": b64 }));
+                for who in to {
+                    me.talk.tell(
+                        &who,
+                        "look",
+                        json!({ "id": id, "jpg": b64, "w": w, "h": h }),
+                    );
                 }
             }
         });

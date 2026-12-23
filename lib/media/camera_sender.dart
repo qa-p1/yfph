@@ -7,6 +7,7 @@ import 'package:yfph/core/log.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/role_driver.dart';
 import 'package:yfph/core/rtc_wire.dart';
+import 'package:yfph/media/phone_audio.dart';
 import 'package:yfph/media/rtc_session.dart';
 
 /// One lens of this phone.
@@ -98,6 +99,7 @@ class CameraSender implements RoleDriver {
     String stream = 'cam',
     this.lens = 'front',
     this.onTake,
+    this.audio,
   }) : _rtc = RtcSender(wire, stream);
 
   @override
@@ -105,6 +107,10 @@ class CameraSender implements RoleDriver {
 
   /// The lens when none was chosen.
   final String lens;
+
+  /// With this, the sound around the phone goes along with the picture.
+  final PhoneAudio? audio;
+  MediaStream? _sound;
 
   /// Makes the others let go of the camera: a phone can only use it for one thing at a time.
   final Future<void> Function(RoleId role)? onTake;
@@ -221,9 +227,30 @@ class CameraSender implements RoleDriver {
     await onTake?.call(role);
     _now = Map.of(settings);
     await _openCamera(_now);
+    if (audio case final a?) {
+      await a.use(mic: true);
+      try {
+        _sound = await navigator.mediaDevices.getUserMedia(const <String, Object?>{
+          'video': false,
+          // What this phone plays itself must not be heard as a sound of the room.
+          'audio': <String, Object?>{
+            'echoCancellation': true,
+            'noiseSuppression': false,
+            'autoGainControl': true,
+          },
+        });
+      } catch (_) {
+        await _closeCamera();
+        throw const AppFailure(
+          FailureCode.noPermission,
+          'Allow the microphone for yfph in the settings of your phone.',
+        );
+      }
+    }
     await _rtc.start(
       track: _track,
       stream: _stream,
+      sound: _sound,
       maxBitrate: videoMaxBitrateBps(res: _res(_now), fps: _fps(_now)),
     );
   }
@@ -295,6 +322,14 @@ class CameraSender implements RoleDriver {
   Future<void> stop() async {
     await _rtc.stop();
     await _closeCamera();
+    final sound = _sound;
+    _sound = null;
+    if (sound == null) return;
+    for (final t in sound.getTracks()) {
+      await t.stop();
+    }
+    await sound.dispose();
+    await audio?.use(mic: false);
   }
 }
 

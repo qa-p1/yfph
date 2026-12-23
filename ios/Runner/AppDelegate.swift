@@ -1,9 +1,11 @@
 import AVFoundation
+import AVKit
 import CallKit
 import CoreHaptics
 import Flutter
 import MediaPlayer
 import UIKit
+import UserNotifications
 import Vision
 
 @main
@@ -107,6 +109,23 @@ final class PhoneChannel: NSObject, FlutterStreamHandler, CXCallObserverDelegate
       result(nil)
     case "play":
       play(args["path"] as? String, result)
+    case "loop":
+      loop(call.arguments as? String)
+      result(nil)
+    case "voice.record":
+      record(call.arguments as? String, result)
+    case "voice.done":
+      result(recorded())
+    case "film":
+      film(call.arguments as? String)
+      result(nil)
+    case "nudge":
+      nudge(args["title"] as? String, args["text"] as? String)
+      result(nil)
+    case "nudge.ask":
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { ok, _ in
+        DispatchQueue.main.async { result(ok) }
+      }
     case "ring":
       ring(call.arguments as? Bool ?? false)
       result(nil)
@@ -212,6 +231,89 @@ final class PhoneChannel: NSObject, FlutterStreamHandler, CXCallObserverDelegate
     player = nil
     played?(nil)
     played = nil
+  }
+
+  private var looper: AVAudioPlayer?
+
+  /// A lullaby: again and again, without a gap, until nil.
+  private func loop(_ path: String?) {
+    looper?.stop()
+    looper = nil
+    guard let path, let p = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path)) else {
+      return
+    }
+    let session = AVAudioSession.sharedInstance()
+    if session.category != .playAndRecord {
+      try? session.setCategory(.playback, options: .mixWithOthers)
+    }
+    try? session.setActive(true)
+    p.numberOfLoops = -1
+    p.play()
+    looper = p
+  }
+
+  private var recorder: AVAudioRecorder?
+
+  /// A few words, as an m4a file. False when the microphone is not allowed or busy.
+  private func record(_ path: String?, _ result: @escaping FlutterResult) {
+    _ = recorded()
+    let session = AVAudioSession.sharedInstance()
+    session.requestRecordPermission { ok in
+      DispatchQueue.main.async {
+        guard ok, let path else { return result(false) }
+        do {
+          if session.category != .playAndRecord {
+            try session.setCategory(
+              .playAndRecord, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetooth])
+          }
+          try session.setActive(true)
+          let r = try AVAudioRecorder(
+            url: URL(fileURLWithPath: path),
+            settings: [
+              AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100,
+              AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 96_000,
+            ])
+          self.recorder = r
+          result(r.record())
+        } catch {
+          result(false)
+        }
+      }
+    }
+  }
+
+  private func recorded() -> Bool {
+    guard let r = recorder else { return false }
+    recorder = nil
+    let long = r.currentTime
+    r.stop()
+    return long > 0.2
+  }
+
+  /// Shows a film on the whole screen, with sound and a bar to jump in it.
+  private func film(_ path: String?) {
+    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    guard let path, var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController else {
+      return
+    }
+    while let next = top.presentedViewController { top = next }
+    let page = AVPlayerViewController()
+    page.player = AVPlayer(url: URL(fileURLWithPath: path))
+    top.present(page, animated: true) { page.player?.play() }
+  }
+
+  /// A notification, also while the app is open. Without a title the last one goes away.
+  private func nudge(_ title: String?, _ text: String?) {
+    let center = UNUserNotificationCenter.current()
+    guard let title else {
+      center.removeDeliveredNotifications(withIdentifiers: ["nudge"])
+      return
+    }
+    let what = UNMutableNotificationContent()
+    what.title = title
+    what.body = text ?? ""
+    what.sound = .default
+    center.add(UNNotificationRequest(identifier: "nudge", content: what, trigger: nil))
   }
 
   /// Loud, also when the switch at the side says silent.

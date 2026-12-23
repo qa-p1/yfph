@@ -81,3 +81,19 @@ the spec's platform tables.
   other program without a setting of its own, so there only the picture, the keys and the pointer are there.
 - **Volume keys on iPhone:** the system tells only that the loudness changed, not when the key is let go. So they
   turn the slides, and pointing is done with a finger on the picture.
+
+## Scan and Watch
+
+- **Text on the phone**: iPhones read it with Apple's Vision, which knows handwriting. Android uses
+  `com.google.mlkit:text-recognition:16.0.1` (free of charge under the ML Kit terms, the model is in
+  the app, nothing is sent). It is made for printed Latin letters, so the page says "printed" there.
+- **`image` in `yfph_core`** (MIT or Apache 2.0): the phone makes flat pages of its photos itself.
+- **`rusty_aac` 2.3** (Apache 2.0, no dependencies): sound in the films of Watch. Every player reads
+  AAC in MP4; Opus in MP4 does not play on older iPhones and in QuickTime. The `mp4` crate leaves the
+  last field of the sound's description empty, which `media/film.rs` repairs.
+- **`sounds.onnx`** (YAMNet, Apache 2.0, 5 MB): hears barking, crying, meowing, breaking glass and
+  alarms. Tried on 48 recordings of the ESC-50 collection (not in this repository): all dogs and all
+  but one cat were heard, four of six babies, and there was no false alarm for rain, knocks, clapping, vacuum
+  cleaners and snoring. Own recordings can be tried with `YFPH_SOUNDS=folder cargo test own_recordings`.
+- **Alerts on an iPhone** arrive while yfph is open or plays the room ("Listen"). iOS stops every
+  other app in the background, and a push message would need a server and a paid account.

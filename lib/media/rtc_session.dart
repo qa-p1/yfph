@@ -187,6 +187,7 @@ class RtcSender extends _Link {
 
   MediaStreamTrack? _track;
   MediaStream? _stream;
+  MediaStream? _sound;
   int _most = 0;
   bool _withData = false;
   RTCRtpSender? _sender;
@@ -194,6 +195,7 @@ class RtcSender extends _Link {
   Future<void> start({
     MediaStreamTrack? track,
     MediaStream? stream,
+    MediaStream? sound,
     int maxBitrate = 0,
     bool data = false,
   }) async {
@@ -201,6 +203,7 @@ class RtcSender extends _Link {
     _closed = false;
     _track = track;
     _stream = stream;
+    _sound = sound;
     _most = maxBitrate;
     _withData = data;
     _sub = _wire.signals.listen((m) => unawaited(_onSignal(m)));
@@ -214,6 +217,12 @@ class RtcSender extends _Link {
     final track = _track;
     if (track != null) {
       _sender = await pc.addTrack(track, _stream!);
+    }
+    final sound = _sound;
+    if (sound != null) {
+      for (final t in sound.getAudioTracks()) {
+        await pc.addTrack(t, sound);
+      }
     }
     if (_withData) {
       _useData(
@@ -292,6 +301,7 @@ class RtcSender extends _Link {
     _sender = null;
     _track = null;
     _stream = null;
+    _sound = null;
   }
 }
 

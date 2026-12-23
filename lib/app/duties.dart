@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sensors_plus/sensors_plus.dart';
@@ -72,6 +73,7 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
           for (final a in e.v['at'] as List<Object?>? ?? const <Object?>[]) '$a',
         ]);
       }),
+      _core.told('watch.alert').listen(_onAlert),
       _core.told('page.open').listen((e) {
         final page = e.v.str('page');
         final seen = WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed;
@@ -152,6 +154,31 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
     enough.cancel();
     _ringing = false;
     unawaited(PhoneSystem.instance.call<void>('ring', false));
+  }
+
+  /// Another phone watches a room, and something happened there.
+  void _onAlert(ToldEvent e) {
+    final text = '${e.v.str('name')}: ${e.v.str('what')}';
+    if (_core.now.me.kind.isPhone) {
+      unawaited(
+        PhoneSystem.instance.call<void>('nudge', {
+          'title': e.v.str('name'),
+          'text': e.v.str('what'),
+        }),
+      );
+      HapticFeedback.heavyImpact().ignore();
+    }
+    widget.messenger.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          duration: const Duration(seconds: 8),
+          action: _core.now.me.kind.isPhone && widget.open != null
+              ? SnackBarAction(label: 'Look', onPressed: () => widget.open?.call('watch'))
+              : null,
+        ),
+      );
   }
 
   void _say(String text) => widget.messenger.currentState

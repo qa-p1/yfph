@@ -19,6 +19,7 @@ import 'package:yfph/media/phone_cast.dart';
 import 'package:yfph/media/phone_desk.dart';
 import 'package:yfph/media/screen_player.dart';
 import 'package:yfph/media/sound_player.dart';
+import 'package:yfph/media/watch_sender.dart';
 
 /// All hardware of this phone that a computer can use. Null on computers and with made-up devices.
 final phoneMediaProvider = Provider<PhoneMedia?>((ref) => null);
@@ -48,11 +49,23 @@ class PhoneMedia with WidgetsBindingObserver {
       lens: 'back',
       onTake: _freeCamera,
     );
+    watch = WatchSender(
+      core,
+      CameraSender(
+        core,
+        role: RoleId.watch,
+        stream: 'watch',
+        lens: 'back',
+        onTake: _freeCamera,
+        audio: audio,
+      ),
+      this.system,
+    );
     mic = MicSender(core, audio: audio, headphones: this.system.headphones);
     sound = SoundPlayer(core, audio: audio);
     pad = PadSender(core);
     screens = {for (final r in screenStreams.keys) r: ScreenPlayer(core, r)};
-    [camera, deskCamera, mic, sound, pad, ...screens.values].forEach(core.addDriver);
+    [camera, deskCamera, watch, mic, sound, pad, ...screens.values].forEach(core.addDriver);
     if (core.deviceKind == DeviceKind.android) {
       Future<void> stop(RoleId r) => core.run(StopRole(core.now.me.id, r));
       core
@@ -76,7 +89,10 @@ class PhoneMedia with WidgetsBindingObserver {
   /// The same camera, but looking at the desk.
   late final CameraSender deskCamera;
 
-  List<CameraSender> get cameras => [camera, deskCamera];
+  /// The same camera, watching a room.
+  late final WatchSender watch;
+
+  List<CameraSender> get cameras => [camera, deskCamera, watch.camera];
 
   /// What the camera sends right now, for whatever it is used.
   MediaStream? get cameraNow => cameras.map((c) => c.picture.value).nonNulls.firstOrNull;
@@ -168,7 +184,9 @@ class PhoneMedia with WidgetsBindingObserver {
     careNotice.value = care.notice;
     // The choice in the settings stays; only what the camera does now changes.
     for (final c in cameras) {
-      if (c.picture.value != null) await c.change(care.cameraOverrides ?? _settings(c.role));
+      // A phone that watches is as small as it gets already.
+      if (c.picture.value == null || c.role == RoleId.watch) continue;
+      await c.change(care.cameraOverrides ?? _settings(c.role));
     }
   }
 
@@ -220,6 +238,7 @@ class PhoneMedia with WidgetsBindingObserver {
     _look?.cancel();
     unawaited(_states?.cancel());
     desk.dispose();
+    watch.dispose();
     bluetooth.removeListener(_onBluetooth);
   }
 }

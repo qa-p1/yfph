@@ -400,6 +400,8 @@ mod tests {
     #[test]
     fn a_script_tells_how_it_ended() {
         assert!(script("/usr/bin/true", &[]).is_ok());
-        assert!(script("/usr/bin/false", &[]).unwrap_err().contains("mistake"));
+        assert!(script("/usr/bin/false", &[])
+            .unwrap_err()
+            .contains("mistake"));
     }
 }

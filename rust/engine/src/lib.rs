@@ -24,3 +24,4 @@ pub mod vision;
 pub mod vmic;
 
 pub mod wall;
+pub mod watch;

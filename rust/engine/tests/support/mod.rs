@@ -79,7 +79,7 @@ impl FakePhone {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let cfg = json!({
             "dir": dir.to_string_lossy(), "id": name, "name": name, "kind": "android",
-            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall", "phone_screen"]
+            "can": ["camera", "mic", "pc_sound", "gamepad", "touchpad", "screen", "remote", "draw", "wall", "phone_screen", "scan", "watch"]
         });
         let core = Arc::new(
             BridgeSession::start(&cfg.to_string(), Arc::new(Sink(tx))).expect("phone core"),
@@ -215,6 +215,8 @@ fn stream_of(role: &str) -> &'static str {
         "mic" => "mic",
         "gamepad" => "pad",
         "phone_screen" => "phone",
+        "scan" => "desk",
+        "watch" => "watch",
         _ => "",
     }
 }
@@ -243,8 +245,9 @@ async fn open(
         return;
     }
     let plan = SendPlan {
-        video: matches!(stream, "cam" | "phone").then_some((VideoContent::Camera, 30)),
-        sound: stream == "mic",
+        video: matches!(stream, "cam" | "phone" | "desk" | "watch")
+            .then_some((VideoContent::Camera, 30)),
+        sound: matches!(stream, "mic" | "watch"),
         data: stream == "pad",
         most_bits: 8_000_000,
     };
@@ -269,7 +272,7 @@ async fn open(
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            if stream == "mic" {
+            if matches!(stream.as_str(), "mic" | "watch") {
                 // A voice-like tone that comes and goes.
                 let block: Vec<f32> = (0..480u64)
                     .flat_map(|i| {
@@ -285,7 +288,8 @@ async fn open(
                     .collect();
                 let _ = sound.push(&block);
             }
-            if matches!(stream.as_str(), "cam" | "phone") && n.is_multiple_of(3) {
+            if matches!(stream.as_str(), "cam" | "phone" | "desk" | "watch") && n.is_multiple_of(3)
+            {
                 let (w, h) = *size.lock().unwrap();
                 if let Some(v) = &s.video {
                     v.push(Arc::new(picture(w, h, n / 3)));
