@@ -5,7 +5,17 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+base64 = "0.23"
+blake3 = "1"
+if-addrs = "0.16"
 log = "0.4"
+rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+snow = "0.10"
+spake2 = "0.4"
 thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
