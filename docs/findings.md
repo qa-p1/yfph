@@ -50,3 +50,14 @@ the spec's platform tables.
 |---|---|---|
 | **Android** | Windows / Linux / macOS | USB tethering (`usb0` / `rndis0` / `192.168.42.*`) preferred automatically as `"USB"`; fallback `adb reverse` control + WebRTC TCP media tunnel when USB debugging is enabled |
 | **iPhone / iPad** | macOS / Windows / Linux | USB Personal Hotspot (`172.20.10.*`) preferred automatically as `"USB"`; Apple `usbmuxd` (`/var/run/usbmuxd` on macOS/Linux, `127.0.0.1:27015` on Windows with Apple Mobile Device Support) for tunnel forwarding |
+
+## Additional Rust dependencies (beyond `docs/architecture.md`)
+
+- **`axum` 0.8 (`ws` feature, MIT):** Added to `rust/engine/Cargo.toml` for G4 Party mode's local-only HTTP + WebSocket server (`GET /`, `WS /play?k=<key>`), keeping the server in-process on Tokio with strict session-key rejection (HTTP 403) and clean teardown when Party mode stops.
+- **`sysinfo` 0.40 (MIT):** Added to `rust/engine/Cargo.toml` for K3 PC Stats (`rust/engine/src/stats/mod.rs`) to sample cross-platform CPU, memory, network, disk, uptime, optional temperature sensors, and top processes without spawning shell commands.
+
+## D & P (WIP) and CI status notes
+
+- **2026-12-23 (D1–D6 / P1–P3 WIP, commit `7243d4d`):** Engine modules (`vscreen`, `media/screen`, `media/screen_sender`, `pen`, `wall`, `edge`), `examples/screen_proof.rs`, `web/view/index.html`, Android bridges (`PhoneScreen.kt`, `Notifications.kt`), and `rust/engine/tests/screens_phone.rs` (5/5 passing on Linux) are committed as WIP. Flutter screens, Dart views/controllers, AndroidManifest service registrations, and real-OS driver tests remain pending.
+- **2026-12-23 (CI / Windows & macOS on `7243d4d`):** On GitHub Actions run `51264968718` (`test.yml`) and `51264968738` (`build.yml`), `checks`, `engine (ubuntu-24.04)`, `android`, `linux`, and `windows` builds succeeded. `engine (windows-latest)` failed in `k4_cli_commands_exit_codes_and_ambiguous_matching` (`rust/engine/tests/games_tools.rs:366`, `preset NIGHT` returned exit code `1` instead of `0`), and `macos-latest` jobs (`engine (macos-latest)`, `macos`, `ios`) were cancelled on runner queue/timeout.
+
