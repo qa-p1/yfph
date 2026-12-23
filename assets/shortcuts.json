@@ -1,0 +1,165 @@
+{
+  "version": 1,
+  "apps": [
+    {
+      "id": "zoom",
+      "name": "Zoom",
+      "match_ids": ["zoom", "zoom.exe", "us.zoom.xos"],
+      "match_titles": ["Zoom Meeting", "Zoom Workplace"],
+      "doc_url": "https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0060548",
+      "windows": { "mute": [226, 4], "video": [226, 25], "hand": [226, 28], "leave": [226, 20], "share": [226, 22], "chat": [226, 11], "record": [226, 21] },
+      "macos": { "mute": [227, 225, 4], "video": [227, 225, 25], "hand": [226, 28], "leave": [227, 26], "share": [227, 225, 22], "chat": [227, 225, 11], "record": [227, 225, 21] },
+      "linux": { "mute": [226, 4], "video": [226, 25], "hand": [226, 28], "leave": [226, 20], "share": [226, 22], "chat": [226, 11] }
+    },
+    {
+      "id": "teams",
+      "name": "Microsoft Teams",
+      "match_ids": ["ms-teams", "ms-teams.exe", "com.microsoft.teams2", "teams-for-linux"],
+      "match_titles": ["Microsoft Teams"],
+      "doc_url": "https://support.microsoft.com/en-us/office/keyboard-shortcuts-for-microsoft-teams-2e8e2a70-e8d8-4a19-949b-4c36dd5292d2",
+      "windows": { "mute": [224, 225, 16], "video": [224, 225, 18], "hand": [224, 225, 14], "leave": [224, 225, 11], "share": [224, 225, 8], "blur": [224, 225, 19] },
+      "macos": { "mute": [227, 225, 16], "video": [227, 225, 18], "hand": [227, 225, 14], "leave": [227, 225, 11], "share": [227, 225, 8], "blur": [227, 225, 19] },
+      "linux": { "mute": [224, 225, 16], "video": [224, 225, 18], "hand": [224, 225, 14], "leave": [224, 225, 11] }
+    },
+    {
+      "id": "meet",
+      "name": "Google Meet",
+      "match_ids": ["chrome", "firefox", "msedge", "safari"],
+      "match_titles": ["Meet - ", "Google Meet"],
+      "doc_url": "https://support.google.com/meet/answer/10621292",
+      "windows": { "mute": [224, 7], "video": [224, 8], "hand": [224, 226, 11], "leave": [224, 26], "captions": [6], "chat": [224, 226, 6] },
+      "macos": { "mute": [227, 7], "video": [227, 8], "hand": [224, 227, 11], "leave": [227, 26], "captions": [6], "chat": [224, 227, 6] },
+      "linux": { "mute": [224, 7], "video": [224, 8], "hand": [224, 226, 11], "leave": [224, 26], "captions": [6] }
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "match_ids": ["discord", "discord.exe", "com.hnc.discord"],
+      "match_titles": ["Discord"],
+      "doc_url": "https://support.discord.com/hc/en-us/articles/225977308-Keyboard-Combos",
+      "windows": { "mute": [224, 225, 16], "video": [224, 225, 7], "leave": [224, 225, 27], "search": [224, 14], "inbox": [224, 12] },
+      "macos": { "mute": [227, 225, 16], "video": [227, 225, 7], "leave": [227, 225, 27], "search": [227, 14], "inbox": [227, 12] },
+      "linux": { "mute": [224, 225, 16], "video": [224, 225, 7], "search": [224, 14] }
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "match_ids": ["slack", "slack.exe", "com.tinyspeck.slackmacgap"],
+      "match_titles": ["Slack"],
+      "doc_url": "https://slack.com/help/articles/201374536-Slack-keyboard-shortcuts",
+      "windows": { "mute": [16], "video": [25], "leave": [224, 225, 11], "search": [224, 14], "threads": [224, 225, 23] },
+      "macos": { "mute": [16], "video": [25], "leave": [227, 225, 11], "search": [227, 14], "threads": [227, 225, 23] },
+      "linux": { "mute": [16], "video": [25], "leave": [224, 225, 11], "search": [224, 14] }
+    },
+    {
+      "id": "chrome",
+      "name": "Google Chrome",
+      "match_ids": ["chrome", "chrome.exe", "com.google.chrome", "google-chrome"],
+      "match_titles": ["Google Chrome"],
+      "doc_url": "https://support.google.com/chrome/answer/157179",
+      "windows": { "new_tab": [224, 23], "close_tab": [224, 26], "reopen_tab": [224, 225, 23], "reload": [224, 21], "find": [224, 9], "address": [224, 15], "back": [226, 80], "forward": [226, 79] },
+      "macos": { "new_tab": [227, 23], "close_tab": [227, 26], "reopen_tab": [227, 225, 23], "reload": [227, 21], "find": [227, 9], "address": [227, 15], "back": [227, 47], "forward": [227, 48] },
+      "linux": { "new_tab": [224, 23], "close_tab": [224, 26], "reopen_tab": [224, 225, 23], "reload": [224, 21], "find": [224, 9], "address": [224, 15], "back": [226, 80], "forward": [226, 79] }
+    },
+    {
+      "id": "firefox",
+      "name": "Mozilla Firefox",
+      "match_ids": ["firefox", "firefox.exe", "org.mozilla.firefox"],
+      "match_titles": ["Mozilla Firefox"],
+      "doc_url": "https://support.mozilla.org/en-US/kb/keyboard-shortcuts-perform-firefox-tasks-quickly",
+      "windows": { "new_tab": [224, 23], "close_tab": [224, 26], "reopen_tab": [224, 225, 23], "reload": [224, 21], "find": [224, 9], "address": [224, 15], "back": [226, 80], "forward": [226, 79] },
+      "macos": { "new_tab": [227, 23], "close_tab": [227, 26], "reopen_tab": [227, 225, 23], "reload": [227, 21], "find": [227, 9], "address": [227, 15], "back": [227, 47], "forward": [227, 48] },
+      "linux": { "new_tab": [224, 23], "close_tab": [224, 26], "reopen_tab": [224, 225, 23], "reload": [224, 21], "find": [224, 9], "address": [224, 15], "back": [226, 80], "forward": [226, 79] }
+    },
+    {
+      "id": "edge",
+      "name": "Microsoft Edge",
+      "match_ids": ["msedge", "msedge.exe", "com.microsoft.edgemac"],
+      "match_titles": ["Microsoft Edge"],
+      "doc_url": "https://support.microsoft.com/en-us/microsoft-edge/keyboard-shortcuts-in-microsoft-edge-50d3edab-30d9-c7e4-21ce-37fe2713cfad",
+      "windows": { "new_tab": [224, 23], "close_tab": [224, 26], "reopen_tab": [224, 225, 23], "reload": [224, 21], "find": [224, 9], "address": [224, 15], "back": [226, 80], "forward": [226, 79] },
+      "macos": { "new_tab": [227, 23], "close_tab": [227, 26], "reopen_tab": [227, 225, 23], "reload": [227, 21], "find": [227, 9], "address": [227, 15], "back": [227, 47], "forward": [227, 48] },
+      "linux": { "new_tab": [224, 23], "close_tab": [224, 26], "reopen_tab": [224, 225, 23], "reload": [224, 21], "find": [224, 9], "address": [224, 15] }
+    },
+    {
+      "id": "safari",
+      "name": "Safari",
+      "match_ids": ["com.apple.safari", "safari"],
+      "match_titles": ["Safari"],
+      "doc_url": "https://support.apple.com/guide/safari/keyboard-and-other-shortcuts-cpsh003/mac",
+      "windows": {},
+      "macos": { "new_tab": [227, 23], "close_tab": [227, 26], "reopen_tab": [227, 225, 23], "reload": [227, 21], "find": [227, 9], "address": [227, 15], "back": [227, 47], "forward": [227, 48] },
+      "linux": {}
+    },
+    {
+      "id": "vscode",
+      "name": "Visual Studio Code",
+      "match_ids": ["code", "code.exe", "com.microsoft.vscode"],
+      "match_titles": ["Visual Studio Code"],
+      "doc_url": "https://code.visualstudio.com/docs/reference/default-keybindings",
+      "windows": { "palette": [224, 225, 19], "quick_open": [224, 19], "find": [224, 9], "save": [224, 22], "undo": [224, 29], "comment": [224, 56], "format": [225, 226, 9], "terminal": [224, 53], "build": [224, 225, 5] },
+      "macos": { "palette": [227, 225, 19], "quick_open": [227, 19], "find": [227, 9], "save": [227, 22], "undo": [227, 29], "comment": [227, 56], "format": [225, 226, 9], "terminal": [224, 53], "build": [227, 225, 5] },
+      "linux": { "palette": [224, 225, 19], "quick_open": [224, 19], "find": [224, 9], "save": [224, 22], "undo": [224, 29], "comment": [224, 56], "format": [224, 225, 12], "terminal": [224, 53], "build": [224, 225, 5] }
+    },
+    {
+      "id": "photoshop",
+      "name": "Adobe Photoshop",
+      "match_ids": ["photoshop", "photoshop.exe", "com.adobe.photoshop"],
+      "match_titles": ["Adobe Photoshop"],
+      "doc_url": "https://helpx.adobe.com/photoshop/using/default-keyboard-shortcuts.html",
+      "windows": { "undo": [224, 29], "redo": [224, 225, 29], "brush": [5], "eraser": [8], "select": [16], "eyedropper": [12], "zoom": [29], "new_layer": [224, 225, 17], "save": [224, 22], "bigger": [48], "smaller": [47] },
+      "macos": { "undo": [227, 29], "redo": [227, 225, 29], "brush": [5], "eraser": [8], "select": [16], "eyedropper": [12], "zoom": [29], "new_layer": [227, 225, 17], "save": [227, 22], "bigger": [48], "smaller": [47] },
+      "linux": { "undo": [224, 29], "brush": [5], "eraser": [8], "save": [224, 22] }
+    },
+    {
+      "id": "krita",
+      "name": "Krita",
+      "match_ids": ["krita", "krita.exe", "org.kde.krita"],
+      "match_titles": ["Krita"],
+      "doc_url": "https://docs.krita.org/en/reference_manual/krita_4_preset_bundle.html",
+      "windows": { "undo": [224, 29], "redo": [224, 225, 29], "brush": [5], "eraser": [8], "mirror": [16], "zoom_in": [224, 46], "zoom_out": [224, 45], "new_layer": [73], "save": [224, 22] },
+      "macos": { "undo": [227, 29], "redo": [227, 225, 29], "brush": [5], "eraser": [8], "mirror": [16], "zoom_in": [227, 46], "zoom_out": [227, 45], "save": [227, 22] },
+      "linux": { "undo": [224, 29], "redo": [224, 225, 29], "brush": [5], "eraser": [8], "mirror": [16], "zoom_in": [224, 46], "zoom_out": [224, 45], "new_layer": [73], "save": [224, 22] }
+    },
+    {
+      "id": "davinci",
+      "name": "DaVinci Resolve",
+      "match_ids": ["resolve", "resolve.exe", "com.blackmagic-design.davinciresolve"],
+      "match_titles": ["DaVinci Resolve"],
+      "doc_url": "https://www.blackmagicdesign.com/products/davinciresolve/training",
+      "windows": { "play_pause": [44], "shuttle_rev": [13], "shuttle_stop": [14], "shuttle_fwd": [15], "cut": [224, 5], "mark_in": [12], "mark_out": [18], "undo": [224, 29], "save": [224, 22] },
+      "macos": { "play_pause": [44], "shuttle_rev": [13], "shuttle_stop": [14], "shuttle_fwd": [15], "cut": [227, 5], "mark_in": [12], "mark_out": [18], "undo": [227, 29], "save": [227, 22] },
+      "linux": { "play_pause": [44], "shuttle_rev": [13], "shuttle_stop": [14], "shuttle_fwd": [15], "cut": [224, 5], "mark_in": [12], "mark_out": [18], "undo": [224, 29], "save": [224, 22] }
+    },
+    {
+      "id": "powerpoint",
+      "name": "Microsoft PowerPoint",
+      "match_ids": ["powerpnt", "powerpnt.exe", "com.microsoft.powerpoint"],
+      "match_titles": ["PowerPoint"],
+      "doc_url": "https://support.microsoft.com/en-us/office/use-keyboard-shortcuts-to-deliver-powerpoint-presentations-1524ffce-bd2a-45f4-9a7f-f18b992b93a0",
+      "windows": { "next": [79], "back": [80], "black": [5], "white": [26], "start": [62], "end": [41] },
+      "macos": { "next": [79], "back": [80], "black": [5], "white": [26], "start": [227, 225, 40], "end": [41] },
+      "linux": { "next": [79], "back": [80], "black": [5], "white": [26], "start": [62], "end": [41] }
+    },
+    {
+      "id": "keynote",
+      "name": "Apple Keynote",
+      "match_ids": ["com.apple.iwork.keynote", "keynote"],
+      "match_titles": ["Keynote"],
+      "doc_url": "https://support.apple.com/guide/keynote/keyboard-shortcuts-tana00807475/mac",
+      "windows": {},
+      "macos": { "next": [79], "back": [80], "black": [5], "white": [26], "start": [226, 227, 19], "end": [41] },
+      "linux": {}
+    },
+    {
+      "id": "impress",
+      "name": "LibreOffice Impress",
+      "match_ids": ["soffice", "soffice.bin", "simpress", "libreoffice"],
+      "match_titles": ["LibreOffice Impress"],
+      "doc_url": "https://help.libreoffice.org/latest/en-US/text/simpress/04/01020000.html",
+      "windows": { "next": [79], "back": [80], "black": [5], "white": [26], "start": [62], "end": [41] },
+      "macos": { "next": [79], "back": [80], "black": [5], "white": [26], "start": [227, 225, 40], "end": [41] },
+      "linux": { "next": [79], "back": [80], "black": [5], "white": [26], "start": [62], "end": [41] }
+    }
+  ]
+}
