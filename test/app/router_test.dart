@@ -7,7 +7,11 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
 
+import '../support/shots.dart';
+
 void main() {
+  setUpAll(loadKitFonts);
+
   test('no devices opens /welcome on phone and /desk/pair on computer', () {
     expect(initialRouteFor(FakeCore.empty(meKind: DeviceKind.android)), '/welcome');
     expect(initialRouteFor(FakeCore.empty(meKind: DeviceKind.windows)), '/desk/pair');

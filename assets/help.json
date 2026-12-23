@@ -1,0 +1,69 @@
+{
+  "items": [
+    {
+      "id": "webcam_missing_win",
+      "problem": "My webcam isn't showing up",
+      "system": "windows",
+      "setup_id": "camera",
+      "steps": [
+        "Open yfph on Windows and run Set up webcam (requires administrator approval once).",
+        "Restart Zoom, Teams, Discord, or Chrome so they scan cameras again.",
+        "Pick 'yfph Camera' in the call app's video settings."
+      ]
+    },
+    {
+      "id": "webcam_missing_mac",
+      "problem": "My webcam isn't showing up",
+      "system": "macos",
+      "setup_id": "camera",
+      "steps": [
+        "Install OBS Studio 30 or later and start its Virtual Camera once.",
+        "Quit and reopen your call app, then choose 'OBS Virtual Camera'.",
+        "Keep yfph open on your iPhone while using the camera."
+      ]
+    },
+    {
+      "id": "webcam_missing_linux",
+      "problem": "My webcam isn't showing up",
+      "system": "linux",
+      "setup_id": "camera",
+      "steps": [
+        "Run Set up webcam in yfph on Linux to install and load v4l2loopback with exclusive_caps=1.",
+        "Restart your browser or call app and select 'yfph Camera'."
+      ]
+    },
+    {
+      "id": "mic_missing",
+      "problem": "Other apps can't hear my mic",
+      "system": "all",
+      "setup_id": "mic",
+      "steps": [
+        "Check that yfph Mic is set up on your computer (or CABLE Output on Windows).",
+        "Verify the big Mic button on your phone says \"You're live\".",
+        "Pick 'yfph Mic' as the microphone input in your call app."
+      ]
+    },
+    {
+      "id": "input_blocked",
+      "problem": "Touchpad or keyboard isn't moving the cursor",
+      "system": "all",
+      "setup_id": "input",
+      "steps": [
+        "On macOS, grant Accessibility access to yfph in System Settings > Privacy & Security.",
+        "On Linux, run Set up input once to add the /dev/uinput rule.",
+        "Check that your phone shows Connected to the computer."
+      ]
+    },
+    {
+      "id": "cannot_find_pc",
+      "problem": "My phone can't find my computer",
+      "system": "all",
+      "setup_id": "network",
+      "steps": [
+        "Make sure both devices are on the same Wi-Fi network (not guest Wi-Fi) or joined with a USB cable.",
+        "Allow yfph-engine through your computer's private-network firewall.",
+        "Try typing the 6-digit code shown on the computer's Pair page."
+      ]
+    }
+  ]
+}

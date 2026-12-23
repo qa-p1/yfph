@@ -5,11 +5,23 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/phone/camera/camera_look_screen.dart';
+import 'package:yfph/phone/camera/camera_screen.dart';
+import 'package:yfph/phone/deck/deck_edit_screen.dart';
+import 'package:yfph/phone/deck/deck_screen.dart';
 import 'package:yfph/phone/devices/devices_screen.dart';
 import 'package:yfph/phone/home/home_screen.dart';
+import 'package:yfph/phone/keyboard/keyboard_screen.dart';
 import 'package:yfph/phone/main/main_screen.dart';
+import 'package:yfph/phone/mic/mic_screen.dart';
 import 'package:yfph/phone/pair/pair_screen.dart';
+import 'package:yfph/phone/presets/meeting_screen.dart';
+import 'package:yfph/phone/presets/preset_edit_screen.dart';
+import 'package:yfph/phone/presets/presets_screen.dart';
 import 'package:yfph/phone/roles/roles_screen.dart';
+import 'package:yfph/phone/settings/settings_screen.dart';
+import 'package:yfph/phone/slides/slides_screen.dart';
+import 'package:yfph/phone/touchpad/touchpad_screen.dart';
 
 /// All phone routes defined by docs/plan.md.
 const phoneRoutes = <String>[
@@ -91,56 +103,25 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/pair', builder: (_, _) => const PairScreen()),
       GoRoute(path: '/home', builder: (_, _) => const HomeScreen()),
       GoRoute(path: '/roles', builder: (_, _) => const RolesScreen()),
-      GoRoute(
-        path: '/presets',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Presets'),
-      ),
+      GoRoute(path: '/presets', builder: (_, _) => const PresetsScreen()),
       GoRoute(
         path: '/presets/:id',
-        builder: (_, s) => _PlaceholderScreen(title: 'Preset ${s.pathParameters['id']}'),
+        builder: (_, s) => PresetEditScreen(presetId: s.pathParameters['id'] ?? 'new'),
       ),
-      GoRoute(
-        path: '/meeting',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Meeting', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/camera',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Webcam', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/camera/look',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Look', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/mic',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Mic', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/touchpad',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Touchpad', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/keyboard',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Keyboard', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/deck',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Deck', alwaysDark: true),
-      ),
+      GoRoute(path: '/meeting', builder: (_, _) => const MeetingScreen()),
+      GoRoute(path: '/camera', builder: (_, _) => const CameraScreen()),
+      GoRoute(path: '/camera/look', builder: (_, _) => const CameraLookScreen()),
+      GoRoute(path: '/mic', builder: (_, _) => const MicScreen()),
+      GoRoute(path: '/touchpad', builder: (_, _) => const TouchpadScreen()),
+      GoRoute(path: '/keyboard', builder: (_, _) => const KeyboardScreen()),
+      GoRoute(path: '/deck', builder: (_, _) => const DeckScreen()),
       GoRoute(
         path: '/deck/:id',
-        builder: (_, s) =>
-            _PlaceholderScreen(title: 'Button ${s.pathParameters['id']}', alwaysDark: true),
+        builder: (_, s) => DeckEditScreen(buttonId: s.pathParameters['id'] ?? 'new'),
       ),
-      GoRoute(
-        path: '/slides',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Presenting', alwaysDark: true),
-      ),
+      GoRoute(path: '/slides', builder: (_, _) => const SlidesScreen()),
       GoRoute(path: '/devices', builder: (_, _) => const DevicesScreen()),
-      GoRoute(
-        path: '/settings',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Settings'),
-      ),
+      GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
       GoRoute(
         path: '/multicam',
         builder: (_, _) => const _PlaceholderScreen(title: 'Multi-camera', alwaysDark: true),
