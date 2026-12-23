@@ -15,6 +15,8 @@ import 'package:yfph/desk/phone/pc_phone_screen.dart';
 import 'package:yfph/desk/screens/pc_screens_screen.dart';
 import 'package:yfph/desk/settings/pc_settings_screen.dart';
 import 'package:yfph/desk/sound/pc_sound_screen.dart';
+import 'package:yfph/desk/auto/pc_auto_screen.dart';
+import 'package:yfph/phone/auto/auto_screen.dart';
 import 'package:yfph/phone/avatar/avatar_screen.dart';
 import 'package:yfph/phone/bluetooth/bluetooth_screen.dart';
 import 'package:yfph/phone/camera/camera_look_screen.dart';
@@ -41,7 +43,7 @@ import 'package:yfph/phone/onpc/on_pc_screen.dart';
 import 'package:yfph/phone/pair/pair_screen.dart';
 import 'package:yfph/phone/party/party_screen.dart';
 import 'package:yfph/phone/presets/meeting_screen.dart';
-import 'package:yfph/phone/presets/preset_edit_screen.dart';
+import 'package:yfph/ui/preset_edit.dart';
 import 'package:yfph/phone/presets/presets_screen.dart';
 import 'package:yfph/phone/prompter/prompter_screen.dart';
 import 'package:yfph/phone/roles/roles_screen.dart';
@@ -209,9 +211,10 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
         path: '/access',
         builder: (_, _) => const _PlaceholderScreen(title: 'Easy control'),
       ),
+      GoRoute(path: '/auto', builder: (_, _) => const AutoScreen()),
       GoRoute(
-        path: '/auto',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Automations'),
+        path: '/auto/:id',
+        builder: (_, s) => AutoEditScreen(id: s.pathParameters['id'] ?? 'new'),
       ),
       GoRoute(path: '/desk/board', builder: (_, _) => const PcBoardScreen()),
       GoRoute(path: '/desk/pair', builder: (_, _) => const PcPairScreen()),
@@ -222,13 +225,14 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
           GoRoute(path: '/desk/cameras', builder: (_, _) => const PcCamerasScreen()),
           GoRoute(path: '/desk/sound', builder: (_, _) => const PcSoundScreen()),
           GoRoute(path: '/desk/screens', builder: (_, _) => const PcScreensScreen()),
+          GoRoute(
+            path: '/desk/presets/:id',
+            builder: (_, s) => PresetEditScreen(presetId: s.pathParameters['id'] ?? 'new'),
+          ),
           GoRoute(path: '/desk/deck', builder: (_, _) => const PcDeckScreen()),
           GoRoute(path: '/desk/input', builder: (_, _) => const PcInputScreen()),
           GoRoute(path: '/desk/phone', builder: (_, _) => const PcPhoneScreen()),
-          GoRoute(
-            path: '/desk/auto',
-            builder: (_, _) => const _PlaceholderScreen(title: 'Automations', desk: true),
-          ),
+          GoRoute(path: '/desk/auto', builder: (_, _) => const PcAutoScreen()),
           GoRoute(path: '/desk/settings', builder: (_, _) => const PcSettingsScreen()),
         ],
       ),
@@ -314,11 +318,10 @@ class _DeskFrame extends ConsumerWidget {
 }
 
 class _PlaceholderScreen extends ConsumerWidget {
-  const _PlaceholderScreen({required this.title, this.alwaysDark = false, this.desk = false});
+  const _PlaceholderScreen({required this.title, this.alwaysDark = false});
 
   final String title;
   final bool alwaysDark;
-  final bool desk;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -326,8 +329,7 @@ class _PlaceholderScreen extends ConsumerWidget {
     final state = ref.watch(stateProvider).value ?? core.now;
     final body = YfPage(
       title: title,
-      back: !desk,
-      maxWidth: desk ? 1120 : YfSize.pageMax,
+
       children: [
         YfCard(
           child: YfRow(

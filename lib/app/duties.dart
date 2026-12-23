@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -75,6 +76,27 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
         ]);
       }),
       _core.told('watch.alert').listen(_onAlert),
+      _core.told('plugins').listen((e) {
+        if (e.v.containsKey('q')) return;
+        // Written down only when it changed, because it goes to the disk.
+        if (jsonEncode(_core.now.settings['brought']) != jsonEncode(e.v)) ref.keep('brought', e.v);
+        _listenForTags(e.v['tags'] == true);
+        _ruleWalk = e.v['walk'] == true;
+        _onState(_core.now);
+      }),
+      if (_core.now.me.kind.isComputer)
+        _core.states.map((s) => s.me.id).distinct().listen((_) => _core.hint('plugins')),
+      if (_core.now.me.kind.isPhone) ...[
+        _core.told('say').listen((e) {
+          final s = e.v.str('s');
+          _say(s);
+          unawaited(PhoneSystem.instance.call<void>('nudge', {'title': 'yfph', 'text': s}));
+        }),
+        _core.told('quiet').listen((e) => unawaited(_quiet(e.v['on'] == true))),
+        PhoneSystem.instance.on('tag').listen((id) {
+          if (id is String) unawaited(_tag(id));
+        }),
+      ],
       _core.told('prompter').listen((e) {
         if (e.v['text'] case final String text when _core.now.me.kind.isPhone) {
           ref.keep('prompter.text', text);
@@ -123,6 +145,51 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _wakeAtHome();
+  }
+
+  /// An automation of the computer waits for a walk.
+  bool _ruleWalk = false;
+
+  /// Only while an automation waits for one, because the phone beeps at every tag then.
+  void _listenForTags(bool on) {
+    if (_core.now.me.kind != DeviceKind.android) return;
+    unawaited(PhoneSystem.instance.call<String>('tags', {'on': on}));
+  }
+
+  Future<void> _tag(String id) async {
+    // yfph was opened by the tag, and the computer is found a moment later.
+    for (var i = 0; i < 20 && _linked == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    if (!mounted) return;
+    if (_linked == null) return _say('Your computer is not connected, so the tag does nothing.');
+    try {
+      final v = await _core.ask('auto.tag', {'id': id});
+      if (v['known'] != true) _say('No automation waits for this tag.');
+    } on AppFailure catch (f) {
+      _say(f.message);
+    }
+  }
+
+  /// Do not disturb, because an automation or a button asked for it.
+  Future<void> _quiet(bool on) async {
+    if (_core.now.me.kind != DeviceKind.android) {
+      return _say('An iPhone lets no app turn on its Focus. Add yfph to a Focus in Settings.');
+    }
+    final ok = await PhoneSystem.instance.call<bool>('quiet', on);
+    if (ok != false || !mounted) return;
+    widget.messenger.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Allow yfph to turn on Do not disturb.'),
+          duration: const Duration(seconds: 8),
+          action: SnackBarAction(
+            label: 'Allow',
+            onPressed: () => unawaited(PhoneSystem.instance.call<void>('settings', 'quiet')),
+          ),
+        ),
+      );
   }
 
   bool _ringing = false;
@@ -198,17 +265,20 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
       _linked = now;
       if (now != null) {
         if (s.settings['stats.warn'] != false) _core.hint('stats.warn', {'above': 85});
+        _core.hint('plugins');
         // One answer is enough to learn how to wake it later.
         _core
           ..hint('power', {'on': true})
           ..hint('power', {'on': false});
       }
     }
-    final wants = now != null && s.settings['walk_lock'] == true;
+    final wants = now != null && (_ruleWalk || s.settings['walk_lock'] == true);
     if (wants && _motion == null) {
       _steps.reset();
       _motion = (widget.motion ?? _moves()).listen((g) {
-        if (_steps.feed(g, DateTime.now())) _core.hint('power.do', {'do': 'lock'});
+        if (!_steps.feed(g, DateTime.now())) return;
+        if (_ruleWalk) _core.hint('auto.walk');
+        if (_core.now.settings['walk_lock'] == true) _core.hint('power.do', {'do': 'lock'});
       }, onError: (Object _) {});
     } else if (!wants && _motion != null) {
       unawaited(_motion?.cancel());

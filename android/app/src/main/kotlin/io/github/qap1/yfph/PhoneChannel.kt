@@ -54,6 +54,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
     private val pcm = EventChannel(messenger, "yfph/phone/sound")
     private var sink: EventChannel.EventSink? = null
     private val sound = PhoneSound(app)
+    val tags = Tags(activity, ::tell)
 
     var wantsVolumeKeys = false
         private set
@@ -126,6 +127,20 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
         heat = l
     }
 
+    /** Do not disturb. False when the person has not allowed it yet. */
+    private fun quiet(on: Boolean): Boolean {
+        val notes = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!notes.isNotificationPolicyAccessGranted) return false
+        notes.setInterruptionFilter(
+            if (on) {
+                NotificationManager.INTERRUPTION_FILTER_PRIORITY
+            } else {
+                NotificationManager.INTERRUPTION_FILTER_ALL
+            },
+        )
+        return true
+    }
+
     /** The words in a photo, line by line. Runs on the phone. */
     private fun readText(photo: ByteArray?, result: MethodChannel.Result) {
         val picture = photo?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
@@ -168,6 +183,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
         followHeat(true)
         main.post(lookForCall)
         NoteService.listener = ::tell
+        tags.opened(activity.intent)
     }
 
     override fun onCancel(arguments: Any?) {
@@ -240,6 +256,11 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
             "nudge" -> {
                 nudge(call.argument("title"), call.argument("text"))
                 result.success(null)
+            }
+            "quiet" -> result.success(quiet(call.arguments == true))
+            "tags" -> {
+                tags.listen(call.argument<Boolean>("on") == true, call.argument("write"))
+                result.success(tags.state)
             }
             "read_text" -> readText(call.arguments as? ByteArray, result)
             "cast.ask" -> askCast(result)
@@ -477,6 +498,8 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
         val own = Uri.fromParts("package", app.packageName, null)
         val intent = when (page) {
             "touch" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            "quiet" -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            "nfc" -> Intent(Settings.ACTION_NFC_SETTINGS)
             "notes" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(
                     Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,

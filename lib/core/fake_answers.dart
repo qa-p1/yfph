@@ -232,6 +232,133 @@ Map<String, Answer> fakeAnswers() => {
   'watch.set': (_) => const {},
   'watch.say': (_) => const {},
   'watch.remove': (_) => const {},
+  'auto': (_) => {
+    'rules': [
+      {
+        'id': 'zoom',
+        'on': true,
+        'undo': true,
+        'when': {'kind': 'app', 'name': 'Zoom', 'open': true},
+        'only': [
+          {'kind': 'time', 'from': '09:00', 'to': '18:00'},
+        ],
+        'then': [
+          {
+            'kind': 'yfph',
+            'args': {'do': 'start', 'id': 'camera'},
+          },
+          {
+            'kind': 'yfph',
+            'args': {'do': 'start', 'id': 'mic'},
+          },
+          {
+            'kind': 'yfph',
+            'args': {'do': 'quiet'},
+          },
+        ],
+      },
+      {
+        'id': 'game',
+        'on': true,
+        'when': {'kind': 'game'},
+        'then': [
+          {
+            'kind': 'yfph',
+            'args': {'do': 'start', 'id': 'gamepad'},
+          },
+          {
+            'kind': 'mixer',
+            'args': {'name': 'Slack', 'muted': true},
+          },
+        ],
+      },
+      {
+        'id': 'walk',
+        'on': true,
+        'when': {'kind': 'walk'},
+        'then': [
+          {'kind': 'lock', 'args': <String, Object?>{}},
+          {
+            'kind': 'media',
+            'args': {'k': 'pause'},
+          },
+        ],
+      },
+      {
+        'id': 'tag',
+        'on': false,
+        'when': {'kind': 'tag', 'id': '0a1b', 'name': 'the desk tag'},
+        'then': [
+          {
+            'kind': 'yfph',
+            'args': {'do': 'preset', 'id': 'streaming', 'name': 'Streaming'},
+          },
+        ],
+      },
+    ],
+    'log': [
+      {'at': 1798000000000, 'id': 'zoom', 'name': 'When Zoom opens', 'ok': true, 'why': ''},
+      {
+        'at': 1797990000000,
+        'id': 'game',
+        'name': 'When a game starts',
+        'ok': false,
+        'why': 'Slack makes no sound right now.',
+      },
+    ],
+    'plugins': [
+      {
+        'id': 'smart-lights',
+        'name': 'Smart lights',
+        'icon': 'lightbulb',
+        'about': 'Buttons for lights in your own network',
+        'added': true,
+        'on': true,
+        'runs': true,
+        'permissions': ['Talk to devices in your own network'],
+        'asks': <String>[],
+        'settings': [
+          {'id': 'host', 'name': 'Address of the light', 'hint': '192.168.1.40', 'value': ''},
+        ],
+        'steps': [
+          {'id': 'on', 'name': 'Light on', 'icon': 'lightbulb'},
+          {'id': 'off', 'name': 'Light off', 'icon': 'lightbulbFilament'},
+        ],
+        'triggers': <Object?>[],
+      },
+      {
+        'id': 'space-voices',
+        'name': 'Space voices',
+        'icon': 'planet',
+        'about': 'Six new voices',
+        'added': false,
+        'permissions': <String>[],
+      },
+      {
+        'id': 'farming-layout',
+        'name': 'Farming layout',
+        'icon': 'tractor',
+        'about': 'For tractor games',
+        'added': false,
+        'permissions': <String>[],
+      },
+    ],
+  },
+  for (final t in const [
+    'auto.put',
+    'auto.remove',
+    'auto.run',
+    'plugins.get',
+    'plugins.allow',
+    'plugins.turn',
+    'plugins.set',
+    'plugins.remove',
+    'plugins.again',
+    'plugins.add',
+    'plugins.make',
+  ])
+    t: (_) => const {},
+  'auto.tag': (_) => const {'known': true},
   'deck': (_) => const {
     'on': ['scene_cam'],
     'corner': {'live': '2:14', 'mic': 'On', 'volume': '64%'},

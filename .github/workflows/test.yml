@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: The Mac to build on
+        default: macos-latest
 
 concurrency:
   group: test-${{ github.ref }}
@@ -51,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, '${{ inputs.mac || ''macos-latest'' }}']
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

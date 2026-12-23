@@ -61,6 +61,13 @@ pub fn resolve_name<'a>(query: &str, candidates: &[(&'a str, &'a str)]) -> Match
 
 /// Parses a CLI role name (case-insensitive) into a `RoleId`.
 pub fn parse_role(name: &str) -> Result<RoleId, String> {
+    let name = match name.to_lowercase().as_str() {
+        "webcam" => "camera",
+        "microphone" => "mic",
+        "document camera" => "scan",
+        "second screen" => "screen",
+        _ => name,
+    };
     let candidates = [
         ("camera", "Camera"),
         ("mic", "Mic"),

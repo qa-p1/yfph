@@ -17,6 +17,11 @@ class MainActivity : FlutterActivity() {
         keyboard = HidBridge(this, messenger, p::tell)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        phone?.tags?.opened(intent)
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         keyboard?.close()
         phone?.close()

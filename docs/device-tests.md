@@ -96,3 +96,15 @@ when it was tried and works.
   `cargo run --example screen_proof` and look at `screen.png`; then the same with `-- --extra`. The extra
   screen is gone afterwards, and also after the program was killed and started again.
 - **Pen:** Pressure and tilt show in Krita on all three systems.
+
+## Automations, plugins and presets
+
+1. Computer: Automations, "New automation": when a program of yours opens, start the webcam, "Take it back
+   afterwards" on. Open the program: the phone's camera turns on. Close it: the camera turns off.
+2. The same with "I walk away with my phone" and "Lock the computer". Put the phone in a pocket and walk ten steps.
+3. Android: Automations, new, "I tap an NFC tag", hold the phone to an empty tag. Save it with a step. Lock and unlock the
+   phone, close yfph, tap the tag: yfph opens and the step runs.
+4. Android: a rule with "Quiet the phone". The first time yfph asks for Do not disturb; allow it, run it again.
+5. Plugins: add "Smart lights", allow it on the computer, type the address of a WLED, Tasmota or Shelly light, and put
+   "Light on or off" on a deck button.
+6. Preset "Meeting" while the touchpad is on: end the preset. The touchpad stays on.

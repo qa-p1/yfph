@@ -10,6 +10,7 @@ import 'package:yfph/core/models.dart';
 import 'package:yfph/core/phone_system.dart';
 import 'package:yfph/core/talk.dart';
 import 'package:yfph/core/voices.dart';
+import 'package:yfph/ui/brought.dart';
 import 'package:yfph/ui/parts.dart';
 
 /// Voice changer (`Voice.png`, always dark).
@@ -123,7 +124,7 @@ class _VoiceScreenState extends ConsumerState<VoiceScreen> {
     final micOn = run == RoleRun.on || run == RoleRun.starting;
     final now = _now;
     final plain = now['id'] == 'me' && plainVoice.entries.every((e) => now[e.key] == e.value);
-    final all = [...ref.watch(voicesProvider).value ?? const <Voice>[], ..._mine];
+    final all = [...ref.watch(allVoicesProvider), ..._mine];
 
     Widget part(String label, String key) => LiveSlider(
       label: label,

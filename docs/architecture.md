@@ -42,7 +42,7 @@
 `permission_handler ^13.1.1`, `flutter_foreground_task ^11.0.3`, `flutter_secure_storage ^11.2.0`,
 `wakelock_plus ^1.8.0`, `screen_brightness ^2.1.12`, `battery_plus ^7.1.2`, `sensors_plus ^7.1.1`,
 `package_info_plus ^10.2.2`, `device_info_plus ^13.3.0`, `path_provider ^2.1.7`,
-`file_picker ^13.6.3`, `share_plus ^13.3.1`, `nfc_manager ^4.4.0`, `app_settings ^9.1.0`,
+`file_picker ^13.6.3`, `share_plus ^13.3.1`, `app_settings ^9.1.0`,
 `uuid ^4.7.0`, `material_ui ^1.1.0`, `yf_kit` from `packages/yf_kit`.
 
 **Rust, core:** `snow 0.10`, `spake2 0.4`, `blake3 1`, `tokio 1`, `serde 1`, `serde_json 1`,

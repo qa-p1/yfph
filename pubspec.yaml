@@ -37,7 +37,6 @@ dependencies:
   path_provider: ^2.1.7
   file_picker: ^13.6.3
   share_plus: ^13.3.1
-  nfc_manager: ^4.4.0
   app_settings: ^9.1.0
   uuid: ^4.7.0
   yfph_bridge:

@@ -336,6 +336,9 @@ impl Autos {
         let all = grab(&self.rules).all.clone();
         write_json_atomic(&self.talk.dir, FILE, &all).map_err(AppFailure::from)?;
         self.poke();
+        for phone in self.own.phones() {
+            self.brought(&phone.0);
+        }
         Ok(Value::Null)
     }
 
@@ -409,7 +412,15 @@ impl Autos {
     }
 
     fn brought(&self, to: &Who) {
-        let v = json!({ "voices": self.plugins.voices(), "layouts": self.plugins.layouts() });
+        let has =
+            |is: fn(&Trigger) -> bool| grab(&self.rules).all.iter().any(|r| r.on && is(&r.when));
+        // The phone only counts steps and listens for tags when a rule waits for it.
+        let v = json!({
+            "voices": self.plugins.voices(),
+            "layouts": self.plugins.layouts(),
+            "walk": has(|t| matches!(t, Trigger::Walk)),
+            "tags": has(|t| matches!(t, Trigger::Tag { .. })),
+        });
         self.talk.tell(to, "plugins", v);
     }
 }
@@ -467,7 +478,7 @@ impl Feature for AutoFeature {
                     Happened::Tag(id) => grab(&me.rules)
                         .all
                         .iter()
-                        .any(|r| r.on && matches!(&r.when, Trigger::Tag { id: i } if i == id)),
+                        .any(|r| r.on && matches!(&r.when, Trigger::Tag { id: i, .. } if i == id)),
                     _ => true,
                 };
                 let _ = me.heard.send(what);

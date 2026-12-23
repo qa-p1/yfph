@@ -20,9 +20,11 @@ const stepKinds = <(String, String, IconData)>[
   ('sound', 'Play a sound', Ph.musicNotes),
   ('media', 'Music and films', Ph.playPause),
   ('volume', 'Change the volume', Ph.speakerHigh),
+  ('mixer', 'Mute an app', Ph.speakerSlash),
   ('window', 'Move the window', Ph.columns),
   ('yfph', 'Something in yfph', Ph.deviceMobile),
   ('obs', 'Something in OBS', Ph.broadcast),
+  ('say', 'Show a message', Ph.chatText),
   ('wait', 'Wait', Ph.timer),
   ('lock', 'Lock the computer', Ph.lock),
   ('sleep', 'Put it to sleep', Ph.moon),
@@ -31,6 +33,7 @@ const stepKinds = <(String, String, IconData)>[
 
 const _media = {
   'play': 'Play or pause',
+  'pause': 'Pause what plays',
   'next': 'Next',
   'prev': 'Previous',
   'mute': 'Sound on or off',
@@ -62,17 +65,46 @@ const ownActions = <String, (String, IconData)>{
   'camera': ('Camera on or off', Ph.videoCamera),
   'next_camera': ('Next camera', Ph.cameraRotate),
   'ring': ('Ring my phone', Ph.bellRinging),
+  'quiet': ('Quiet the phone', Ph.bellSlash),
+  'quiet_off': ('Phone not quiet', Ph.bell),
   'snip': ('Cut out of the screen', Ph.crop),
   'stop_all': ('Stop everything', Ph.stop),
 };
 
+/// The roles that a step can turn on and off.
+const stepRoles = [
+  RoleId.camera,
+  RoleId.mic,
+  RoleId.pcSound,
+  RoleId.phoneSound,
+  RoleId.gamepad,
+  RoleId.screen,
+  RoleId.draw,
+  RoleId.scan,
+  RoleId.watch,
+];
+
+String _role(DeckStep s) =>
+    (roleMetas[RoleId.values.where((r) => r.wire == s.args.str('id')).firstOrNull]?.title ??
+            'a role')
+        .toLowerCase();
+
 IconData stepIcon(DeckStep s) => switch (s.kind) {
+  'yfph' when const {'start', 'stop'}.contains(s.args['do']) =>
+    roleMetas[RoleId.values.where((r) => r.wire == s.args.str('id')).firstOrNull]?.icon ??
+        Ph.lightning,
+  'yfph' when s.args['do'] == 'preset' => Ph.lightning,
   'yfph' => ownActions[s.args.str('do')]?.$2 ?? Ph.lightning,
   _ => stepKinds.where((k) => k.$1 == s.kind).firstOrNull?.$3 ?? Ph.puzzlePiece,
 };
 
 /// A step in one sentence. [presets] names the presets.
-String stepText(DeckStep s, {DeviceKind? computer, List<Preset> presets = const []}) {
+String stepText(
+  DeckStep s, {
+  DeviceKind? computer,
+  List<Preset> presets = const [],
+  List<Map<String, Object?>> plugins = const [],
+}) {
   final a = s.args;
   String or(String text, String none) => text.trim().isEmpty ? none : text;
   final name = a.str('name');
@@ -104,6 +136,8 @@ String stepText(DeckStep s, {DeviceKind? computer, List<Preset> presets = const 
         final p = presets.where((p) => p.id == a.str('id')).firstOrNull;
         return 'Start ${p?.name ?? or(name, 'a preset')}';
       }
+      if (a.str('do') == 'start') return 'Start ${_role(s)}';
+      if (a.str('do') == 'stop') return 'Stop ${_role(s)}';
       return ownActions[a.str('do')]?.$1 ?? 'Something in yfph';
     case 'obs':
       return switch (a.str('do')) {
@@ -111,6 +145,12 @@ String stepText(DeckStep s, {DeviceKind? computer, List<Preset> presets = const 
         'mute' => 'Mute $name in OBS',
         final d => _obs[d] ?? 'Something in OBS',
       };
+    case 'mixer':
+      return '${a.yes('muted', or: true) ? 'Mute' : 'Unmute'} ${or(name, 'an app')}';
+    case 'say':
+      return 'Show “${a.str('s')}”';
+    case 'plugin':
+      return or(name, 'Something in a plugin');
     case 'wait':
       final secs = a.num0('ms') / 1000;
       final t = secs == secs.roundToDouble() ? '${secs.round()}' : secs.toStringAsFixed(1);
@@ -127,19 +167,38 @@ String stepText(DeckStep s, {DeviceKind? computer, List<Preset> presets = const 
 }
 
 /// Asks what to do, and then for what it needs. Null when it was closed.
-Future<DeckStep?> askStep(BuildContext context, WidgetRef ref) async {
-  final kind = await showYfSheet<String>(
+Future<DeckStep?> askStep(
+  BuildContext context,
+  WidgetRef ref, {
+  List<Map<String, Object?>> plugins = const [],
+}) async {
+  final kind = await showYfSheet<Object>(
     context,
     builder: (context) => _Scroll(
       title: 'What should it do?',
       children: [
         for (final (k, title, icon) in stepKinds)
           YfRow(icon: icon, title: title, onTap: () => Navigator.of(context).pop(k)),
+        for (final p in plugins)
+          if (p.yes('runs'))
+            for (final s in p.maps('steps'))
+              YfRow(
+                icon: iconByName(s.str('icon', 'puzzlePiece')),
+                title: s.str('name'),
+                detail: p.str('name'),
+                onTap: () => Navigator.of(context).pop(
+                  DeckStep(
+                    kind: 'plugin',
+                    args: {'plugin': p['id'], 'step': s['id'], 'name': s.str('name')},
+                  ),
+                ),
+              ),
       ],
     ),
   );
+  if (kind is DeckStep) return kind;
   if (kind == null || !context.mounted) return null;
-  return editStep(context, ref, DeckStep(kind: kind));
+  return editStep(context, ref, DeckStep(kind: '$kind'));
 }
 
 /// Asks for what a step needs. Null when it was closed.
@@ -225,6 +284,7 @@ Future<DeckStep?> editStep(BuildContext context, WidgetRef ref, DeckStep s) asyn
               'next' => Ph.skipForward,
               'prev' => Ph.skipBack,
               'mute' => Ph.speakerSlash,
+              'pause' => Ph.pause,
               'up' => Ph.speakerHigh,
               'down' => Ph.speakerLow,
               _ => Ph.playPause,
@@ -241,10 +301,31 @@ Future<DeckStep?> editStep(BuildContext context, WidgetRef ref, DeckStep s) asyn
       ]);
     case 'yfph':
       return choose('Something in yfph', [
+        for (final r in stepRoles) ...[
+          ({'do': 'start', 'id': r.wire}, 'Start ${roleMetas[r]!.title}', roleMetas[r]!.icon),
+          ({'do': 'stop', 'id': r.wire}, 'Stop ${roleMetas[r]!.title}', Ph.stop),
+        ],
         for (final e in ownActions.entries) ({'do': e.key}, e.value.$1, e.value.$2),
         for (final p in now.presets)
           ({'do': 'preset', 'id': p.id, 'name': p.name}, 'Start ${p.name}', iconByName(p.icon)),
       ]);
+    case 'mixer':
+      final app = await editStep(context, ref, DeckStep(kind: 'app', args: s.args));
+      if (app == null || !context.mounted) return null;
+      final name = app.args.str('name');
+      return choose(name, [
+        ({'name': name, 'muted': true}, 'Mute it', Ph.speakerSlash),
+        ({'name': name, 'muted': false}, 'Unmute it', Ph.speakerHigh),
+      ]);
+    case 'say':
+      final t = await askText(
+        context,
+        title: 'What should it say?',
+        yes: 'Done',
+        start: s.args.str('s'),
+        max: 120,
+      );
+      return t == null ? null : made({'s': t});
     case 'obs':
       return showYfSheet<DeckStep>(context, builder: (_) => _PickObs(core: core));
     case 'wait':
@@ -537,16 +618,21 @@ class StepList extends ConsumerWidget {
     required this.steps,
     required this.onChanged,
     this.add = 'Add a step',
+    this.plugins,
   });
 
   final List<DeckStep> steps;
   final ValueChanged<List<DeckStep>> onChanged;
   final String add;
 
+  /// The plugins of the computer, when the page has them already.
+  final List<Map<String, Object?>>? plugins;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.yf;
     final s = ref.live;
+    final plugins = this.plugins ?? ref.watch(topicProvider('auto'))?.maps('plugins') ?? const [];
     final computer = s.me.kind.isComputer
         ? s.me.kind
         : s.devices.where((d) => d.kind.isComputer && d.active).firstOrNull?.kind;
@@ -577,9 +663,9 @@ class StepList extends ConsumerWidget {
                     child: YfRow(
                       icon: stepIcon(steps[i]),
                       title:
-                          '${i + 1}  ${stepText(steps[i], computer: computer, presets: s.presets)}',
+                          '${i + 1}  ${stepText(steps[i], computer: computer, presets: s.presets, plugins: plugins)}',
                       trailing: const SizedBox.shrink(),
-                      onTap: steps[i].kind == 'lock' || steps[i].kind == 'sleep'
+                      onTap: const {'lock', 'sleep', 'plugin'}.contains(steps[i].kind)
                           ? null
                           : () async {
                               final got = await editStep(context, ref, steps[i]);
@@ -609,7 +695,7 @@ class StepList extends ConsumerWidget {
           label: add,
           icon: Ph.plus,
           onTap: () async {
-            final got = await askStep(context, ref);
+            final got = await askStep(context, ref, plugins: plugins);
             if (got != null) onChanged([...steps, got]);
           },
         ),

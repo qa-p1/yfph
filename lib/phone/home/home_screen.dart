@@ -5,6 +5,7 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/phone/presets/presets_screen.dart';
 import 'package:yfph/ui/parts.dart';
 
 /// Main phone home screen (`Home.png`).
@@ -129,7 +130,7 @@ class HomeScreen extends ConsumerWidget {
           child: Row(
             spacing: YfSpace.cards,
             children: [
-              for (final preset in state.presets.take(4))
+              for (final preset in state.presets)
                 PresetTile(
                   preset: preset,
                   running: state.runningPreset == preset.id,
@@ -138,17 +139,7 @@ class HomeScreen extends ConsumerWidget {
                       context.push('/pair');
                       return;
                     }
-                    await core.run(StartPreset(preset.id));
-                    if (!context.mounted) return;
-                    if (preset.id == 'meeting') {
-                      context.push('/meeting');
-                    } else if (preset.id == 'gaming') {
-                      context.push('/gamepad');
-                    } else if (preset.id == 'presenting') {
-                      context.push('/slides');
-                    } else if (preset.id == 'couch') {
-                      context.push('/remote');
-                    }
+                    await usePreset(context, ref, preset);
                   },
                   onLongPress: () => context.push('/presets/${preset.id}'),
                 ),

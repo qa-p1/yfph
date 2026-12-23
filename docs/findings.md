@@ -105,3 +105,18 @@ the spec's platform tables.
   person types nothing. When the server is off in OBS, the button says where to turn it on.
 - **Where the deck lives**: on the computer. A phone may change it with `SaveDeck`, but whether a script may run
   is decided on the computer alone, and a page from a file never brings an allowed script.
+
+## Automations and plugins
+
+- **"I walk away"** is told by the phone, which counts ten steps in a row while it is connected. The strength of
+  Bluetooth was the other way: iPhones hide their address, Android stops sending in the background, and
+  the strength changes more when a person turns around than when they go to the next room.
+- **"I join home Wi-Fi"** is the moment the phone finds its computer. The name of a Wi-Fi needs the permission for
+  the exact place on Android and a paid entitlement on an iPhone.
+- **NFC** is Android only: an iPhone app that is installed without a paid account may not read tags. It is
+  read by `Tags.kt` with Android's own `NfcAdapter`, so `nfc_manager` is not used any more. A tag gets
+  `yfph://tag/<id>`, which opens yfph.
+- **Games** are known by the folder they run from (Steam, Epic, GOG, Riot, Xbox, EA, Ubisoft).
+- **Do not disturb** can be turned on by an app on Android after the person allows it, never on an iPhone.
+- **`mlua` 0.12** with Lua 5.4 built in (MIT) and **`zip` 8** (MIT): plugins. Lua has no `io`, `os`, `require`, `load` or
+  coroutines, and `pcall` cannot catch the end of its time.

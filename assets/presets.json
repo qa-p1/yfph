@@ -87,10 +87,7 @@
   "roles": [
    {
     "role": "slides",
-    "settings": {
-     "buzz_min": 5,
-     "length_min": 20
-    }
+    "settings": {}
    }
   ]
  },
@@ -140,6 +137,22 @@
    {
     "role": "draw",
     "settings": {}
+   }
+  ]
+ },
+ {
+  "id": "nap",
+  "name": "Nap time",
+  "icon": "baby",
+  "color": "mist",
+  "built_in": true,
+  "roles": [
+   {
+    "role": "watch",
+    "settings": {
+     "mode": "baby",
+     "lullaby": "box"
+    }
    }
   ]
  }

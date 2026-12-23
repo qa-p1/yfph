@@ -9,6 +9,7 @@ import 'package:yfph/core/models.dart';
 import 'package:yfph/core/talk.dart';
 import 'package:yfph/core/voices.dart';
 import 'package:yfph/desk/sound/fader.dart';
+import 'package:yfph/ui/brought.dart';
 import 'package:yfph/ui/parts.dart';
 import 'package:yfph/ui/sound_parts.dart';
 
@@ -217,7 +218,7 @@ class _PcSoundScreenState extends ConsumerState<PcSoundScreen> {
       if (mic?.settings['voice_fx'] case final Map<Object?, Object?> m)
         for (final e in m.entries) '${e.key}': e.value,
     };
-    final all = ref.watch(voicesProvider).value ?? const <Voice>[];
+    final all = ref.watch(allVoicesProvider);
     final on = _live.contains(mic?.run);
     void use(Voice v) => _change(phone.id, {'voice_fx': v});
     return YfCard(

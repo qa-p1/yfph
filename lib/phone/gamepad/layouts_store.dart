@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yfph/core/pad/layout.dart';
+import 'package:yfph/core/talk.dart';
+import 'package:yfph/ui/brought.dart';
 import 'package:yfph/ui/kept.dart';
 
 /// The layouts that come with yfph, in the order they are shown.
@@ -19,7 +21,10 @@ final _assetsProvider = FutureProvider<List<PadLayout>>(
 
 /// Every layout: the built-in ones, changed or not, and the person's own.
 final layoutsProvider = Provider<List<PadLayout>>((ref) {
-  final built = ref.watch(_assetsProvider).value ?? const <PadLayout>[];
+  final built = [
+    ...ref.watch(_assetsProvider).value ?? const <PadLayout>[],
+    for (final j in ref.watch(broughtProvider).maps('layouts')) ?_read(j),
+  ];
   final mine = [
     for (final j in ref.watch(keptProvider)['pad.layouts'] as List<Object?>? ?? const [])
       if (j is Map) ?_read(j.cast<String, Object?>()),
@@ -27,7 +32,7 @@ final layoutsProvider = Provider<List<PadLayout>>((ref) {
   return [
     for (final b in built) mine.where((m) => m.id == b.id).firstOrNull ?? b,
     for (final m in mine)
-      if (!builtInLayouts.contains(m.id)) m,
+      if (!built.any((b) => b.id == m.id)) m,
   ];
 });
 

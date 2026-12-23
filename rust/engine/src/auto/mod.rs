@@ -42,7 +42,11 @@ pub enum Trigger {
     /// The phone counted the steps of a walk.
     Walk,
     /// A phone was held to a tag.
-    Tag { id: String },
+    Tag {
+        id: String,
+        #[serde(default)]
+        name: String,
+    },
     /// Every day at a time, or on some days. Monday is 1.
     Time {
         at: String,
@@ -218,7 +222,7 @@ impl Happened {
     fn is(&self, t: &Trigger) -> bool {
         match (self, t) {
             (Self::Walk, Trigger::Walk) => true,
-            (Self::Tag(a), Trigger::Tag { id }) => a == id,
+            (Self::Tag(a), Trigger::Tag { id, .. }) => a == id,
             (Self::Plugin(p, e), Trigger::Plugin { plugin, event }) => p == plugin && e == event,
             _ => false,
         }

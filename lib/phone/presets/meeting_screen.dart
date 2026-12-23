@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,144 +7,146 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/phone/camera/camera_picture.dart';
 import 'package:yfph/ui/parts.dart';
 
-/// One-thumb live Meeting screen (`Meeting.png`, always dark).
+/// A call with one thumb (`Meeting.png`, always dark).
 class MeetingScreen extends ConsumerWidget {
   const MeetingScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
-    final myRoles = state.roles[state.me.id] ?? const <RoleId, RoleStatus>{};
-    final cam = myRoles[RoleId.camera];
-    final mic = myRoles[RoleId.mic];
+    final core = ref.read(coreProvider);
+    final s = ref.live;
+    final cam = ref.myRole(RoleId.camera);
+    final mic = ref.myRole(RoleId.mic);
+    final look = ref.roleSettings(RoleId.camera);
+    final on = cam.run == RoleRun.on || cam.run == RoleRun.starting;
+    final live = mic.run == RoleRun.on || mic.run == RoleRun.starting;
+    final muted = mic.settings.yes('muted');
+    final front = look.str('lens', 'front') != 'back';
+    final blurred = look['background'] == 'blur';
+    final pc = s.devices.where((d) => d.kind.isComputer && d.active).firstOrNull;
+    final call = ref.watch(shortcutBookProvider).value?.inFront(s.computer);
+    final keys = call?.on(pc?.kind) ?? const <String, List<int>>{};
+    final (hand, leave) = (keys['hand'], keys['leave']);
+    final compact = hand != null || leave != null;
+    void press(List<int> codes) => core.input(ComboInput(codes));
 
-    final muted = mic?.settings['muted'] as bool? ?? false;
-    final lens = cam?.settings['lens'] as String? ?? 'front';
-    final blurred = cam?.settings['background'] == 'blur';
-    final res = (cam?.settings['res'] as num?)?.toInt() ?? 1080;
-    final fps = (cam?.settings['fps'] as num?)?.toInt() ?? 30;
-    final callApp = state.computer?.frontAppName;
-    final knownCallApp = callApp != null && callApp.isNotEmpty;
-
-    return Theme(
-      data: yfTheme(YfBrand.yfph.dark),
-      child: Builder(
-        builder: (context) {
-          final p = context.yf;
-          return YfPage(
-            title: 'Meeting',
-            actions: [if (knownCallApp) YfLive('In $callApp') else const YfLive('Live')],
-            children: [
-              // Camera preview card with onPicture pills
-              ClipRRect(
-                borderRadius: BorderRadius.circular(YfRadii.picture),
-                child: AspectRatio(
-                  aspectRatio: 1.05,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Container(
-                        color: p.raised,
-                        alignment: Alignment.center,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          spacing: YfSpace.s,
-                          children: [
-                            YfBadge(Ph.videoCamera, size: 56, filled: true),
-                            Text(
-                              blurred ? 'Background blurred' : 'Camera live',
-                              style: YfType.strong.copyWith(color: p.ink),
-                            ),
-                          ],
+    return DarkPage(
+      builder: (context) {
+        final p = context.yf;
+        return YfPage(
+          title: 'Meeting',
+          actions: [
+            if (cam.usedBy != null || (leave != null && call != null))
+              YfLive('In ${cam.usedBy ?? call!.name}')
+            else if (on || live)
+              const YfLive('Live'),
+          ],
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(YfRadii.picture),
+              child: AspectRatio(
+                aspectRatio: 1.05,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (on)
+                      CameraPicture(front: front)
+                    else
+                      ColoredBox(
+                        color: p.surface,
+                        child: Center(
+                          child: YfQuietButton(
+                            label: 'Turn the camera on',
+                            icon: Ph.videoCamera,
+                            onTap: () => unawaited(ref.startRole(context, RoleId.camera)),
+                          ),
                         ),
                       ),
+                    if (on)
                       Positioned(
                         left: YfSpace.m,
+                        right: YfSpace.m,
                         bottom: YfSpace.m,
                         child: Wrap(
                           spacing: YfSpace.s,
+                          runSpacing: YfSpace.xs,
                           children: [
-                            YfPill('${res}p, $fps fps', onPicture: true),
-                            YfPill('${state.me.pingMs ?? 28} ms', onPicture: true),
+                            YfPill(
+                              '${look.num0('res', 1080).toInt()}p, '
+                              '${look.num0('fps', 30).toInt()} fps',
+                              onPicture: true,
+                            ),
+                            if (pc?.pingMs case final ms?) YfPill('$ms ms', onPicture: true),
                           ],
                         ),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
-              // Big one-thumb MuteButton (grows taller when call app actions are hidden)
+            ),
+            if (live)
               MuteButton(
                 muted: muted,
                 enabled: true,
-                compact: knownCallApp,
-                onTap: () => core.run(ChangeRole(state.me.id, RoleId.mic, {'muted': !muted})),
+                compact: compact,
+                onTap: () => ref.setRole(RoleId.mic, {'muted': !muted}),
+              )
+            else
+              YfPrimaryButton(
+                label: 'Turn the mic on',
+                icon: Ph.microphone,
+                onTap: () => unawaited(ref.startRole(context, RoleId.mic, {'muted': false})),
               ),
-              // Quick controls: Flip, Blur, Voice
-              Row(
-                spacing: YfSpace.cards,
-                children: [
-                  Expanded(
-                    child: YfQuietButton(
-                      label: 'Flip',
-                      icon: Ph.cameraRotate,
-                      onPage: true,
-                      onTap: () => core.run(
-                        ChangeRole(state.me.id, RoleId.camera, {
-                          'lens': lens == 'front' ? 'back' : 'front',
-                        }),
-                      ),
-                    ),
+            Row(
+              spacing: YfSpace.cards,
+              children: [
+                for (final (label, icon, tap) in [
+                  (
+                    'Flip',
+                    Ph.cameraRotate,
+                    () => ref.setRole(RoleId.camera, {'lens': front ? 'back' : 'front'}),
                   ),
-                  Expanded(
-                    child: YfQuietButton(
-                      label: 'Blur',
-                      icon: Ph.person,
-                      onPage: true,
-                      onTap: () => core.run(
-                        ChangeRole(state.me.id, RoleId.camera, {
-                          'background': blurred ? 'none' : 'blur',
-                        }),
-                      ),
-                    ),
+                  (
+                    blurred ? 'Sharp' : 'Blur',
+                    Ph.person,
+                    () => ref.setRole(RoleId.camera, {'background': blurred ? 'none' : 'blur'}),
                   ),
+                  ('Voice', Ph.maskHappy, () => unawaited(context.push('/voice'))),
+                ])
                   Expanded(
-                    child: YfQuietButton(
-                      label: 'Voice',
-                      icon: Ph.maskHappy,
-                      onPage: true,
-                      onTap: () => context.push('/voice'),
-                    ),
+                    child: YfQuietButton(label: label, icon: icon, onPage: true, onTap: tap),
                   ),
-                ],
-              ),
-              // Raise hand & Leave call hidden when call app is unknown
-              if (knownCallApp)
-                YfCard.rows([
+              ],
+            ),
+            if (compact)
+              YfCard.rows([
+                if (hand != null)
                   YfRow(
                     icon: Ph.handWaving,
                     title: 'Raise hand',
-                    detail: 'Sends the $callApp shortcut',
-                    onTap: () => core.input(const ComboInput([0xE2, 0x1C])),
+                    detail: 'Sends the ${call!.name} shortcut',
+                    onTap: () => press(hand),
                   ),
+                if (leave != null)
                   YfRow(
                     icon: Ph.phoneDisconnect,
                     title: 'Leave call',
                     detail: 'Turns everything off too',
                     onTap: () async {
-                      core.input(const ComboInput([0xE2, 0x14]));
-                      await core.run(const StopAll());
-                      if (context.mounted) Navigator.of(context).maybePop();
+                      press(leave);
+                      final stop = s.runningPreset == null ? const StopAll() : const StopPreset();
+                      if (await tryIt(context, () => core.run(stop)) && context.mounted) {
+                        unawaited(Navigator.of(context).maybePop());
+                      }
                     },
                   ),
-                ]),
-            ],
-          );
-        },
-      ),
+              ]),
+          ],
+        );
+      },
     );
   }
 }
