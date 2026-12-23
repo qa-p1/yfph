@@ -55,13 +55,13 @@ pub fn system_pad() -> Result<Box<dyn Pad>, AppFailure> {
     let setup = |why: String| AppFailure::new(FailureCode::NeedsSetup, why, None);
     #[cfg(target_os = "windows")]
     {
-        crate::gamepad::windows::WindowsViGEmPad::open()
+        crate::gamepad::windows::WindowsPad::open()
             .map(|p| Box::new(p) as Box<dyn Pad>)
             .map_err(setup)
     }
     #[cfg(target_os = "linux")]
     {
-        crate::gamepad::linux::LinuxUinputPad::open()
+        crate::gamepad::linux::LinuxPad::open()
             .map(|p| Box::new(p) as Box<dyn Pad>)
             .map_err(setup)
     }

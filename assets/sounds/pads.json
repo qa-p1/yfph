@@ -1,0 +1,20 @@
+[
+  {"id": "applause", "label": "Applause", "icon": "handsClapping", "page": "Stream", "tone": "accent"},
+  {"id": "drum_roll", "label": "Drum roll", "icon": "musicNotes", "page": "Stream", "tone": "accentSoft"},
+  {"id": "air_horn", "label": "Air horn", "icon": "megaphone", "page": "Stream", "tone": "warn"},
+  {"id": "crickets", "label": "Crickets", "icon": "moonStars", "page": "Stream", "tone": "surface"},
+  {"id": "wrong", "label": "Wrong!", "icon": "xCircle", "page": "Stream", "tone": "raised"},
+  {"id": "rimshot", "label": "Rimshot", "icon": "vinylRecord", "page": "Stream", "tone": "accentSoft"},
+  {"id": "suspense", "label": "Suspense", "icon": "ghost", "page": "Stream", "tone": "surface"},
+  {"id": "intro_song", "label": "Intro song", "icon": "disc", "page": "Stream", "tone": "warnSoft"},
+  {"id": "bell", "label": "Bell", "icon": "bell", "page": "Stream", "tone": "surface"},
+  {"id": "level_up", "label": "Level up", "icon": "trophy", "page": "Stream", "tone": "accent"},
+  {"id": "rain_loop", "label": "Rain loop", "icon": "cloudRain", "page": "Stream", "tone": "raised", "loop": true},
+  {"id": "sad_trombone", "label": "Sad trombone", "icon": "maskSad", "page": "Meme", "tone": "warnSoft"},
+  {"id": "boing", "label": "Boing", "icon": "arrowsOutLineVertical", "page": "Meme", "tone": "accent"},
+  {"id": "slide_whistle", "label": "Slide whistle", "icon": "waveSine", "page": "Meme", "tone": "surface"},
+  {"id": "dun_dun", "label": "Dun dun", "icon": "lightning", "page": "Meme", "tone": "warn"},
+  {"id": "coin", "label": "Coin", "icon": "coin", "page": "Meme", "tone": "accentSoft"},
+  {"id": "beat_loop", "label": "Slow beat", "icon": "headphones", "page": "Music", "tone": "accent", "loop": true},
+  {"id": "lullaby", "label": "Lullaby", "icon": "moon", "page": "Music", "tone": "accentSoft", "loop": true}
+]

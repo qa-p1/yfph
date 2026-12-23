@@ -1,11 +1,16 @@
 export 'ask_sheet.dart';
+export 'code_field.dart';
 export 'deck_grid.dart';
 export 'device_card.dart';
 export 'failure_card.dart';
 export 'inline_button.dart';
+export 'kept.dart';
 export 'key_row.dart';
 export 'mute_button.dart';
+export 'on_picture.dart';
 export 'preset_tile.dart';
 export 'qr_card.dart';
 export 'role_card.dart';
 export 'roles.dart';
+export 'setup_card.dart';
+export 'sample_picture.dart';

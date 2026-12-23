@@ -12,6 +12,7 @@ import 'package:yfph/core/discovery.dart';
 import 'package:yfph/core/log.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/role_driver.dart';
+import 'package:yfph/core/rtc_wire.dart';
 
 /// Abstraction over `flutter_rust_bridge` so [RealCore] is 100% unit-testable without native libs.
 abstract interface class BridgeTransport {
@@ -43,7 +44,7 @@ class FrbBridgeTransport implements BridgeTransport {
 }
 
 /// Phone-side [CoreApi] backed by `rust/bridge` + `bonsoir` discovery + local [RoleDriver]s (L4/L5).
-class RealCore implements CoreApi {
+class RealCore implements CoreApi, RtcWire {
   RealCore({
     required this.dataDir,
     required this.deviceName,
@@ -88,7 +89,12 @@ class RealCore implements CoreApi {
   StreamSubscription<String>? _bridgeSub;
   StreamSubscription<List<FoundDevice>>? _discoverySub;
   bool _disposed = false;
-  bool _wasConnected = false;
+
+  /// The computer this phone's camera, mic and sound are for.
+  String _roleComputer = '';
+
+  /// Starts that a page waits for, to show what went wrong.
+  final Map<RoleId, Completer<RoleStatus>> _starting = {};
 
   /// Registers a local hardware/media [RoleDriver] (L5).
   void addDriver(RoleDriver driver) => _driverHost.addDriver(driver);
@@ -149,19 +155,13 @@ class RealCore implements CoreApi {
       case StatePush(:final state):
         // Preserve locally discovered devices while accepting authoritative Rust state.
         final merged = state.copyWith(found: _state.found);
-        final connectedNow = merged.devices.any((d) => d.link == LinkStatus.connected);
-        if (_wasConnected && !connectedNow) {
-          unawaited(_driverHost.onLinkLost());
-        } else if (!_wasConnected && connectedNow) {
-          unawaited(_driverHost.onLinkRestored());
-        }
-        _wasConnected = connectedNow;
-        _syncRemoteRoleChanges(merged);
         _emitState(merged);
       case EventPush(:final event):
         _eventController.add(event);
       case LevelsPush(:final role, :final values):
         _levelControllers[role]?.add(values);
+      case LocalPush():
+        unawaited(_onLocal(push));
       case CommandAckPush():
       case CommandErrorPush():
       case UnknownPush():
@@ -169,30 +169,21 @@ class RealCore implements CoreApi {
     }
   }
 
-  void _syncRemoteRoleChanges(CoreState next) {
-    final nextRoles = next.roles[next.me.id] ?? const <RoleId, RoleStatus>{};
-    final prevRoles = _state.roles[_state.me.id] ?? const <RoleId, RoleStatus>{};
-    for (final entry in nextRoles.entries) {
-      final role = entry.key;
-      final desired = entry.value;
-      final prev = prevRoles[role];
-      if (_driverHost.driverFor(role) == null) continue;
-      if (desired.run == RoleRun.starting && (prev == null || prev.run == RoleRun.off)) {
-        unawaited(_runLocalStart(next.me.id, role, desired.settings, fromRemote: true));
-      } else if (desired.run == RoleRun.off && prev != null && prev.run != RoleRun.off) {
-        unawaited(_driverHost.stop(role));
-      }
+  /// The Rust core decides, this phone's hardware follows, and tells how it went.
+  Future<void> _onLocal(LocalPush p) async {
+    switch (p.what) {
+      case 'start':
+        _roleComputer = p.deviceId;
+        final asked = _starting.remove(p.role);
+        final got = await _driverHost.start(p.role, p.settings, fromRemote: asked == null);
+        await _reportRoleResult(p.deviceId, p.role, got);
+        asked?.complete(got);
+      case 'change':
+        final got = await _driverHost.change(p.role, p.settings);
+        if (got.problem != null) await _reportRoleResult(p.deviceId, p.role, got);
+      case 'stop':
+        await _driverHost.stop(p.role);
     }
-  }
-
-  Future<void> _runLocalStart(
-    String deviceId,
-    RoleId role,
-    Map<String, Object?> settings, {
-    required bool fromRemote,
-  }) async {
-    final result = await _driverHost.start(role, settings, fromRemote: fromRemote);
-    await _reportRoleResult(deviceId, role, result);
   }
 
   Future<void> _reportRoleResult(String deviceId, RoleId role, RoleStatus status) async {
@@ -209,6 +200,31 @@ class RealCore implements CoreApi {
         }),
       );
     } catch (_) {}
+  }
+
+  /// Stops the hardware of a role for now and says why. The role stays, and [resumeRole] goes on.
+  Future<void> pauseRole(RoleId role, String why) async {
+    final now = _driverHost.statusOf(role);
+    await _driverHost.stop(role);
+    await _reportRoleResult(
+      _roleComputer,
+      role,
+      RoleStatus(
+        run: RoleRun.paused,
+        settings: now.settings,
+        problem: AppFailure(FailureCode.inUse, why),
+      ),
+    );
+  }
+
+  Future<void> resumeRole(RoleId role) async {
+    final st = _state.roles[_state.me.id]?[role];
+    if (st == null || st.run != RoleRun.paused) return;
+    try {
+      await run(StartRole(_state.me.id, role, st.settings));
+    } on AppFailure {
+      // The page shows it.
+    }
   }
 
   void _emitState(CoreState next) {
@@ -249,33 +265,14 @@ class RealCore implements CoreApi {
   Future<void> run(Command c) async {
     if (_disposed) return;
 
-    // Coordinate local RoleDrivers for StartRole / ChangeRole / StopRole / StopAll.
-    switch (c) {
-      case StartRole(:final phoneId, :final role, :final settings)
-          when phoneId == _state.me.id && _driverHost.driverFor(role) != null:
-        final res = await _driverHost.start(role, settings);
-        await _sendCommand(c);
-        await _reportRoleResult(phoneId, role, res);
-        if (res.problem != null) throw res.problem!;
-        return;
-      case ChangeRole(:final phoneId, :final role, :final settings)
-          when phoneId == _state.me.id && _driverHost.driverFor(role) != null:
-        final res = await _driverHost.change(role, settings);
-        await _sendCommand(c);
-        if (res.problem != null) throw res.problem!;
-        return;
-      case StopRole(:final phoneId, :final role)
-          when phoneId == _state.me.id && _driverHost.driverFor(role) != null:
-        await _driverHost.stop(role);
-        await _sendCommand(c);
-        return;
-      case StopAll():
-        await _driverHost.stopAll();
-        await _sendCommand(c);
-        return;
-      default:
-        await _sendCommand(c);
-    }
+    if (c is! StartRole || c.phoneId != _state.me.id) return _sendCommand(c);
+    final done = _starting[c.role] = Completer<RoleStatus>();
+    await _sendCommand(c);
+    final got = await done.future.timeout(
+      const Duration(seconds: 12),
+      onTimeout: () => throw AppFailure.fromCode(FailureCode.linkLost),
+    );
+    if (got.run == RoleRun.failed && got.problem != null) throw got.problem!;
   }
 
   Future<void> _sendCommand(Command c) async {
@@ -287,6 +284,14 @@ class RealCore implements CoreApi {
       throw _decoder.decodeFailure(err.toString());
     }
   }
+
+  @override
+  Stream<WireMessage> get signals => events
+      .where((e) => e is RtcSignalEvent && e.deviceId == _roleComputer)
+      .map((e) => (e as RtcSignalEvent).message);
+
+  @override
+  void sendSignal(WireMessage signal) => unawaited(sendRtc(_roleComputer, signal));
 
   /// Sends a WebRTC signalling message through the encrypted link.
   Future<void> sendRtc(String deviceId, WireMessage msg) async {

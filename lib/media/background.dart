@@ -5,8 +5,29 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:yfph/core/log.dart';
 import 'package:yfph/core/models.dart';
 
-/// Manages Android foreground service notifications (with a one-tap Stop action)
-/// and pauses/resumes the microphone cleanly around incoming phone calls (M8).
+/// Runs in Android's service. Its only job is to pass on the taps in the notification.
+@pragma('vm:entry-point')
+void sharingServiceMain() => FlutterForegroundTask.setTaskHandler(_Taps());
+
+class _Taps extends TaskHandler {
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+
+  @override
+  void onRepeatEvent(DateTime timestamp) {}
+
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+
+  @override
+  void onNotificationButtonPressed(String id) => FlutterForegroundTask.sendDataToMain(id);
+
+  @override
+  void onNotificationPressed() => FlutterForegroundTask.launchApp();
+}
+
+/// Keeps the camera, mic and sound going while another app is open, with a notification that says
+/// so and a Stop button. Also steps back from the mic during a phone call.
 class BackgroundSession {
   BackgroundSession({
     required this.onStopAll,
@@ -20,60 +41,101 @@ class BackgroundSession {
 
   bool _serviceRunning = false;
   bool _micPausedByCall = false;
-  Set<RoleId> _liveRoles = const {};
+  bool _ready = false;
+  Set<RoleId> _live = const {};
+  Set<ForegroundServiceTypes> _types = const {};
+  Future<void> _last = Future.value();
 
   bool get isServiceRunning => _serviceRunning;
   bool get isMicPausedByCall => _micPausedByCall;
 
-  /// Updates the Android foreground service notification whenever live roles change.
-  Future<void> syncLiveRoles(Set<RoleId> liveRoles) async {
-    _liveRoles = Set<RoleId>.of(liveRoles);
-    final needsService = liveRoles.any(
-      (r) => r == RoleId.camera || r == RoleId.mic || r == RoleId.pcSound || r == RoleId.phoneSound,
+  void _setUp() {
+    if (_ready) return;
+    _ready = true;
+    FlutterForegroundTask.initCommunicationPort();
+    FlutterForegroundTask.addTaskDataCallback((data) {
+      if (data is String) unawaited(handleNotificationButton(data));
+    });
+    FlutterForegroundTask.init(
+      androidNotificationOptions: AndroidNotificationOptions(
+        channelId: 'sharing',
+        channelName: 'While sharing',
+        channelDescription: 'Shows that your camera, mic or sound is in use, with a Stop button.',
+        onlyAlertOnce: true,
+      ),
+      iosNotificationOptions: const IOSNotificationOptions(showNotification: false),
+      foregroundTaskOptions: ForegroundTaskOptions(
+        eventAction: ForegroundTaskEventAction.nothing(),
+        allowWakeLock: true,
+        allowWifiLock: true,
+      ),
     );
+  }
+
+  /// Follows what is live. Roles that wait for the link to come back count as live, because Android
+  /// does not let an app open the camera again from the background.
+  Future<void> syncLiveRoles(Set<RoleId> liveRoles) {
+    _live = Set.of(liveRoles);
+    return _last = _last.then((_) => _sync(_live));
+  }
+
+  static Set<ForegroundServiceTypes> _typesFor(Set<RoleId> roles) => {
+    for (final r in roles)
+      ...switch (r) {
+        RoleId.camera || RoleId.watch || RoleId.shoot || RoleId.scan => {
+          ForegroundServiceTypes.camera,
+          if (r == RoleId.watch) ForegroundServiceTypes.microphone,
+        },
+        RoleId.mic || RoleId.dictate => {ForegroundServiceTypes.microphone},
+        RoleId.pcSound => {ForegroundServiceTypes.mediaPlayback},
+        RoleId.phoneSound => {ForegroundServiceTypes.mediaProjection},
+        _ => const <ForegroundServiceTypes>{},
+      },
+  };
+
+  Future<void> _sync(Set<RoleId> roles) async {
+    final types = _typesFor(roles);
     if (!Platform.isAndroid) {
-      _serviceRunning = needsService;
+      _serviceRunning = types.isNotEmpty;
       return;
     }
-    if (needsService) {
-      final summary = _summaryText(liveRoles);
-      if (!_serviceRunning) {
-        try {
-          await FlutterForegroundTask.startService(
-            notificationTitle: 'yfph is sharing',
-            notificationText: summary,
-            notificationButtons: const [NotificationButton(id: 'stop_all', text: 'Stop all')],
-          );
-          _serviceRunning = true;
-        } catch (e) {
-          YfLog.warn('background', 'could not start foreground service: $e');
-        }
-      } else {
-        try {
-          await FlutterForegroundTask.updateService(
-            notificationTitle: 'yfph is sharing',
-            notificationText: summary,
-          );
-        } catch (_) {}
-      }
-    } else if (_serviceRunning) {
-      try {
-        await FlutterForegroundTask.stopService();
-      } catch (_) {}
+    if (types.isEmpty) {
+      if (_serviceRunning) await FlutterForegroundTask.stopService();
       _serviceRunning = false;
+      _types = const {};
+      return;
     }
+    _setUp();
+    final text = _summaryText(roles);
+    if (_serviceRunning && _types.containsAll(types)) {
+      await FlutterForegroundTask.updateService(notificationText: text);
+      return;
+    }
+    if (_serviceRunning) await FlutterForegroundTask.stopService();
+    if (await FlutterForegroundTask.checkNotificationPermission() !=
+        NotificationPermission.granted) {
+      await FlutterForegroundTask.requestNotificationPermission();
+    }
+    final got = await FlutterForegroundTask.startService(
+      serviceTypes: types.toList(),
+      notificationTitle: 'yfph is sharing',
+      notificationText: text,
+      notificationButtons: const [NotificationButton(id: 'stop_all', text: 'Stop all')],
+      callback: sharingServiceMain,
+    );
+    _serviceRunning = got is ServiceRequestSuccess;
+    _types = _serviceRunning ? types : const {};
+    if (got is ServiceRequestFailure) YfLog.warn('background', 'service: ${got.error.runtimeType}');
   }
 
   /// Handles notification "Stop all" tap.
   Future<void> handleNotificationButton(String id) async {
-    if (id == 'stop_all') {
-      await onStopAll();
-    }
+    if (id == 'stop_all') await onStopAll();
   }
 
-  /// Called by OS audio-interruption / telephony hooks when a phone call begins or ends (M8).
+  /// A phone call begins or ends.
   Future<void> onPhoneCallStateChanged({required bool inCall}) async {
-    if (inCall && _liveRoles.contains(RoleId.mic) && !_micPausedByCall) {
+    if (inCall && _live.contains(RoleId.mic) && !_micPausedByCall) {
       _micPausedByCall = true;
       await onPauseMicForCall();
     } else if (!inCall && _micPausedByCall) {
@@ -83,12 +145,16 @@ class BackgroundSession {
   }
 
   static String _summaryText(Set<RoleId> roles) {
-    final labels = <String>[
+    final labels = [
       if (roles.contains(RoleId.camera)) 'Camera',
       if (roles.contains(RoleId.mic)) 'Mic',
       if (roles.contains(RoleId.pcSound)) 'PC sound',
       if (roles.contains(RoleId.phoneSound)) 'Phone sound',
+      if (roles.contains(RoleId.watch)) 'Watch',
+      if (roles.contains(RoleId.dictate)) 'Dictation',
+      if (roles.contains(RoleId.scan)) 'Scan',
+      if (roles.contains(RoleId.shoot)) 'Shoot',
     ];
-    return labels.isEmpty ? 'Live session active' : '${labels.join(' and ')} live';
+    return labels.isEmpty ? 'Connected' : '${labels.join(' and ')} live';
   }
 }

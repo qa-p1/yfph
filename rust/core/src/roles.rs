@@ -204,6 +204,34 @@ impl RoleManager {
         }]
     }
 
+    /// This phone cannot go on right now, like an iPhone camera while another app is open. Starting
+    /// the role again ends the pause.
+    pub fn mark_paused(
+        &mut self,
+        device_id: &DeviceId,
+        role: RoleId,
+        why: Option<AppFailure>,
+    ) -> Vec<RoleAction> {
+        let entry = self.entry_mut(device_id, role);
+        if entry.status.run == RoleRun::Off {
+            return Vec::new();
+        }
+        entry.status.run = RoleRun::Paused;
+        entry.status.problem = why;
+        entry.started_at = None;
+        entry.paused_from_active = false;
+        vec![RoleAction::Send {
+            to: device_id.clone(),
+            msg: Message::RoleState {
+                role,
+                run: RoleRun::Paused,
+                settings: entry.status.settings.clone(),
+                used_by: None,
+                problem: entry.status.problem.clone(),
+            },
+        }]
+    }
+
     /// Marks a role as `failed` with its [`AppFailure`] (e.g. when a driver throws).
     pub fn mark_failed(
         &mut self,

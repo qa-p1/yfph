@@ -18,7 +18,6 @@ import 'package:yfph/phone/jog/jog_screen.dart';
 import 'package:yfph/phone/layouts/layouts_screen.dart';
 import 'package:yfph/phone/party/party_screen.dart';
 import 'package:yfph/phone/stats/stats_screen.dart';
-import 'package:yfph/phone/wheel/wheel_screen.dart';
 
 import '../support/pump.dart';
 import '../support/shots.dart';
@@ -153,9 +152,15 @@ void main() {
     addTearDown(core.dispose);
 
     await pumpScreen(t, const GamepadScreen(), core: core, size: const Size(320, 568), text: 1.6);
-    expect(find.text('Racer'), findsOneWidget);
+    expect(find.text('Gamepad'), findsOneWidget);
 
-    await pumpScreen(t, const WheelScreen(), core: core, size: const Size(320, 568), text: 1.6);
+    await pumpScreen(
+      t,
+      const GamepadScreen(layoutId: 'wheel'),
+      core: core,
+      size: const Size(320, 568),
+      text: 1.6,
+    );
     expect(find.text('Steering wheel'), findsOneWidget);
 
     await pumpScreen(t, const LayoutsScreen(), core: core, size: const Size(320, 568), text: 1.6);
@@ -208,7 +213,7 @@ void main() {
     await shoot(
       t,
       'Wheel',
-      const WheelScreen(),
+      const GamepadScreen(layoutId: 'wheel'),
       core: core,
       darkOnly: true,
       size: const Size(844, 390),

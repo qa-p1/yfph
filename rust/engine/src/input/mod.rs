@@ -46,6 +46,33 @@ pub trait InputSink: Send {
     fn release_all(&mut self);
 }
 
+impl InputSink for Box<dyn InputSink> {
+    fn move_by(&mut self, dx: f32, dy: f32) {
+        (**self).move_by(dx, dy)
+    }
+    fn scroll(&mut self, dx: f32, dy: f32) {
+        (**self).scroll(dx, dy)
+    }
+    fn button(&mut self, b: MouseButton, down: bool) {
+        (**self).button(b, down)
+    }
+    fn key(&mut self, hid: u16, down: bool) {
+        (**self).key(hid, down)
+    }
+    fn text(&mut self, s: &str, back: u32) {
+        (**self).text(s, back)
+    }
+    fn media(&mut self, k: MediaKey) {
+        (**self).media(k)
+    }
+    fn zoom(&mut self, d: f32) {
+        (**self).zoom(d)
+    }
+    fn release_all(&mut self) {
+        (**self).release_all()
+    }
+}
+
 /// Returns true if a role authorizes injecting `in.*` events.
 pub fn is_input_role(role: RoleId) -> bool {
     matches!(

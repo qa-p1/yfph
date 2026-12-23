@@ -1,104 +1,131 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/role_driver.dart';
+import 'package:yfph/core/rtc_wire.dart';
+import 'package:yfph/media/phone_audio.dart';
 import 'package:yfph/media/rtc_session.dart';
 
-/// Phone microphone [RoleDriver] (M6):
-/// - Runs acoustic echo cancellation on the phone (which owns the speaker).
-/// - Muting disables the audio track on the phone so zero audio leaves the device.
-/// - "Hear myself" (`monitor`) is allowed ONLY when headphones are connected, never on speaker.
+/// The phone's microphone, sent to the computer as the stream `mic`.
+///
+/// - Echo is removed here, because this phone has the speaker. Noise is removed on the computer.
+/// - Muted means that no sound leaves the phone.
+/// - "Hear myself" plays the voice as others hear it, and only in headphones: over the speaker it
+///   would howl.
 class MicSender implements RoleDriver {
-  MicSender(CoreApi core, {RtcSignalDispatch? onSignal, bool Function()? hasHeadphonesConnected})
-    : _rtc = RtcSender(core, 'mic', onSignal: onSignal),
-      _hasHeadphonesConnected = hasHeadphonesConnected ?? (() => false);
+  MicSender(RtcWire wire, {PhoneAudio? audio, ValueListenable<bool>? headphones})
+    : _rtc = RtcSender(wire, 'mic'),
+      _wire = wire,
+      _audio = audio ?? PhoneAudio(),
+      _headphones = headphones ?? ValueNotifier(false);
 
   final RtcSender _rtc;
-  final bool Function() _hasHeadphonesConnected;
-  MediaStream? _localStream;
-  MediaStreamTrack? _audioTrack;
-  bool _muted = false;
-  bool _monitorActive = false;
+  final RtcWire _wire;
+  final PhoneAudio _audio;
+  final ValueListenable<bool> _headphones;
+  late final RtcReceiver _me = RtcReceiver(_wire, 'me', onStream: _hear);
+  MediaStream? _mine;
+  MediaStream? _stream;
+  MediaStreamTrack? _track;
+  Map<String, Object?> _now = const {};
 
   @override
   RoleId get role => RoleId.mic;
 
-  bool get isMuted => _muted;
-  bool get isMonitorActive => _monitorActive;
-
-  /// Pure helper checking whether local sidetone monitoring may play (headphones only!).
   static bool canEnableMonitor({required bool requested, required bool headphonesConnected}) =>
       requested && headphonesConnected;
 
-  @override
-  Future<void> start(Map<String, Object?> settings) async {
-    final echo = settings['echo'] as bool? ?? true;
-    _muted = settings['muted'] as bool? ?? false;
-    _monitorActive = canEnableMonitor(
-      requested: settings['monitor'] as bool? ?? false,
-      headphonesConnected: _hasHeadphonesConnected(),
-    );
+  static bool _echo(Map<String, Object?> s) => s['echo'] is! bool || s['echo'] == true;
 
+  /// Push to talk sends sound only while the button is held.
+  static bool isSilent(Map<String, Object?> s) => s['muted'] == true;
+
+  Future<void> _open(Map<String, Object?> s) async {
+    final MediaStream stream;
     try {
-      final stream = await navigator.mediaDevices.getUserMedia(<String, Object?>{
+      stream = await navigator.mediaDevices.getUserMedia(<String, Object?>{
         'video': false,
         'audio': <String, Object?>{
-          'echoCancellation': echo,
-          'noiseSuppression': false, // Engine runs nnnoiseless RNNoise cleanly on the computer.
-          'autoGainControl': false, // Engine runs steady-volume AGC on the computer.
-          'sampleRate': 48000,
-          'channelCount': 1,
+          'echoCancellation': _echo(s),
+          // The computer does both, with better tools.
+          'noiseSuppression': false,
+          'autoGainControl': false,
         },
       });
-      final tracks = stream.getAudioTracks();
-      if (tracks.isEmpty) {
-        await stream.dispose();
-        throw AppFailure.fromCode(FailureCode.notFound);
-      }
-      _localStream = stream;
-      _audioTrack = tracks.first;
-      tracks.first.enabled = !_muted;
-      await _rtc.start(tracks.first, maxBitrate: 128_000);
-    } on AppFailure {
-      rethrow;
-    } catch (_) {
-      throw AppFailure.fromCode(FailureCode.noPermission);
+    } catch (e) {
+      final text = '$e'.toLowerCase();
+      throw AppFailure.fromCode(
+        text.contains('permission') || text.contains('notallowed')
+            ? FailureCode.noPermission
+            : FailureCode.inUse,
+      );
+    }
+    final track = stream.getAudioTracks().firstOrNull;
+    if (track == null) {
+      await stream.dispose();
+      throw AppFailure.fromCode(FailureCode.notFound);
+    }
+    track.enabled = !isSilent(s);
+    _stream = stream;
+    _track = track;
+  }
+
+  Future<void> _close() async {
+    final (track, stream) = (_track, _stream);
+    _track = null;
+    _stream = null;
+    try {
+      await track?.stop();
+      await stream?.dispose();
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> start(Map<String, Object?> settings) async {
+    await stop();
+    _now = Map.of(settings);
+    await _audio.use(mic: true);
+    await _open(_now);
+    _headphones.addListener(_monitor);
+    await _me.start();
+    await _rtc.start(track: _track, stream: _stream, maxBitrate: 96_000);
+  }
+
+  void _hear(MediaStream? s) {
+    _mine = s;
+    _monitor();
+  }
+
+  void _monitor() {
+    final on = canEnableMonitor(
+      requested: _now['monitor'] == true,
+      headphonesConnected: _headphones.value,
+    );
+    for (final t in _mine?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+      t.enabled = on;
     }
   }
 
   @override
   Future<void> change(Map<String, Object?> settings) async {
-    if (settings.containsKey('muted')) {
-      _muted = settings['muted'] as bool? ?? false;
-      if (_audioTrack != null) {
-        _audioTrack!.enabled = !_muted;
-      }
+    final old = _now;
+    _now = {...old, ...settings};
+    if (_track == null) return;
+    if (_echo(old) != _echo(_now)) {
+      await _close();
+      await _open(_now);
+      await _rtc.replace(_track!, _stream!);
     }
-    if (settings.containsKey('monitor')) {
-      _monitorActive = canEnableMonitor(
-        requested: settings['monitor'] as bool? ?? false,
-        headphonesConnected: _hasHeadphonesConnected(),
-      );
-    }
+    _track!.enabled = !isSilent(_now);
+    _monitor();
   }
 
   @override
   Future<void> stop() async {
-    _monitorActive = false;
+    _headphones.removeListener(_monitor);
+    await _me.stop();
     await _rtc.stop();
-    final track = _audioTrack;
-    _audioTrack = null;
-    if (track != null) {
-      try {
-        await track.stop();
-      } catch (_) {}
-    }
-    final stream = _localStream;
-    _localStream = null;
-    if (stream != null) {
-      try {
-        await stream.dispose();
-      } catch (_) {}
-    }
+    if (_track != null) await _audio.use(mic: false);
+    await _close();
   }
 }

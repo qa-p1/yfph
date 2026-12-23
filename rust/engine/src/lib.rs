@@ -4,6 +4,7 @@ pub mod cli;
 pub mod deck;
 pub mod discovery;
 pub mod edge;
+pub mod features;
 pub mod gamepad;
 pub mod input;
 pub mod ipc;

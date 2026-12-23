@@ -24,6 +24,7 @@ use yfph_core::roles::{RoleAction, RoleManager};
 use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
+use crate::features::{files, pc, sound, Feature, Features, Talk};
 use crate::input::{is_input_role, system_input, InputSink, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
 use crate::setup::{all_setups, Setup};
@@ -78,6 +79,7 @@ struct SessionInner {
     bg_tasks: Mutex<Vec<JoinHandle<()>>>,
     media: Option<Arc<MediaHost>>,
     to_media: mpsc::UnboundedSender<ToMedia>,
+    features: Features,
 }
 
 /// What the media host must hear about, in the order it happened.
@@ -133,7 +135,6 @@ impl HostOut for SessionOut {
 
 struct SessionState {
     core: CoreState,
-    settings: JsonMap,
     roles: RoleManager,
     connected: HashSet<DeviceId>,
     reconnectors: HashMap<DeviceId, Reconnector>,
@@ -240,7 +241,8 @@ impl Session {
             },
         };
         let input = Arc::new(Mutex::new(input_sink));
-        let deck_host = deck_host_override.unwrap_or_else(|| Arc::new(SystemDeckHost::new()));
+        let system_host = Arc::new(SystemDeckHost::new());
+        let deck_host = deck_host_override.unwrap_or_else(|| Arc::clone(&system_host) as _);
         let deck_runner = Arc::new(DeckRunner::new(deck.clone(), Arc::clone(&input), deck_host));
 
         let devices = devices_from_trust(&hub, &HashSet::new(), None, &[]);
@@ -257,6 +259,7 @@ impl Session {
             running_preset: None,
             computer,
             setup: setup_items,
+            settings,
             problem: None,
         };
 
@@ -267,6 +270,7 @@ impl Session {
         let (quit_tx, _) = watch::channel(false);
 
         let is_computer = me_info.kind.is_computer();
+        let sounds_dir = parts.as_ref().map(|p| p.sounds.clone());
         let (from_media, from_media_rx) = mpsc::unbounded_channel();
         let (to_media, to_media_rx) = mpsc::unbounded_channel();
         let media = parts.map(|p| {
@@ -288,7 +292,6 @@ impl Session {
             deck_runner,
             state: Mutex::new(SessionState {
                 core,
-                settings,
                 roles: RoleManager::new(),
                 connected: HashSet::new(),
                 reconnectors: HashMap::new(),
@@ -302,11 +305,35 @@ impl Session {
             bg_tasks: Mutex::new(Vec::new()),
             media,
             to_media,
+            features: Features::default(),
         });
 
         let session = Arc::new(Self {
             inner: Arc::clone(&inner),
         });
+
+        let talk = Talk::new(
+            Arc::clone(&inner.hub),
+            inner.event_tx.clone(),
+            inner.dir.clone(),
+        );
+        let mut all: Vec<Arc<dyn Feature>> = vec![
+            Arc::new(files::Files::new(&talk)),
+            Arc::new(sound::Mixer::new(&talk)),
+            Arc::new(sound::NowPlaying::new(&talk)),
+            Arc::new(pc::Monitor::new(&talk)),
+            Arc::new(pc::Power::new(&talk, pc::real_power())),
+            Arc::new(pc::Apps(talk.clone())),
+            Arc::new(pc::AskSetup(talk.clone())),
+        ];
+        if let (Some(media), Some(dir)) = (&inner.media, sounds_dir) {
+            let sounds = sound::Sounds::new(&talk, dir, media.microphone());
+            let tap = Arc::clone(&sounds);
+            system_host.set_sounds(Box::new(move |id| tap.tap(id).map_err(|f| f.message)));
+            all.push(Arc::new(sound::SoundsFeature(sounds)));
+            all.push(Arc::new(sound::HearFirst::new(&talk, media.microphone())));
+        }
+        inner.features.set(all);
 
         spawn_hub_event_loop(Arc::clone(&inner), hub_rx);
         spawn_role_tick_loop(Arc::clone(&inner));
@@ -699,33 +726,17 @@ impl Session {
                 dispatch_actions(&self.inner.hub, actions);
                 Ok(())
             }
-            Command::RunSetup { id } => {
-                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
-                    return Err(AppFailure::of(FailureCode::NotFound));
-                };
-                let res = setup.run().map_err(AppFailure::from);
-                refresh_setup_items(&self.inner);
-                res
-            }
-            Command::UndoSetup { id } => {
-                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
-                    return Err(AppFailure::of(FailureCode::NotFound));
-                };
-                let res = setup.undo().map_err(AppFailure::from);
-                refresh_setup_items(&self.inner);
-                res
-            }
-            Command::TestSetup { id } => {
-                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
-                    return Err(AppFailure::of(FailureCode::NotFound));
-                };
-                let res = setup.test().map_err(AppFailure::from);
-                refresh_setup_items(&self.inner);
-                res
-            }
+            Command::RunSetup { id } => self.do_setup(id, |s| s.run()).await,
+            Command::UndoSetup { id } => self.do_setup(id, |s| s.undo()).await,
+            Command::TestSetup { id } => self.do_setup(id, |s| s.test()).await,
             Command::SetVolume { v } => {
                 let clamped = v.clamp(0.0, 1.0);
-                let _ = self.inner.deck_runner.host().set_volume(clamped);
+                let runner = Arc::clone(&self.inner.deck_runner);
+                tokio::task::spawn_blocking(move || {
+                    if let Err(e) = runner.host().set_volume(clamped) {
+                        log::warn!("volume: {e}");
+                    }
+                });
                 let (info, peers) = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     let info = guard
@@ -752,13 +763,25 @@ impl Session {
                 let merged = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     for (k, v) in map {
-                        guard.settings.insert(k, v);
+                        guard.core.settings.insert(k, v);
                     }
-                    guard.settings.clone()
+                    self.inner.state_tx.send_replace(guard.core.clone());
+                    guard.core.settings.clone()
                 };
                 write_json_atomic(&self.inner.dir, SETTINGS_FILE, &merged)
                     .map_err(AppFailure::from)?;
                 Ok(())
+            }
+            Command::Tell { to, topic, v } => {
+                if !to.is_empty() {
+                    self.inner.hub.send(&to, Message::Tell { topic, v });
+                    return Ok(());
+                }
+                if self.inner.features.on_tell(&to, &topic, v) {
+                    Ok(())
+                } else {
+                    Err(AppFailure::of(FailureCode::NotSupported))
+                }
             }
             Command::Quit => {
                 self.shutdown_gracefully();
@@ -769,6 +792,27 @@ impl Session {
                 Ok(())
             }
         }
+    }
+
+    /// Setups ask for passwords and download things, so they get a thread.
+    async fn do_setup(
+        &self,
+        id: String,
+        work: fn(&dyn Setup) -> Result<(), CoreError>,
+    ) -> Result<(), AppFailure> {
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || {
+            let setup = inner
+                .setups
+                .iter()
+                .find(|s| s.id() == id)
+                .ok_or_else(|| AppFailure::of(FailureCode::NotFound))?;
+            let res = work(setup.as_ref()).map_err(AppFailure::from);
+            refresh_setup_items(&inner);
+            res
+        })
+        .await
+        .unwrap_or_else(|_| Err(AppFailure::of(FailureCode::Refused)))
     }
 
     /// Gracefully stops roles, releases any held input, notifies connected peers with `Bye(Closing)`,
@@ -912,6 +956,7 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
         HubEvent::Lost(dev_id) => {
             release_input(inner);
             let _ = inner.to_media.send(ToMedia::Lost(dev_id.clone()));
+            inner.features.on_gone(&dev_id);
             let actions = {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.connected.remove(&dev_id);
@@ -1021,6 +1066,15 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
         }
         Message::Ring => {
             let _ = inner.event_tx.send(CoreEvent::RingRequest { from: dev_id });
+        }
+        Message::Tell { topic, v } => {
+            if !inner.features.on_tell(&dev_id, &topic, v.clone()) {
+                let _ = inner.event_tx.send(CoreEvent::Told {
+                    from: dev_id,
+                    topic,
+                    v,
+                });
+            }
         }
         Message::Toast { code } => {
             let _ = inner.event_tx.send(CoreEvent::Toast {

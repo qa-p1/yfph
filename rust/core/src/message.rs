@@ -310,12 +310,27 @@ tagged_wire_enum! {
         "toast" => Toast {
             code: String,
         },
+        "tell" => Tell {
+            topic: String,
+            #[serde(default)]
+            v: JsonMap,
+        },
     }
 }
 
 tagged_wire_enum! {
     /// Commands sent from the Flutter UI to the phone bridge or desktop engine.
+    ///
+    /// `Tell` is for one feature. An empty `to` is the engine of this computer, or on a phone the
+    /// active computer.
     pub enum Command ("command") {
+        "tell" => Tell {
+            #[serde(default)]
+            to: DeviceId,
+            topic: String,
+            #[serde(default)]
+            v: JsonMap,
+        },
         "pair.show" => ShowPairing,
         "pair.hide" => HidePairing,
         "pair.link" => PairWithLink {

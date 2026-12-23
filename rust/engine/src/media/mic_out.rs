@@ -5,7 +5,6 @@
 //! a timer keeps the soundboard and silence going, so that apps never wait for sound.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -58,6 +57,8 @@ struct Inner {
     retry: Option<Instant>,
     told: Option<Option<VMicError>>,
     hear_me: HashMap<DeviceId, SoundSender>,
+    /// A phone being recorded to try a voice. Nobody else hears it meanwhile.
+    trying: Option<(DeviceId, Vec<f32>)>,
     speaker: Option<Speaker>,
     speaker_retry: Option<Instant>,
     last_block: Instant,
@@ -87,6 +88,7 @@ impl MicOut {
                 retry: None,
                 told: None,
                 hear_me: HashMap::new(),
+                trying: None,
                 speaker: None,
                 speaker_retry: None,
                 last_block: Instant::now(),
@@ -147,16 +149,35 @@ impl MicOut {
         }
     }
 
-    pub fn load_clip(&self, id: &str, path: &Path) -> Result<(), String> {
-        self.lock().clips.load_file(id, path)
+    /// Records a phone for a while without letting anyone hear it. `None` when its mic is off.
+    /// Waits, so call it from a thread. An empty `id` means the first phone that is on.
+    pub fn record(&self, id: &DeviceId, long: Duration) -> Option<Vec<f32>> {
+        {
+            let mut g = self.lock();
+            let who = if id.is_empty() {
+                g.on.keys().next().cloned()?
+            } else {
+                g.on.contains_key(id).then(|| id.clone())?
+            };
+            g.trying = Some((who, Vec::new()));
+        }
+        std::thread::sleep(long);
+        let (_, raw) = self.lock().trying.take()?;
+        (raw.len() > 4_800).then_some(raw)
     }
 
-    pub fn play_clip(&self, id: &str) -> Result<(), String> {
-        self.lock().clips.play(id)
+    /// Plays something on this computer's speakers only.
+    pub fn play_here(&self, pcm: Vec<f32>) {
+        let mut g = self.lock();
+        if g.clips.insert_samples("*", pcm).is_ok() {
+            // Louder by what the volume for yourself takes away, and never into the call.
+            let _ = g.clips.play_here("*");
+        }
     }
 
-    pub fn stop_clips(&self) {
-        self.lock().clips.stop_all();
+    /// Works with the sounds of the soundboard.
+    pub fn clips<T>(&self, work: impl FnOnce(&mut Clips) -> T) -> T {
+        work(&mut self.lock().clips)
     }
 
     /// How loud the soundboard is for the call and for yourself, and if it lowers your voice.
@@ -165,6 +186,23 @@ impl MicOut {
         g.clips.call_volume = call.clamp(0.0, 1.0);
         g.clips.me_volume = me.clamp(0.0, 1.0);
         g.clips.duck_voice = duck;
+    }
+
+    /// A recording the way others would hear it with this voice.
+    pub fn with_voice(raw: &[f32], voice: &Voice) -> Vec<f32> {
+        let mut chain = VoiceChain::new();
+        chain.set(&MicSettings::default());
+        let mut fx = VoiceFx::new();
+        fx.set(voice);
+        let mut out = Vec::with_capacity(raw.len());
+        for b in raw.chunks_exact(BLOCK_LEN) {
+            let mut block = [0f32; BLOCK_LEN];
+            block.copy_from_slice(b);
+            chain.process(&mut block);
+            fx.process(&mut block);
+            out.extend_from_slice(&block);
+        }
+        out
     }
 
     /// Sound from a phone, 48 kHz, one channel, any length.
@@ -191,6 +229,13 @@ impl MicOut {
             };
             voice.fed = Some(now);
             voice.rest.extend_from_slice(pcm);
+            let trying = match &mut g.trying {
+                Some((who, kept)) if who == id => {
+                    kept.extend_from_slice(pcm);
+                    true
+                }
+                _ => false,
+            };
             let whole = voice.rest.len() / BLOCK_LEN;
             let mut blocks: Vec<[f32; BLOCK_LEN]> = Vec::with_capacity(whole);
             for b in 0..whole {
@@ -199,6 +244,9 @@ impl MicOut {
                 let level = voice.chain.process(&mut block);
                 levels.push(level);
                 voice.fx.process(&mut block);
+                if trying {
+                    block.fill(0.0);
+                }
                 blocks.push(block);
             }
             voice.rest.drain(..whole * BLOCK_LEN);

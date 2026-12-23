@@ -298,7 +298,6 @@ impl Drop for BridgeSession {
 
 struct PhoneState {
     core: CoreState,
-    settings: JsonMap,
     roles: RoleManager,
     connected: HashSet<DeviceId>,
     reconnectors: HashMap<DeviceId, Reconnector>,
@@ -339,12 +338,12 @@ async fn run_phone_loop(
         running_preset: None,
         computer: None,
         setup: Vec::new(),
+        settings,
         problem: None,
     };
 
     let state = Arc::new(Mutex::new(PhoneState {
         core: initial_core.clone(),
-        settings,
         roles: RoleManager::new(),
         connected: HashSet::new(),
         reconnectors: HashMap::new(),
@@ -398,7 +397,9 @@ async fn run_phone_loop(
                     BridgeRequest::RoleResult(rr) => {
                         let actions = {
                             let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-                            let actions = if let Some(err) = rr.error {
+                            let actions = if rr.run == Some(RoleRun::Paused) {
+                                guard.roles.mark_paused(&rr.device_id, rr.role, rr.error)
+                            } else if let Some(err) = rr.error {
                                 guard.roles.mark_failed(&rr.device_id, rr.role, err)
                             } else if rr.run == Some(RoleRun::Off) {
                                 guard.roles.on_remote_stop(&rr.device_id, rr.role)
@@ -671,11 +672,25 @@ async fn handle_phone_command(
             let merged = {
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
                 for (k, v) in map {
-                    guard.settings.insert(k, v);
+                    guard.core.settings.insert(k, v);
                 }
-                guard.settings.clone()
+                emit_state(sink, &guard.core);
+                guard.core.settings.clone()
             };
             write_json_atomic(dir, SETTINGS_FILE, &merged).map_err(AppFailure::from)?;
+            Ok(())
+        }
+        Command::Tell { to, topic, v } => {
+            let to = {
+                let guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                if to.is_empty() {
+                    active_connected(&guard)
+                } else {
+                    guard.connected.contains(&to).then_some(to)
+                }
+            };
+            let to = to.ok_or_else(|| AppFailure::of(FailureCode::LinkLost))?;
+            hub.send(&to, Message::Tell { topic, v });
             Ok(())
         }
         Command::Quit => {
@@ -810,6 +825,14 @@ fn handle_phone_hub_event(
                 );
             }
             Message::Ring => emit_event(sink, &CoreEvent::RingRequest { from: dev_id }),
+            Message::Tell { topic, v } => emit_event(
+                sink,
+                &CoreEvent::Told {
+                    from: dev_id,
+                    topic,
+                    v,
+                },
+            ),
             Message::Toast { code } => emit_event(
                 sink,
                 &CoreEvent::Toast {

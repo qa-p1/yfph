@@ -23,6 +23,7 @@ import 'package:yfph/phone/gamepad/gamepad_screen.dart';
 import 'package:yfph/phone/home/home_screen.dart';
 import 'package:yfph/phone/jog/jog_screen.dart';
 import 'package:yfph/phone/keyboard/keyboard_screen.dart';
+import 'package:yfph/phone/layouts/layout_edit_screen.dart';
 import 'package:yfph/phone/layouts/layouts_screen.dart';
 import 'package:yfph/phone/main/main_screen.dart';
 import 'package:yfph/phone/mic/mic_screen.dart';
@@ -41,7 +42,6 @@ import 'package:yfph/phone/soundboard/soundboard_screen.dart';
 import 'package:yfph/phone/stats/stats_screen.dart';
 import 'package:yfph/phone/touchpad/touchpad_screen.dart';
 import 'package:yfph/phone/voice/voice_screen.dart';
-import 'package:yfph/phone/wheel/wheel_screen.dart';
 
 /// All phone routes defined by docs/plan.md.
 const phoneRoutes = <String>[
@@ -170,9 +170,19 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
         path: '/draw',
         builder: (_, _) => const _PlaceholderScreen(title: 'Drawing tablet', alwaysDark: true),
       ),
-      GoRoute(path: '/gamepad', builder: (_, _) => const GamepadScreen()),
-      GoRoute(path: '/wheel', builder: (_, _) => const WheelScreen()),
+      GoRoute(
+        path: '/gamepad',
+        builder: (_, s) => GamepadScreen(layoutId: s.uri.queryParameters['layout'] ?? 'gamepad'),
+      ),
+      GoRoute(
+        path: '/wheel',
+        builder: (_, _) => const GamepadScreen(layoutId: 'wheel'),
+      ),
       GoRoute(path: '/layouts', builder: (_, _) => const LayoutsScreen()),
+      GoRoute(
+        path: '/layouts/:id',
+        builder: (_, s) => LayoutEditScreen(id: s.pathParameters['id'] ?? 'gamepad'),
+      ),
       GoRoute(
         path: '/stream',
         builder: (_, _) => const _PlaceholderScreen(title: 'Game stream', alwaysDark: true),

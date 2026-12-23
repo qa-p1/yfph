@@ -1,6 +1,7 @@
 //! Virtual gamepad support (G1): Windows ViGEmBus, Linux `uinput`, and macOS/universal keymap fallback.
 
 pub mod keys;
+#[cfg(target_os = "linux")]
 pub mod linux;
 pub mod windows;
 

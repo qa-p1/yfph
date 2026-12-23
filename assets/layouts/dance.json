@@ -2,9 +2,11 @@
   "id": "dance",
   "name": "Dance pad",
   "parts": [
-    { "kind": "button", "x": 0.38, "y": 0.06, "w": 0.24, "h": 0.26, "args": { "label": "Up" } },
-    { "kind": "button", "x": 0.10, "y": 0.36, "w": 0.24, "h": 0.26, "args": { "label": "Left" } },
-    { "kind": "button", "x": 0.66, "y": 0.36, "w": 0.24, "h": 0.26, "args": { "label": "Right" } },
-    { "kind": "button", "x": 0.38, "y": 0.68, "w": 0.24, "h": 0.26, "args": { "label": "Down" } }
+    {"kind": "button", "x": 0.36, "y": 0.2, "w": 0.28, "h": 0.24, "args": {"label": "Up", "do": "dpadUp"}},
+    {"kind": "button", "x": 0.06, "y": 0.42, "w": 0.28, "h": 0.28, "args": {"label": "Left", "do": "dpadLeft"}},
+    {"kind": "button", "x": 0.66, "y": 0.42, "w": 0.28, "h": 0.28, "args": {"label": "Right", "do": "dpadRight"}},
+    {"kind": "button", "x": 0.36, "y": 0.7, "w": 0.28, "h": 0.26, "args": {"label": "Down", "do": "dpadDown"}},
+    {"kind": "button", "x": 0.06, "y": 0.78, "w": 0.2, "h": 0.17, "args": {"label": "Back", "do": "b"}},
+    {"kind": "button", "x": 0.74, "y": 0.78, "w": 0.2, "h": 0.17, "args": {"label": "Start", "do": "start"}}
   ]
 }

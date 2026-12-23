@@ -4,6 +4,7 @@
 pub mod cam_out;
 pub mod clips;
 pub mod codec;
+pub mod decode;
 pub mod director;
 pub mod frame;
 pub mod framing;

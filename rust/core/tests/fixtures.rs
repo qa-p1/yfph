@@ -172,6 +172,7 @@ fn core_state_and_events_roundtrip() {
     roles.insert("phone-1".to_owned(), phone_roles);
 
     let state = CoreState {
+        settings: Default::default(),
         me: Device {
             id: "phone-1".into(),
             name: "My phone".into(),

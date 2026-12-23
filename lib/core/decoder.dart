@@ -25,6 +25,24 @@ final class LevelsPush extends CorePush {
   final List<double> values;
 }
 
+/// The phone's own core tells the app what to do with the hardware of this phone.
+final class LocalPush extends CorePush {
+  const LocalPush({
+    required this.what,
+    required this.deviceId,
+    required this.role,
+    required this.settings,
+  });
+
+  /// `start`, `change` or `stop`.
+  final String what;
+
+  /// The computer it is for.
+  final String deviceId;
+  final RoleId role;
+  final Map<String, Object?> settings;
+}
+
 final class CommandAckPush extends CorePush {
   const CommandAckPush(this.id);
   final int id;
@@ -65,6 +83,15 @@ class CoreDecoder {
       final rawList = lvl['v'] as List<Object?>? ?? const [];
       final values = [for (final n in rawList) (n as num).toDouble()];
       return LevelsPush(role: role, values: values);
+    }
+    if (map['local'] is Map) {
+      final l = _asMap(map['local']);
+      return LocalPush(
+        what: l['do'] as String? ?? '',
+        deviceId: l['device_id'] as String? ?? '',
+        role: RoleId.fromWire(l['role'] as String?),
+        settings: _asMap(l['settings']),
+      );
     }
     final id = (map['id'] as num?)?.toInt();
     if (id != null) {

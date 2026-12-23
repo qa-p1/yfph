@@ -31,7 +31,7 @@ void main() {
 
     // Wait past dim timeout; screen dims without throwing.
     await t.pump(const Duration(milliseconds: 80));
-    expect(find.text('Camera is live. Tap anywhere to wake screen.'), findsOneWidget);
+    expect(find.text('Your camera is on. Tap to wake the screen.'), findsOneWidget);
   });
 
   testWidgets('S4 Camera shows error FailureCard when camera role has a problem', (t) async {

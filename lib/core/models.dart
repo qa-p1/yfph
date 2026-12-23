@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:yfph/core/failure.dart';
 export 'package:yfph/core/failure.dart';
@@ -907,6 +909,7 @@ class CoreState {
     this.runningPreset,
     this.computer,
     this.setup = const [],
+    this.settings = const {},
     this.problem,
   });
 
@@ -956,6 +959,7 @@ class CoreState {
         for (final s in (json['setup'] as List<Object?>? ?? const []))
           if (s is Map<String, Object?>) SetupItem.fromJson(s),
       ],
+      settings: _mapOf(json['settings']),
       problem: json['problem'] is Map<String, Object?>
           ? AppFailure.fromJson(json['problem'] as Map<String, Object?>)
           : null,
@@ -972,6 +976,9 @@ class CoreState {
   final String? runningPreset;
   final ComputerInfo? computer;
   final List<SetupItem> setup;
+
+  /// Everything the pages remember, by name.
+  final Map<String, Object?> settings;
   final AppFailure? problem;
 
   bool get anyRoleLive => roles.values.any(
@@ -992,6 +999,7 @@ class CoreState {
     ComputerInfo? computer,
     bool clearComputer = false,
     List<SetupItem>? setup,
+    Map<String, Object?>? settings,
     AppFailure? problem,
     bool clearProblem = false,
   }) => CoreState(
@@ -1005,6 +1013,7 @@ class CoreState {
     runningPreset: clearRunningPreset ? null : (runningPreset ?? this.runningPreset),
     computer: clearComputer ? null : (computer ?? this.computer),
     setup: setup ?? this.setup,
+    settings: settings ?? this.settings,
     problem: clearProblem ? null : (problem ?? this.problem),
   );
 
@@ -1022,6 +1031,7 @@ class CoreState {
     if (runningPreset != null) 'running_preset': runningPreset,
     if (computer != null) 'computer': computer!.toJson(),
     'setup': [for (final s in setup) s.toJson()],
+    if (settings.isNotEmpty) 'settings': settings,
     if (problem != null) 'problem': problem!.toJson(),
   };
 
@@ -1037,6 +1047,7 @@ class CoreState {
         other.runningPreset != runningPreset ||
         other.computer != computer ||
         !listEquals(other.setup, setup) ||
+        jsonEncode(other.settings) != jsonEncode(settings) ||
         other.problem != problem ||
         other.roles.length != roles.length) {
       return false;
@@ -1059,6 +1070,7 @@ class CoreState {
     runningPreset,
     computer,
     Object.hashAll(setup),
+    settings.length,
     problem,
   );
 }
@@ -1092,6 +1104,11 @@ sealed class CoreEvent {
     'rtc' => RtcSignalEvent(
       deviceId: json['device_id'] as String? ?? '',
       message: WireMessage.fromJson(_mapOf(json['msg'])),
+    ),
+    'told' => ToldEvent(
+      from: json['from'] as String? ?? '',
+      topic: json['topic'] as String? ?? '',
+      v: _mapOf(json['v']),
     ),
     _ => ToastEvent(code: json['t'] as String? ?? 'unknown'),
   };
@@ -1135,6 +1152,19 @@ final class RtcSignalEvent extends CoreEvent {
 
   @override
   Map<String, Object?> toJson() => {'t': 'rtc', 'device_id': deviceId, 'msg': message.toJson()};
+}
+
+/// News from one feature, like the numbers of the PC monitor. See `lib/core/talk.dart`.
+final class ToldEvent extends CoreEvent {
+  const ToldEvent({required this.topic, required this.v, this.from = ''});
+
+  /// The device it comes from. Empty: this computer's own engine.
+  final String from;
+  final String topic;
+  final Map<String, Object?> v;
+
+  @override
+  Map<String, Object?> toJson() => {'t': 'told', 'from': from, 'topic': topic, 'v': v};
 }
 
 @immutable

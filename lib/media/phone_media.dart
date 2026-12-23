@@ -1,0 +1,135 @@
+import 'dart:async';
+
+import 'package:battery_plus/battery_plus.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:yfph/core/commands.dart';
+import 'package:yfph/core/models.dart';
+import 'package:yfph/core/phone_system.dart';
+import 'package:yfph/core/real_core.dart';
+import 'package:yfph/media/background.dart';
+import 'package:yfph/media/camera_sender.dart';
+import 'package:yfph/media/care.dart';
+import 'package:yfph/media/mic_sender.dart';
+import 'package:yfph/media/pad_sender.dart';
+import 'package:yfph/media/phone_audio.dart';
+import 'package:yfph/media/sound_player.dart';
+
+/// All hardware of this phone that a computer can use. Null on computers and with made-up devices.
+final phoneMediaProvider = Provider<PhoneMedia?>((ref) => null);
+
+/// Why the camera sends less than asked for, or null.
+final careNoticeProvider = Provider<String?>((ref) {
+  final n = ref.watch(phoneMediaProvider)?.careNotice;
+  if (n == null) return null;
+  void changed() => ref.invalidateSelf();
+  n.addListener(changed);
+  ref.onDispose(() => n.removeListener(changed));
+  return n.value;
+});
+
+/// Connects the phone's camera, mic, speaker and controller with the core, keeps them running in the
+/// background, and goes easy on battery and heat.
+class PhoneMedia with WidgetsBindingObserver {
+  PhoneMedia(this.core, {PhoneSystem? system}) : system = system ?? PhoneSystem.instance {
+    final audio = PhoneAudio();
+    camera = CameraSender(core);
+    mic = MicSender(core, audio: audio, headphones: this.system.headphones);
+    sound = SoundPlayer(core, audio: audio);
+    pad = PadSender(core);
+    [camera, mic, sound, pad].forEach(core.addDriver);
+  }
+
+  final RealCore core;
+  final PhoneSystem system;
+  late final CameraSender camera;
+  late final MicSender mic;
+  late final SoundPlayer sound;
+  late final PadSender pad;
+
+  /// Why the picture is smaller than asked for, or null.
+  final ValueNotifier<String?> careNotice = ValueNotifier(null);
+
+  late final BackgroundSession background = BackgroundSession(
+    onStopAll: () => core.run(const StopAll()),
+    onPauseMicForCall: () => mic.change(const {'muted': true}),
+    onResumeMicAfterCall: () => mic.change({'muted': _settings(RoleId.mic)['muted'] ?? false}),
+  );
+  final _care = Care();
+  final _battery = Battery();
+  Timer? _look;
+  StreamSubscription<CoreState>? _states;
+  Set<RoleId> _live = const {};
+  (int, bool, bool)? _told;
+  bool _pausedByLeaving = false;
+
+  Map<String, Object?> _settings(RoleId r) =>
+      core.now.roles[core.now.me.id]?[r]?.settings ?? const {};
+
+  void start() {
+    system.listen();
+    system.inCall.addListener(
+      () => unawaited(background.onPhoneCallStateChanged(inCall: system.inCall.value)),
+    );
+    system.hot.addListener(() => unawaited(_health()));
+    WidgetsBinding.instance.addObserver(this);
+    _states = core.states.listen(_onState);
+    _look = Timer.periodic(const Duration(seconds: 20), (_) => unawaited(_health()));
+    unawaited(_health());
+  }
+
+  void _onState(CoreState s) {
+    final live = {
+      for (final e in (s.roles[s.me.id] ?? const <RoleId, RoleStatus>{}).entries)
+        if (const {RoleRun.on, RoleRun.starting, RoleRun.paused}.contains(e.value.run)) e.key,
+    };
+    if (live.length == _live.length && live.containsAll(_live)) return;
+    _live = live;
+    unawaited(background.syncLiveRoles(live));
+  }
+
+  Future<void> _health() async {
+    int level;
+    bool charging;
+    try {
+      level = await _battery.batteryLevel;
+      final state = await _battery.batteryState;
+      charging = state == BatteryState.charging || state == BatteryState.full;
+    } catch (_) {
+      return;
+    }
+    final hot = system.hot.value;
+    final now = (level, charging, hot);
+    if (now != _told) {
+      _told = now;
+      await core.reportPhoneHealth(battery: level, charging: charging, hot: hot);
+    }
+    final before = _care.current;
+    final care = _care.level(level, charging, hot);
+    if (care == before) return;
+    careNotice.value = care.notice;
+    // The choice in the settings stays; only what the camera does now changes.
+    await camera.change(care.cameraOverrides ?? _settings(RoleId.camera));
+  }
+
+  /// iPhone stops the camera of an app that is not on the screen. The computer is told, and the
+  /// camera comes back by itself.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (core.deviceKind != DeviceKind.ios) return;
+    final on = core.now.roles[core.now.me.id]?[RoleId.camera]?.run == RoleRun.on;
+    if (state == AppLifecycleState.paused && on) {
+      _pausedByLeaving = true;
+      unawaited(core.pauseRole(RoleId.camera, 'Open yfph on your iPhone to continue'));
+    } else if (state == AppLifecycleState.resumed && _pausedByLeaving) {
+      _pausedByLeaving = false;
+      unawaited(core.resumeRole(RoleId.camera));
+    }
+  }
+
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _look?.cancel();
+    unawaited(_states?.cancel());
+  }
+}

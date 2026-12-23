@@ -2,7 +2,6 @@
 //! and front-app Slides key dispatcher (C5).
 
 use std::collections::HashMap;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use yfph_core::model::{Deck, DeckButton, DeckStep, MediaKey};
 
-use crate::apps::{FrontApp, Shortcuts};
+use crate::apps::{audio, system, FrontApp, Shortcuts};
 use crate::deck::obs::{ObsAction, ObsClient, ObsState};
 use crate::deck::window::{place_front_window, WindowPlace};
 use crate::input::InputSink;
@@ -49,118 +48,65 @@ pub trait DeckActionHost: Send + Sync {
     fn run_script(&self, path: &str, args: &[String]) -> Result<(), String>;
 }
 
+/// What plays a sound of the soundboard by its id.
+pub type PlaySound = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
 /// Production desktop implementation of [`DeckActionHost`].
+#[derive(Default)]
 pub struct SystemDeckHost {
     obs: Mutex<ObsClient>,
-    volume: Mutex<f64>,
-}
-
-impl Default for SystemDeckHost {
-    fn default() -> Self {
-        Self::new()
-    }
+    sounds: std::sync::OnceLock<PlaySound>,
 }
 
 impl SystemDeckHost {
     pub fn new() -> Self {
-        Self {
-            obs: Mutex::new(ObsClient::default()),
-            volume: Mutex::new(0.5),
-        }
+        Self::default()
     }
 
-    pub fn volume(&self) -> f64 {
-        *self.volume.lock().unwrap_or_else(|e| e.into_inner())
+    /// Set once the soundboard is there.
+    pub fn set_sounds(&self, play: PlaySound) {
+        let _ = self.sounds.set(play);
     }
 }
 
 impl DeckActionHost for SystemDeckHost {
     fn set_volume(&self, to: f64) -> Result<(), String> {
-        let clamped = to.clamp(0.0, 1.0);
-        *self.volume.lock().unwrap_or_else(|e| e.into_inner()) = clamped;
-        #[cfg(target_os = "linux")]
-        {
-            let pct = format!("{}%", (clamped * 100.0).round() as u32);
-            let _ = Command::new("pactl")
-                .args(["set-sink-volume", "@DEFAULT_SINK@", &pct])
-                .spawn();
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let pct = (clamped * 100.0).round() as u32;
-            let _ = Command::new("osascript")
-                .args(["-e", &format!("set volume output volume {pct}")])
-                .spawn();
-        }
-        Ok(())
+        audio::set_volume(to as f32)
     }
 
     fn adjust_volume(&self, by: f64) -> Result<(), String> {
-        let next = (*self.volume.lock().unwrap_or_else(|e| e.into_inner()) + by).clamp(0.0, 1.0);
-        self.set_volume(next)
+        audio::set_volume(audio::volume()?.0 + by as f32)
     }
 
-    fn play_sound(&self, path: &str, _volume: f64) -> Result<(), String> {
-        if path.trim().is_empty() {
-            return Err("No sound file was chosen.".to_owned());
+    fn play_sound(&self, id: &str, _volume: f64) -> Result<(), String> {
+        match self.sounds.get() {
+            Some(play) => play(id),
+            None => Err("The soundboard is not ready yet.".to_owned()),
         }
-        if !std::path::Path::new(path).exists() {
-            return Err(format!("Sound file not found: {path}"));
-        }
-        #[cfg(target_os = "linux")]
-        {
-            let _ = Command::new("paplay").arg(path).spawn();
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = Command::new("afplay").arg(path).spawn();
-        }
-        Ok(())
     }
 
     fn open_app(&self, path: Option<&str>, name: Option<&str>) -> Result<(), String> {
-        let target = path
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| name.filter(|s| !s.trim().is_empty()))
-            .ok_or_else(|| "App step needs an app name or path.".to_owned())?;
-        #[cfg(target_os = "macos")]
-        {
-            Command::new("open")
-                .args(["-a", target])
-                .spawn()
-                .map_err(|e| format!("Could not open {target}: {e}"))?;
-        }
-        #[cfg(target_os = "windows")]
-        {
-            Command::new("cmd")
-                .args(["/C", "start", "", target])
-                .spawn()
-                .map_err(|e| format!("Could not open {target}: {e}"))?;
-        }
-        #[cfg(target_os = "linux")]
-        {
-            Command::new(target)
-                .spawn()
-                .or_else(|_| Command::new("xdg-open").arg(target).spawn())
-                .map_err(|e| format!("Could not open {target}: {e}"))?;
-        }
-        Ok(())
+        let what = [path, name]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.trim().is_empty())
+            .ok_or("No app was chosen.")?;
+        system::open_app(what)
     }
 
     fn open_website(&self, url: &str) -> Result<(), String> {
-        let trimmed = url.trim();
-        if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
-            return Err("Website address must start with https:// or http://.".to_owned());
+        let url = url.trim();
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            return Err("A website starts with https:// or http://.".to_owned());
         }
-        open_target(trimmed)
+        system::open(url)
     }
 
     fn open_file(&self, path: &str) -> Result<(), String> {
-        let trimmed = path.trim();
-        if trimmed.is_empty() {
-            return Err("File path is empty.".to_owned());
+        if !std::path::Path::new(path.trim()).exists() {
+            return Err(format!("{path} is not there any more."));
         }
-        open_target(trimmed)
+        system::open(path)
     }
 
     fn place_window(&self, place: WindowPlace) -> Result<(), String> {
@@ -168,53 +114,11 @@ impl DeckActionHost for SystemDeckHost {
     }
 
     fn lock_screen(&self) -> Result<(), String> {
-        #[cfg(target_os = "windows")]
-        {
-            Command::new("rundll32.exe")
-                .args(["user32.dll,LockWorkStation"])
-                .spawn()
-                .map_err(|e| format!("Could not lock computer: {e}"))?;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            Command::new("pmset")
-                .arg("displaysleepnow")
-                .spawn()
-                .map_err(|e| format!("Could not lock computer: {e}"))?;
-        }
-        #[cfg(target_os = "linux")]
-        {
-            Command::new("loginctl")
-                .arg("lock-session")
-                .spawn()
-                .map_err(|e| format!("Could not lock computer: {e}"))?;
-        }
-        Ok(())
+        system::lock()
     }
 
     fn sleep_computer(&self) -> Result<(), String> {
-        #[cfg(target_os = "windows")]
-        {
-            Command::new("rundll32.exe")
-                .args(["powrprof.dll,SetSuspendState", "0,1,0"])
-                .spawn()
-                .map_err(|e| format!("Could not sleep computer: {e}"))?;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            Command::new("pmset")
-                .arg("sleepnow")
-                .spawn()
-                .map_err(|e| format!("Could not sleep computer: {e}"))?;
-        }
-        #[cfg(target_os = "linux")]
-        {
-            Command::new("systemctl")
-                .arg("suspend")
-                .spawn()
-                .map_err(|e| format!("Could not sleep computer: {e}"))?;
-        }
-        Ok(())
+        system::sleep()
     }
 
     fn obs_action(&self, action: &ObsAction) -> Result<ObsState, String> {
@@ -227,44 +131,16 @@ impl DeckActionHost for SystemDeckHost {
     }
 
     fn run_script(&self, path: &str, args: &[String]) -> Result<(), String> {
-        let trimmed = path.trim();
-        if trimmed.is_empty() {
-            return Err("Script path is empty.".to_owned());
-        }
-        let status = Command::new(trimmed)
-            .args(args)
-            .status()
-            .map_err(|e| format!("Could not run script: {e}"))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("Script exited with status {}.", status))
-        }
+        system::script(path, args)
     }
 }
 
-fn open_target(target: &str) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = Command::new("open");
-        c.arg(target);
-        c
-    };
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", "", target]);
-        c
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut cmd = {
-        let mut c = Command::new("xdg-open");
-        c.arg(target);
-        c
-    };
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not open target: {e}"))
+fn arg(step: &DeckStep, name: &str) -> String {
+    step.args
+        .get(name)
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// Runs Deck buttons with cancellation on re-press, enforces authoritative `rev` & `scriptAllowed`,
@@ -420,6 +296,18 @@ impl DeckRunner {
         false
     }
 
+    /// The system's own calls can take a moment. They never hold up anything else.
+    async fn on_thread(
+        &self,
+        work: impl FnOnce(&dyn DeckActionHost) -> Result<(), String> + Send + 'static,
+    ) -> Result<bool, String> {
+        let host = Arc::clone(&self.host);
+        tokio::task::spawn_blocking(move || work(host.as_ref()))
+            .await
+            .unwrap_or_else(|_| Err("That did not work.".to_owned()))
+            .map(|()| true)
+    }
+
     async fn exec_step(
         &self,
         button: &DeckButton,
@@ -475,66 +363,47 @@ impl DeckRunner {
                 Ok(true)
             }
             "volume" => {
-                if let Some(to) = step.args.get("to").and_then(|v| v.as_f64()) {
-                    self.host.set_volume(to)?;
-                } else if let Some(by) = step.args.get("by").and_then(|v| v.as_f64()) {
-                    self.host.adjust_volume(by)?;
-                } else {
-                    return Err("Volume step needs 'to' or 'by'.".to_owned());
-                }
-                Ok(true)
+                let to = step.args.get("to").and_then(|v| v.as_f64());
+                let by = step.args.get("by").and_then(|v| v.as_f64());
+                self.on_thread(move |h| match (to, by) {
+                    (Some(to), _) => h.set_volume(to),
+                    (_, Some(by)) => h.adjust_volume(by),
+                    _ => Err("Choose how loud.".to_owned()),
+                })
+                .await
             }
             "sound" => {
-                let path = step.args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                let vol = step
-                    .args
-                    .get("volume")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(1.0);
-                self.host.play_sound(path, vol)?;
-                Ok(true)
+                let id = arg(step, "id");
+                let loud = step.args.get("volume").and_then(|v| v.as_f64());
+                self.on_thread(move |h| h.play_sound(&id, loud.unwrap_or(1.0)))
+                    .await
             }
             "app" => {
-                let path = step.args.get("path").and_then(|v| v.as_str());
-                let name = step.args.get("name").and_then(|v| v.as_str());
-                self.host.open_app(path, name)?;
-                Ok(true)
+                let (path, name) = (arg(step, "path"), arg(step, "name"));
+                self.on_thread(move |h| h.open_app(Some(&path), Some(&name)))
+                    .await
             }
             "website" => {
-                let url = step.args.get("url").and_then(|v| v.as_str()).unwrap_or("");
-                self.host.open_website(url)?;
-                Ok(true)
+                let url = arg(step, "url");
+                self.on_thread(move |h| h.open_website(&url)).await
             }
             "file" => {
-                let path = step.args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                self.host.open_file(path)?;
-                Ok(true)
+                let path = arg(step, "path");
+                self.on_thread(move |h| h.open_file(&path)).await
             }
             "window" => {
-                let raw = step
-                    .args
-                    .get("place")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let place = WindowPlace::parse(raw)
-                    .ok_or_else(|| format!("Unknown window placement: {raw}"))?;
-                self.host.place_window(place)?;
-                Ok(true)
+                let place = WindowPlace::parse(&arg(step, "place"))
+                    .ok_or("Choose where the window goes.")?;
+                self.on_thread(move |h| h.place_window(place)).await
             }
-            "lock" => {
-                self.host.lock_screen()?;
-                Ok(true)
-            }
-            "sleep" => {
-                self.host.sleep_computer()?;
-                Ok(true)
-            }
+            "lock" => self.on_thread(|h| h.lock_screen()).await,
+            "sleep" => self.on_thread(|h| h.sleep_computer()).await,
             "obs" => {
                 let act = step.args.get("do").and_then(|v| v.as_str()).unwrap_or("");
                 let name = step.args.get("name").and_then(|v| v.as_str());
                 let parsed = ObsAction::parse(act, name)?;
-                let _ = self.host.obs_action(&parsed)?;
-                Ok(true)
+                self.on_thread(move |h| h.obs_action(&parsed).map(|_| ()))
+                    .await
             }
             "script" => {
                 if !button.script_allowed {
@@ -542,7 +411,7 @@ impl DeckRunner {
                         "Approve this script on your computer before running it.".to_owned()
                     );
                 }
-                let path = step.args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                let path = arg(step, "path");
                 let args: Vec<String> = step
                     .args
                     .get("args")
@@ -553,8 +422,7 @@ impl DeckRunner {
                             .collect()
                     })
                     .unwrap_or_default();
-                self.host.run_script(path, &args)?;
-                Ok(true)
+                self.on_thread(move |h| h.run_script(&path, &args)).await
             }
             other => Err(format!("Unsupported Deck step kind: {other}")),
         }

@@ -94,8 +94,8 @@ test/                   mirrors lib/; test/support/shots.dart makes screen pictu
 tool/                   engine.dart (build the engine and copy it next to the app), check_imports.dart
 ```
 
-**Who may import whom:** `phone` and `desk` use `ui`, `core`, `media`. `ui` uses `core/models.dart`
-only. `core` uses no screen. `phone` and `desk` never use each other. `tool/check_imports.dart`
+**Who may import whom:** `phone` and `desk` use `ui`, `core`, `media`. `ui` uses `core`
+only (it reads the state and sends commands, and knows no screen). `core` uses no screen. `phone` and `desk` never use each other. `tool/check_imports.dart`
 checks this in CI.
 
 ---

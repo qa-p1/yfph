@@ -26,6 +26,9 @@ class FakeCore implements CoreApi {
   final List<Command> recordedCommands = [];
   final List<InputEvent> recordedInputs = [];
 
+  /// What the other side answers, by topic. Tests add their own.
+  final Map<String, Map<String, Object?> Function(Map<String, Object?> v)> answers = {};
+
   final _stateController = StreamController<CoreState>.broadcast();
   final _eventController = StreamController<CoreEvent>.broadcast();
   final _levelControllers = <RoleId, StreamController<List<double>>>{};
@@ -690,8 +693,15 @@ class FakeCore implements CoreApi {
       case SetVolume(:final v):
         final info = _state.computer ?? const ComputerInfo();
         emitState(_state.copyWith(computer: info.copyWith(volume: v.clamp(0.0, 1.0))));
-      case SaveSettings():
-        emitEvent(const ToastEvent(code: 'settings.saved', message: 'Settings saved'));
+      case SaveSettings(:final map):
+        emitState(_state.copyWith(settings: {..._state.settings, ...map}));
+      case Tell(:final topic, :final v, :final to):
+        final answer = answers[topic]?.call(v);
+        if (answer != null) {
+          emitEvent(
+            ToldEvent(from: to, topic: topic, v: {...answer, if (v['q'] != null) 'q': v['q']}),
+          );
+        }
       case Quit():
         emitEvent(const ToastEvent(code: 'quit', message: 'Closing yfph'));
       case UnknownCommand():

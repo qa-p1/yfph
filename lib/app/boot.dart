@@ -7,6 +7,12 @@ import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/log.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/real_core.dart';
+import 'package:yfph/media/phone_media.dart';
+
+PhoneMedia? _phoneMedia;
+
+/// This phone's camera, mic and controller. Null on computers and with made-up devices.
+PhoneMedia? get bootedPhoneMedia => _phoneMedia;
 
 /// Chooses the right [CoreApi] implementation for this device and environment (L4).
 /// - `YFPH_FAKE=1` -> [FakeCore]
@@ -43,7 +49,9 @@ Future<CoreApi> bootCore({bool? forceFake}) async {
     deviceKind: kind,
     capabilities: defaultPhoneCapabilities(kind),
   );
+  _phoneMedia = PhoneMedia(phone);
   await phone.start();
+  _phoneMedia!.start();
   return phone;
 }
 

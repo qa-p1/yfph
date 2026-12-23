@@ -51,6 +51,11 @@ sealed class Command {
       'setup.test' => TestSetup(json['id'] as String? ?? ''),
       'volume.set' => SetVolume((json['v'] as num?)?.toDouble() ?? 0),
       'settings.put' => SaveSettings(_mapOf(json['map'])),
+      'tell' => Tell(
+        json['topic'] as String? ?? '',
+        _mapOf(json['v']),
+        to: json['to'] as String? ?? '',
+      ),
       'quit' => const Quit(),
       _ => UnknownCommand(rawTag: tag, payload: Map<String, Object?>.unmodifiable(json)),
     };
@@ -368,6 +373,25 @@ final class SaveSettings extends Command {
   bool operator ==(Object other) => other is SaveSettings && _eqMap(other.map, map);
   @override
   int get hashCode => map.length.hashCode;
+}
+
+/// A message for one feature. See `lib/core/talk.dart`, which screens use.
+final class Tell extends Command {
+  const Tell(this.topic, this.v, {this.to = ''});
+
+  /// Empty: on a phone the active computer, on a computer its own engine.
+  final String to;
+  final String topic;
+  final Map<String, Object?> v;
+  @override
+  String get tag => 'tell';
+  @override
+  Map<String, Object?> toJson() => {'t': tag, 'to': to, 'topic': topic, 'v': v};
+  @override
+  bool operator ==(Object other) =>
+      other is Tell && other.to == to && other.topic == topic && _eqMap(other.v, v);
+  @override
+  int get hashCode => Object.hash(to, topic, v.length);
 }
 
 final class Quit extends Command {

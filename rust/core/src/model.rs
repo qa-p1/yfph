@@ -440,6 +440,9 @@ pub struct CoreState {
     pub computer: Option<ComputerInfo>,
     #[serde(default)]
     pub setup: Vec<SetupItem>,
+    /// Everything the pages remember, by name.
+    #[serde(default, skip_serializing_if = "JsonMap::is_empty")]
+    pub settings: JsonMap,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<AppFailure>,
 }
@@ -459,4 +462,13 @@ pub enum CoreEvent {
     KeyframeNeeded { s: String },
     #[serde(rename = "rtc")]
     RtcSignal { device_id: DeviceId, msg: Message },
+    /// News from one feature. `from` is empty when it comes from this computer's own engine.
+    #[serde(rename = "told")]
+    Told {
+        #[serde(default)]
+        from: DeviceId,
+        topic: String,
+        #[serde(default)]
+        v: JsonMap,
+    },
 }
