@@ -19,6 +19,7 @@ import 'package:yfph/phone/gamepad/gamepad_screen.dart';
 import 'package:yfph/phone/jog/jog_screen.dart';
 import 'package:yfph/phone/layouts/layouts_screen.dart';
 import 'package:yfph/phone/party/party_screen.dart';
+import 'package:yfph/phone/stats/is_it_you.dart';
 import 'package:yfph/phone/stats/stats_screen.dart';
 
 import '../support/pump.dart';
@@ -164,6 +165,37 @@ void main() {
     await t.tap(find.text('Cancel'));
     await t.pump();
     expect(core.recordedCommands.whereType<Tell>().map((c) => c.topic), contains('power.cancel'));
+  });
+
+  testWidgets('unlocking needs a fingerprint, and a computer that allows it', (t) async {
+    final core = FakeCore(start: FakeCore.connected(), delay: Duration.zero);
+    addTearDown(core.dispose);
+    var mine = false;
+    final over = [isItYouProvider.overrideWithValue((_) async => mine)];
+    List<Object?> asked() => [
+      for (final c in core.recordedCommands.whereType<Tell>())
+        if (c.topic == 'power.do') c.v['do'],
+    ];
+    Future<void> tap() async {
+      final it = find.text('Unlock');
+      await t.scrollUntilVisible(it, 120, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(it);
+      await t.pump();
+      await t.tap(it);
+      await t.pump(const Duration(milliseconds: 100));
+    }
+
+    await pumpScreen(t, const StatsScreen(), core: core, overrides: over);
+    expect(find.text('Unlock', skipOffstage: false), findsNothing);
+
+    core.answers['power'] = (_) => const {'unlock': true};
+    await pumpScreen(t, const StatsScreen(), core: core, overrides: over);
+    await tap();
+    expect(asked(), isEmpty);
+    expect(find.text('This needs your fingerprint or face.'), findsOneWidget);
+    mine = true;
+    await tap();
+    expect(asked(), ['unlock']);
   });
 
   testWidgets('the jog wheel presses the keys of the editor in front', (t) async {
