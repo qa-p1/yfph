@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::input::{is_input_role, system_input, InputSink, RecordingInput};
+use crate::media::host::{HostOut, MediaHost, Parts};
 use crate::setup::{all_setups, Setup};
 
 const DECK_FILE: &str = "deck.json";
@@ -75,6 +76,59 @@ struct SessionInner {
     quit_tx: watch::Sender<bool>,
     offer_timer: Mutex<Option<JoinHandle<()>>>,
     bg_tasks: Mutex<Vec<JoinHandle<()>>>,
+    media: Option<Arc<MediaHost>>,
+    to_media: mpsc::UnboundedSender<ToMedia>,
+}
+
+/// What the media host must hear about, in the order it happened.
+enum ToMedia {
+    Roles(BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>),
+    Rtc(DeviceId, Message),
+    Lost(DeviceId),
+}
+
+/// What the media host found out. Handled on a task of its own, because the host must never wait
+/// for the session.
+enum FromMedia {
+    Send(DeviceId, Message),
+    Note(DeviceId, RoleId, Option<String>, Option<AppFailure>),
+    Change(DeviceId, RoleId, JsonMap),
+    Notice(String),
+}
+
+struct SessionOut {
+    tx: mpsc::UnboundedSender<FromMedia>,
+    levels: broadcast::Sender<LevelsPush>,
+    preview: broadcast::Sender<PreviewFrame>,
+}
+
+impl HostOut for SessionOut {
+    fn send(&self, to: &DeviceId, msg: Message) {
+        let _ = self.tx.send(FromMedia::Send(to.clone(), msg));
+    }
+    fn note(
+        &self,
+        id: &DeviceId,
+        role: RoleId,
+        used_by: Option<String>,
+        problem: Option<AppFailure>,
+    ) {
+        let _ = self
+            .tx
+            .send(FromMedia::Note(id.clone(), role, used_by, problem));
+    }
+    fn levels(&self, role: RoleId, v: Vec<f64>) {
+        let _ = self.levels.send(LevelsPush { role, v });
+    }
+    fn preview(&self, f: PreviewFrame) {
+        let _ = self.preview.send(f);
+    }
+    fn change(&self, id: &DeviceId, role: RoleId, settings: JsonMap) {
+        let _ = self.tx.send(FromMedia::Change(id.clone(), role, settings));
+    }
+    fn notice(&self, text: String) {
+        let _ = self.tx.send(FromMedia::Notice(text));
+    }
 }
 
 struct SessionState {
@@ -95,7 +149,8 @@ pub struct Session {
 impl Session {
     /// Starts a new [`Session`] using native OS input, setup, and deck host implementations.
     pub async fn start(cfg: SessionConfig) -> Result<Arc<Self>, CoreError> {
-        Self::start_with_backends(cfg, None, None, None).await
+        let parts = crate::parts::system_parts();
+        Self::start_with_parts(cfg, None, None, None, Some(parts)).await
     }
 
     /// Starts a new [`Session`] with optional injected backends (e.g. `RecordingInput` in tests).
@@ -104,6 +159,24 @@ impl Session {
         input_override: Option<Box<dyn InputSink>>,
         deck_host_override: Option<Arc<dyn DeckActionHost>>,
         setups_override: Option<Vec<Box<dyn Setup>>>,
+    ) -> Result<Arc<Self>, CoreError> {
+        Self::start_with_parts(
+            cfg,
+            input_override,
+            deck_host_override,
+            setups_override,
+            None,
+        )
+        .await
+    }
+
+    /// Starts a new [`Session`]. Without `parts` there is no camera, microphone or sound.
+    pub async fn start_with_parts(
+        cfg: SessionConfig,
+        input_override: Option<Box<dyn InputSink>>,
+        deck_host_override: Option<Arc<dyn DeckActionHost>>,
+        setups_override: Option<Vec<Box<dyn Setup>>>,
+        parts: Option<Parts>,
     ) -> Result<Arc<Self>, CoreError> {
         fs::create_dir_all(&cfg.dir)?;
 
@@ -194,6 +267,18 @@ impl Session {
         let (quit_tx, _) = watch::channel(false);
 
         let is_computer = me_info.kind.is_computer();
+        let (from_media, from_media_rx) = mpsc::unbounded_channel();
+        let (to_media, to_media_rx) = mpsc::unbounded_channel();
+        let media = parts.map(|p| {
+            MediaHost::start(
+                p,
+                Arc::new(SessionOut {
+                    tx: from_media,
+                    levels: levels_tx.clone(),
+                    preview: preview_tx.clone(),
+                }),
+            )
+        });
         let inner = Arc::new(SessionInner {
             dir: cfg.dir,
             hub,
@@ -215,6 +300,8 @@ impl Session {
             quit_tx,
             offer_timer: Mutex::new(None),
             bg_tasks: Mutex::new(Vec::new()),
+            media,
+            to_media,
         });
 
         let session = Arc::new(Self {
@@ -223,6 +310,7 @@ impl Session {
 
         spawn_hub_event_loop(Arc::clone(&inner), hub_rx);
         spawn_role_tick_loop(Arc::clone(&inner));
+        spawn_media_loops(&inner, to_media_rx, from_media_rx);
         if is_computer && cfg.announce {
             spawn_front_app_loop(Arc::clone(&inner));
         }
@@ -233,6 +321,11 @@ impl Session {
     /// Returns a reference to this session's [`DeckRunner`].
     pub fn deck_runner(&self) -> &Arc<DeckRunner> {
         &self.inner.deck_runner
+    }
+
+    /// The camera, microphone and sound of this computer.
+    pub fn media(&self) -> Option<&Arc<MediaHost>> {
+        self.inner.media.as_ref()
     }
 
     /// Returns a snapshot of the current [`CoreState`].
@@ -708,7 +801,7 @@ impl Session {
             );
         }
 
-        let _ = self.inner.quit_tx.send(true);
+        self.inner.quit_tx.send_replace(true);
         stop_bg_tasks(&self.inner);
     }
 }
@@ -784,7 +877,6 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
                 if guard.roles.active_device().is_none() {
                     actions.extend(guard.roles.use_device(&dev_id));
                 }
-                actions.extend(guard.roles.on_link_restored(&dev_id, Instant::now()));
                 sync_devices_and_roles(inner, &mut guard);
                 broadcast_core(inner, &guard.core);
                 (
@@ -799,6 +891,17 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
                 )
             };
             dispatch_actions(&inner.hub, actions);
+            let (weak, id) = (Arc::downgrade(inner), dev_id.clone());
+            tokio::spawn(async move {
+                // The phone takes its roles up again by itself. What it left is off.
+                tokio::time::sleep(Duration::from_secs(6)).await;
+                let Some(inner) = weak.upgrade() else { return };
+                let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.connected.contains(&id) && guard.roles.drop_paused(&id) {
+                    guard.core.roles = guard.roles.snapshot();
+                    broadcast_core(&inner, &guard.core);
+                }
+            });
             if let Some(deck) = deck {
                 inner.hub.send(&dev_id, Message::DeckState { deck });
             }
@@ -808,6 +911,7 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
         }
         HubEvent::Lost(dev_id) => {
             release_input(inner);
+            let _ = inner.to_media.send(ToMedia::Lost(dev_id.clone()));
             let actions = {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.connected.remove(&dev_id);
@@ -906,6 +1010,10 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
         | Message::RtcAnswer { .. }
         | Message::RtcIce { .. }
         | Message::RtcClose { .. }) => {
+            if inner.media.is_some() {
+                let _ = inner.to_media.send(ToMedia::Rtc(dev_id, msg));
+                return;
+            }
             let _ = inner.event_tx.send(CoreEvent::RtcSignal {
                 device_id: dev_id,
                 msg,
@@ -1054,11 +1162,12 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
                     }
                     inner.hub.trust_store().remove(&dev_id);
                     guard.connected.remove(&dev_id);
-                    let _ = guard.roles.on_link_lost(&dev_id);
+                    let _ = guard.roles.forget(&dev_id);
                 }
+                // The phone chose to leave, so nothing waits for it.
                 ByeReason::Switched | ByeReason::Closing => {
                     guard.connected.remove(&dev_id);
-                    let _ = guard.roles.on_link_lost(&dev_id);
+                    let _ = guard.roles.forget(&dev_id);
                 }
             }
             sync_devices_and_roles(inner, &mut guard);
@@ -1270,8 +1379,70 @@ fn active_connected_peer(st: &SessionState) -> Option<DeviceId> {
     st.connected.iter().next().cloned()
 }
 
+fn spawn_media_loops(
+    inner: &Arc<SessionInner>,
+    mut to: mpsc::UnboundedReceiver<ToMedia>,
+    mut from: mpsc::UnboundedReceiver<FromMedia>,
+) {
+    let Some(media) = inner.media.clone() else {
+        return;
+    };
+    let going = tokio::spawn(async move {
+        while let Some(m) = to.recv().await {
+            match m {
+                ToMedia::Roles(r) => media.sync(&r),
+                ToMedia::Rtc(id, m) => media.on_rtc(&id, m),
+                ToMedia::Lost(id) => media.on_lost(&id),
+            }
+        }
+    });
+    let weak = Arc::downgrade(inner);
+    let coming = tokio::spawn(async move {
+        while let Some(m) = from.recv().await {
+            let Some(inner) = weak.upgrade() else { return };
+            match m {
+                FromMedia::Send(id, m) => inner.hub.send(&id, m),
+                FromMedia::Notice(text) => {
+                    let _ = inner.event_tx.send(CoreEvent::Toast {
+                        code: "notice".to_owned(),
+                        message: Some(text),
+                    });
+                }
+                FromMedia::Note(id, role, by, problem) => {
+                    let actions = change_roles(&inner, |r| r.note(&id, role, by, problem));
+                    dispatch_actions(&inner.hub, actions);
+                }
+                FromMedia::Change(id, role, settings) => {
+                    let actions = change_roles(&inner, |r| r.change(&id, role, settings));
+                    dispatch_actions(&inner.hub, actions);
+                }
+            }
+        }
+    });
+    inner
+        .bg_tasks
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend([going, coming]);
+}
+
+fn change_roles(
+    inner: &SessionInner,
+    f: impl FnOnce(&mut RoleManager) -> Vec<RoleAction>,
+) -> Vec<RoleAction> {
+    let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+    let actions = f(&mut guard.roles);
+    let now = guard.roles.snapshot();
+    if guard.core.roles != now {
+        guard.core.roles = now;
+        broadcast_core(inner, &guard.core);
+    }
+    actions
+}
+
 fn broadcast_core(inner: &SessionInner, core: &CoreState) {
-    let _ = inner.state_tx.send(core.clone());
+    let _ = inner.to_media.send(ToMedia::Roles(core.roles.clone()));
+    inner.state_tx.send_replace(core.clone());
 }
 
 fn is_input_message(msg: &Message) -> bool {

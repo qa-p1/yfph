@@ -6,7 +6,7 @@ use crate::media::MediaError;
 pub struct MacOsLoopback;
 
 impl MacOsLoopback {
-    pub fn open() -> Result<Self, MediaError> {
+    pub fn open(_quiet: bool) -> Result<Self, MediaError> {
         #[cfg(target_os = "macos")]
         {
             Ok(Self)

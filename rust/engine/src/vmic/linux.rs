@@ -1,159 +1,165 @@
-//! Linux PulseAudio/PipeWire virtual microphone (`pactl` null-sink + remap-source "yfph Mic") (M2/M6).
+//! The microphone other apps see on Linux: a PulseAudio or PipeWire "pipe source".
+//!
+//! Sound goes through a small named pipe straight into the sound server. Nothing is installed, and
+//! the microphone disappears with the program.
 
 #[cfg(target_os = "linux")]
-use std::io::Write;
-#[cfg(target_os = "linux")]
-use std::process::{Child, Command, Stdio};
+mod real {
+    use std::fs::{File, OpenOptions};
+    use std::io::{ErrorKind, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
 
-use crate::vmic::{VMic, VMicError};
+    use serde_json::Value;
 
-#[cfg(target_os = "linux")]
-pub struct LinuxVMic {
-    null_sink_id: Option<String>,
-    remap_source_id: Option<String>,
-    pacat: Child,
-    bytes: Vec<u8>,
-}
+    use crate::vmic::{VMic, VMicError};
 
-#[cfg(target_os = "linux")]
-impl LinuxVMic {
-    pub fn open() -> Result<Self, VMicError> {
-        // Check pactl availability.
-        let ok = Command::new("pactl")
-            .arg("info")
+    /// How other apps and our own tests find it.
+    pub const SOURCE: &str = "yfph_mic";
+    /// 43 ms. More would only add delay.
+    const PIPE_BYTES: i32 = 8_192;
+
+    pub struct LinuxVMic {
+        module: String,
+        pipe: File,
+        bytes: Vec<u8>,
+    }
+
+    fn pactl(args: &[&str]) -> Option<String> {
+        let out = Command::new("pactl")
+            .env("LC_ALL", "C")
+            .args(args)
             .output()
-            .is_ok_and(|o| o.status.success());
-        if !ok {
-            return Err(VMicError::NeedsSetup(
-                "PulseAudio or PipeWire (pactl) is not running.".to_owned(),
-            ));
-        }
+            .ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
 
-        // Clean up any stale yfph modules from a previous crash before creating fresh ones.
-        unload_stale_modules();
+    fn pipe_path() -> PathBuf {
+        let dir =
+            std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+        dir.join("yfph-mic")
+    }
 
-        let sink_out = Command::new("pactl")
-            .args([
-                "load-module",
-                "module-null-sink",
-                "sink_name=yfph_out",
-                "sink_properties=device.description=yfph_Out",
-            ])
-            .output()
-            .map_err(|e| VMicError::Audio(e.to_string()))?;
-        if !sink_out.status.success() {
-            return Err(VMicError::NeedsSetup(
-                "Could not load PulseAudio/PipeWire null sink for yfph Mic.".to_owned(),
-            ));
-        }
-        let null_sink_id = Some(String::from_utf8_lossy(&sink_out.stdout).trim().to_owned());
-
-        let src_out = Command::new("pactl")
-            .args([
-                "load-module",
-                "module-remap-source",
-                "master=yfph_out.monitor",
-                "source_name=yfph_mic",
-                "source_properties=device.description=\"yfph Mic\"",
-            ])
-            .output()
-            .map_err(|e| VMicError::Audio(e.to_string()))?;
-        if !src_out.status.success() {
-            if let Some(id) = &null_sink_id {
-                let _ = Command::new("pactl").args(["unload-module", id]).status();
+    impl LinuxVMic {
+        pub fn open() -> Result<Self, VMicError> {
+            let setup = |why: &str| VMicError::NeedsSetup(why.to_owned());
+            if pactl(&["info"]).is_none() {
+                return Err(setup(
+                    "yfph needs PipeWire or PulseAudio, and its \"pactl\" tool. Install pulseaudio-utils.",
+                ));
             }
-            return Err(VMicError::NeedsSetup(
-                "Could not load PulseAudio/PipeWire remap source for yfph Mic.".to_owned(),
-            ));
-        }
-        let remap_source_id = Some(String::from_utf8_lossy(&src_out.stdout).trim().to_owned());
-
-        let pacat = Command::new("pacat")
-            .args([
-                "--playback",
-                "--device=yfph_out",
-                "--rate=48000",
-                "--channels=1",
-                "--format=float32le",
-                "--latency-msec=20",
+            remove_old();
+            let path = pipe_path();
+            let _ = std::fs::remove_file(&path);
+            let file = format!("file={}", path.display());
+            let module = pactl(&[
+                "load-module",
+                "module-pipe-source",
+                &format!("source_name={SOURCE}"),
+                &file,
+                "format=float32le",
+                "rate=48000",
+                "channels=1",
+                "source_properties=device.description=\"yfph\\ Mic\"device.icon_name=audio-input-microphone",
             ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| VMicError::Audio(format!("Could not start pacat: {e}")))?;
+            .ok_or_else(|| setup("Your sound system refused the yfph microphone."))?;
+            // The sound server makes the pipe a moment later.
+            let until = Instant::now() + Duration::from_secs(2);
+            let pipe = loop {
+                let got = OpenOptions::new()
+                    .write(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&path);
+                match got {
+                    Ok(f) => break f,
+                    Err(_) if Instant::now() < until => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(e) => {
+                        let _ = pactl(&["unload-module", &module]);
+                        return Err(VMicError::Audio(e.to_string()));
+                    }
+                }
+            };
+            // SAFETY: the descriptor is open and belongs to `pipe`.
+            unsafe {
+                libc::fcntl(pipe.as_raw_fd(), libc::F_SETPIPE_SZ, PIPE_BYTES);
+            }
+            Ok(Self {
+                module,
+                pipe,
+                bytes: Vec::with_capacity(480 * 4),
+            })
+        }
+    }
 
-        Ok(Self {
-            null_sink_id,
-            remap_source_id,
-            pacat,
-            bytes: Vec::with_capacity(480 * 4),
+    /// Takes away a microphone that a crashed run left behind.
+    fn remove_old() {
+        for line in pactl(&["list", "short", "modules"])
+            .unwrap_or_default()
+            .lines()
+        {
+            if line.contains(SOURCE) {
+                if let Some(id) = line.split_whitespace().next() {
+                    let _ = pactl(&["unload-module", id]);
+                }
+            }
+        }
+    }
+
+    impl VMic for LinuxVMic {
+        fn push(&mut self, mono_48k: &[f32]) -> Result<(), VMicError> {
+            self.bytes.clear();
+            for &s in mono_48k {
+                self.bytes.extend_from_slice(&s.to_le_bytes());
+            }
+            match self.pipe.write(&self.bytes) {
+                Ok(_) => Ok(()),
+                // The pipe is full: this block is late already, so it is left out.
+                Err(e) if e.kind() == ErrorKind::WouldBlock => Ok(()),
+                Err(e) => Err(VMicError::Audio(e.to_string())),
+            }
+        }
+    }
+
+    impl Drop for LinuxVMic {
+        fn drop(&mut self) {
+            let _ = pactl(&["unload-module", &self.module]);
+            let _ = std::fs::remove_file(pipe_path());
+        }
+    }
+
+    /// The app that records from our microphone now.
+    pub fn used_by() -> Option<String> {
+        let list = |what: &str| -> Option<Value> {
+            serde_json::from_str(&pactl(&["-f", "json", "list", what])?).ok()
+        };
+        let ours = list("sources")?.as_array()?.iter().find_map(|s| {
+            (s.get("name")?.as_str()? == SOURCE)
+                .then(|| s.get("index").and_then(Value::as_u64))
+                .flatten()
+        })?;
+        list("source-outputs")?.as_array()?.iter().find_map(|o| {
+            if o.get("source")?.as_u64()? != ours {
+                return None;
+            }
+            let p = o.get("properties")?;
+            let name = [
+                "application.name",
+                "application.process.binary",
+                "media.name",
+            ]
+            .iter()
+            .find_map(|k| p.get(k).and_then(Value::as_str))?;
+            Some(crate::apps::privacy::nice(name))
         })
     }
 }
 
 #[cfg(target_os = "linux")]
-fn unload_stale_modules() {
-    if let Ok(out) = Command::new("pactl")
-        .args(["list", "short", "modules"])
-        .output()
-    {
-        if out.status.success() {
-            let text = String::from_utf8_lossy(&out.stdout);
-            for line in text.lines() {
-                if line.contains("yfph_mic") || line.contains("yfph_out") {
-                    if let Some(id) = line.split_whitespace().next() {
-                        let _ = Command::new("pactl").args(["unload-module", id]).status();
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl VMic for LinuxVMic {
-    fn push(&mut self, mono_48k: &[f32]) -> Result<(), VMicError> {
-        self.bytes.clear();
-        for &s in mono_48k {
-            self.bytes.extend_from_slice(&s.to_le_bytes());
-        }
-        let Some(stdin) = self.pacat.stdin.as_mut() else {
-            return Err(VMicError::Audio("pacat stdin closed".to_owned()));
-        };
-        stdin
-            .write_all(&self.bytes)
-            .map_err(|e| VMicError::Audio(e.to_string()))
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl Drop for LinuxVMic {
-    fn drop(&mut self) {
-        let _ = self.pacat.kill();
-        let _ = self.pacat.wait();
-        if let Some(id) = self.remap_source_id.take() {
-            let _ = Command::new("pactl").args(["unload-module", &id]).status();
-        }
-        if let Some(id) = self.null_sink_id.take() {
-            let _ = Command::new("pactl").args(["unload-module", &id]).status();
-        }
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub struct LinuxVMic;
-
-#[cfg(not(target_os = "linux"))]
-impl LinuxVMic {
-    pub fn open() -> Result<Self, VMicError> {
-        Err(VMicError::NotSupported)
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-impl VMic for LinuxVMic {
-    fn push(&mut self, _mono_48k: &[f32]) -> Result<(), VMicError> {
-        Err(VMicError::NotSupported)
-    }
-}
+pub use real::{used_by, LinuxVMic, SOURCE};

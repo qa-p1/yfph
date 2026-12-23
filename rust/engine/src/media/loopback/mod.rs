@@ -17,24 +17,29 @@ pub trait Loopback: Send {
     fn sample_rate(&self) -> u32 {
         48_000
     }
+    /// True when the sound device went away and must be opened again.
+    fn ended(&self) -> bool {
+        false
+    }
 }
 
-/// Opens the native desktop audio loopback backend.
-pub fn system_loopback() -> Result<Box<dyn Loopback>, MediaError> {
+/// Opens this computer's sound. With `quiet`, its own speakers stay silent meanwhile.
+pub fn system_loopback(quiet: bool) -> Result<Box<dyn Loopback>, MediaError> {
     #[cfg(target_os = "windows")]
     {
-        windows::WindowsLoopback::open().map(|v| Box::new(v) as Box<dyn Loopback>)
+        windows::WindowsLoopback::open(quiet).map(|v| Box::new(v) as Box<dyn Loopback>)
     }
     #[cfg(target_os = "macos")]
     {
-        macos::MacOsLoopback::open().map(|v| Box::new(v) as Box<dyn Loopback>)
+        macos::MacOsLoopback::open(quiet).map(|v| Box::new(v) as Box<dyn Loopback>)
     }
     #[cfg(target_os = "linux")]
     {
-        linux::LinuxLoopback::open().map(|v| Box::new(v) as Box<dyn Loopback>)
+        linux::LinuxLoopback::open(quiet).map(|v| Box::new(v) as Box<dyn Loopback>)
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
     {
+        let _ = quiet;
         Err(MediaError::NotSupported(
             "Desktop audio loopback is not supported on this OS.".to_owned(),
         ))

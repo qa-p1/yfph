@@ -1,547 +1,528 @@
-//! WebRTC-signaled direct LAN media receiver and in-process sender (M3).
-//!
-//! Signaling (`rtc.offer`, `rtc.answer`, `rtc.ice`, `rtc.close`) travels over the Noise-encrypted
-//! link with empty `ice_servers` (direct LAN only). Video delivery uses a single-slot `watch`
-//! channel so the newest frame always wins and slow readers never queue stale frames. Audio
-//! delivery uses a lock-free `rtrb` 48 kHz mono ring buffer.
+//! Live streams to and from a phone: `cam`, `mic`, `pad`, `phone` come in; `pcsound`, `screen` go
+//! out. Built on [`Peer`], with decoding and encoding on their own threads.
 
-use std::collections::VecDeque;
-use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, watch};
 use yfph_core::message::Message;
 
+use crate::media::codec::{
+    SoundDecoder, SoundEncoder, VideoContent, VideoDecoder, VideoEncoder, SOUND_BLOCK,
+};
+use crate::media::peer::{EncodedVideo, Peer, PeerEvent, PeerOptions, Sends};
 use crate::media::MediaError;
 
-/// Decoded planar I420 video frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frame {
-    pub width: u32,
-    pub height: u32,
-    pub y: Vec<u8>,
-    pub u: Vec<u8>,
-    pub v: Vec<u8>,
-    pub seq: u64,
-    pub timestamp_us: u64,
+pub use crate::media::frame::{Frame, I420View, Shot};
+
+/// What a stream is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StreamState {
+    Connecting,
+    Live,
+    /// Nothing arrives at the moment.
+    Interrupted,
+    Closed,
 }
 
-impl Frame {
-    pub fn new_blank(width: u32, height: u32, seq: u64) -> Self {
-        let y_len = (width as usize) * (height as usize);
-        let uv_len = ((width as usize).div_ceil(2)) * ((height as usize).div_ceil(2));
-        Self {
-            width,
-            height,
-            y: vec![16; y_len],
-            u: vec![128; uv_len],
-            v: vec![128; uv_len],
-            seq,
-            timestamp_us: 0,
-        }
-    }
-
-    pub fn as_view(&self) -> I420View<'_> {
-        let uv_w = (self.width as usize).div_ceil(2);
-        I420View {
-            width: self.width,
-            height: self.height,
-            y: &self.y,
-            u: &self.u,
-            v: &self.v,
-            y_stride: self.width as usize,
-            u_stride: uv_w,
-            v_stride: uv_w,
-        }
-    }
-}
-
-/// Borrowed planar I420 view passed to `VCam::push`.
-#[derive(Debug, Clone, Copy)]
-pub struct I420View<'a> {
-    pub width: u32,
-    pub height: u32,
-    pub y: &'a [u8],
-    pub u: &'a [u8],
-    pub v: &'a [u8],
-    pub y_stride: usize,
-    pub u_stride: usize,
-    pub v_stride: usize,
-}
-
-/// Live stream telemetry reported once per second (M3).
+/// Numbers about a stream, fresh once a second.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StreamStats {
     pub width: u32,
     pub height: u32,
     pub fps: f32,
+    /// From arrival of a picture's first packet to the decoded picture.
     pub delay_ms: f32,
-    pub lost_packets: u64,
-    pub frames_received: u64,
+    /// Pictures that could not be shown because something was lost.
+    pub lost: u64,
+    pub frames: u64,
     pub codec: String,
 }
 
-#[derive(Debug, Clone)]
-struct QueuedIce {
-    candidate: String,
-    #[allow(dead_code)]
-    mid: String,
-    #[allow(dead_code)]
-    line: u32,
+struct Counter {
+    stats: StreamStats,
+    since: Instant,
+    in_window: u32,
 }
 
-struct StatsTracker {
-    width: u32,
-    height: u32,
-    codec: String,
-    frames_received: u64,
-    window_frames: u64,
-    window_start: Instant,
-    fps: f32,
-    delay_ms: f32,
-    lost_packets: u64,
-    last_seq: Option<u64>,
-}
-
-impl StatsTracker {
+impl Counter {
     fn new() -> Self {
         Self {
-            width: 0,
-            height: 0,
-            codec: "H264".to_owned(),
-            frames_received: 0,
-            window_frames: 0,
-            window_start: Instant::now(),
-            fps: 0.0,
-            delay_ms: 0.0,
-            lost_packets: 0,
-            last_seq: None,
+            stats: StreamStats::default(),
+            since: Instant::now(),
+            in_window: 0,
         }
     }
 
-    fn record_frame(&mut self, width: u32, height: u32, seq: u64) {
-        self.width = width;
-        self.height = height;
-        self.frames_received += 1;
-        self.window_frames += 1;
-        if let Some(prev) = self.last_seq {
-            if seq > prev + 1 {
-                self.lost_packets += seq - prev - 1;
-            }
+    fn picture(&mut self, f: &Frame, codec: &str, delay: Duration) {
+        let s = &mut self.stats;
+        s.width = f.width;
+        s.height = f.height;
+        s.frames += 1;
+        if s.codec != codec {
+            codec.clone_into(&mut s.codec);
         }
-        self.last_seq = Some(seq);
-        let elapsed = self.window_start.elapsed().as_secs_f32();
-        if elapsed >= 0.5 {
-            self.fps = self.window_frames as f32 / elapsed;
-            self.window_frames = 0;
-            self.window_start = Instant::now();
-        }
-    }
-
-    fn snapshot(&self) -> StreamStats {
-        StreamStats {
-            width: self.width,
-            height: self.height,
-            fps: self.fps,
-            delay_ms: self.delay_ms,
-            lost_packets: self.lost_packets,
-            frames_received: self.frames_received,
-            codec: self.codec.clone(),
+        let ms = delay.as_secs_f32() * 1_000.0;
+        s.delay_ms = if s.frames == 1 {
+            ms
+        } else {
+            s.delay_ms * 0.9 + ms * 0.1
+        };
+        self.in_window += 1;
+        let secs = self.since.elapsed().as_secs_f32();
+        if secs >= 1.0 {
+            s.fps = self.in_window as f32 / secs;
+            self.in_window = 0;
+            self.since = Instant::now();
         }
     }
 }
 
-/// Receives one WebRTC-signaled media stream (`cam`, `mic`, `pcsound`, `screen`, `phone`, `pad`).
-///
-/// Follows `docs/architecture.md`:
-/// - Direct peer-to-peer LAN only (`ice_servers` empty).
-/// - H.264 preferred for video with VP8 fallback; Opus for audio.
-/// - Early ICE candidates arriving before `rtc.offer` are queued and applied as soon as the offer arrives.
-/// - Newest video frame always wins via `watch::Receiver<Option<Arc<Frame>>>`.
+type SoundFn = Box<dyn FnMut(&[f32]) + Send>;
+type DataFn = Box<dyn FnMut(&[u8]) + Send>;
+type StateFn = Box<dyn FnMut(StreamState) + Send>;
+
+/// Who gets what arrives. Each is called in order, one call at a time.
+#[derive(Default)]
+pub struct Handlers {
+    /// Samples at 48 kHz, one channel, or two interleaved with `stereo`.
+    pub sound: Option<SoundFn>,
+    pub stereo: bool,
+    pub data: Option<DataFn>,
+    pub state: Option<StateFn>,
+}
+
+/// One stream from a phone.
 pub struct Receiver {
-    stream: String,
-    out: mpsc::Sender<Message>,
-    video_tx: watch::Sender<Option<Arc<Frame>>>,
-    audio_prod: Mutex<rtrb::Producer<f32>>,
-    audio_cons: Mutex<Option<rtrb::Consumer<f32>>>,
-    stats: Arc<Mutex<StatsTracker>>,
-    remote_set: bool,
-    pending_ice: VecDeque<QueuedIce>,
-    applied_ice: Vec<QueuedIce>,
-    closed: Arc<AtomicBool>,
-    udp_port: u16,
-    peer_udp: Arc<Mutex<Option<SocketAddr>>>,
-    rx_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    peer: Arc<Peer>,
+    video: watch::Receiver<Option<Shot>>,
+    counter: Arc<Mutex<Counter>>,
 }
 
 impl Receiver {
-    pub fn new(stream: &str, out: mpsc::Sender<Message>) -> Result<Self, MediaError> {
-        if stream.trim().is_empty() {
-            return Err(MediaError::InvalidConfig("stream name is empty".to_owned()));
-        }
-        let (video_tx, _) = watch::channel(None);
-        // 48 kHz mono * 250 ms = 12,000 samples capacity.
-        let (audio_prod, audio_cons) = rtrb::RingBuffer::new(12_000);
-        let stats = Arc::new(Mutex::new(StatsTracker::new()));
-        let closed = Arc::new(AtomicBool::new(false));
-        let peer_udp = Arc::new(Mutex::new(None));
-
-        // Bind an ephemeral loopback/LAN UDP socket if inside a Tokio runtime for direct datagram transport.
-        let (udp_port, rx_task) = match std::net::UdpSocket::bind("127.0.0.1:0") {
-            Ok(std_sock) => {
-                let port = std_sock.local_addr().map(|a| a.port()).unwrap_or(0);
-                let _ = std_sock.set_nonblocking(true);
-                let task = if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                    if let Ok(sock) = UdpSocket::from_std(std_sock) {
-                        let vtx = video_tx.clone();
-                        let st = Arc::clone(&stats);
-                        let cl = Arc::clone(&closed);
-                        Some(handle.spawn(async move {
-                            let mut buf = vec![0u8; 65_535];
-                            while !cl.load(Ordering::Relaxed) {
-                                match sock.recv_from(&mut buf).await {
-                                    Ok((n, _)) => {
-                                        if let Some(frame) = decode_udp_frame(&buf[..n]) {
-                                            {
-                                                let mut guard =
-                                                    st.lock().unwrap_or_else(|e| e.into_inner());
-                                                guard.record_frame(
-                                                    frame.width,
-                                                    frame.height,
-                                                    frame.seq,
-                                                );
-                                            }
-                                            let _ = vtx.send(Some(Arc::new(frame)));
-                                        }
-                                    }
-                                    Err(_) => break,
-                                }
-                            }
-                        }))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
-                (port, task)
-            }
-            Err(_) => (0, None),
-        };
-
-        Ok(Self {
-            stream: stream.to_owned(),
-            out,
+    pub async fn start(
+        stream: &str,
+        offer: &str,
+        out: mpsc::Sender<Message>,
+        opts: PeerOptions,
+        handlers: Handlers,
+    ) -> Result<Self, MediaError> {
+        let (peer, events) = Peer::answer(stream, offer, out, opts).await?;
+        let peer = Arc::new(peer);
+        let (video_tx, video) = watch::channel(None);
+        let counter = Arc::new(Mutex::new(Counter::new()));
+        let decoder = DecodeThread::start(
+            stream,
+            Arc::downgrade(&peer),
             video_tx,
-            audio_prod: Mutex::new(audio_prod),
-            audio_cons: Mutex::new(Some(audio_cons)),
-            stats,
-            remote_set: false,
-            pending_ice: VecDeque::new(),
-            applied_ice: Vec::new(),
-            closed,
-            udp_port,
-            peer_udp,
-            rx_task: Mutex::new(rx_task),
+            Arc::clone(&counter),
+        );
+        tokio::spawn(receive(events, decoder, handlers));
+        Ok(Self {
+            peer,
+            video,
+            counter,
         })
     }
 
-    pub fn stream_name(&self) -> &str {
-        &self.stream
+    pub fn on_message(&self, m: Message) {
+        self.peer.on_message(m);
     }
 
-    pub fn local_udp_port(&self) -> u16 {
-        self.udp_port
+    /// The newest picture. A slow reader skips pictures, they are never queued.
+    pub fn video(&self) -> watch::Receiver<Option<Shot>> {
+        self.video.clone()
     }
 
-    pub fn applied_ice_count(&self) -> usize {
-        self.applied_ice.len()
+    /// Sends bytes back over the stream's data channel.
+    pub fn send_data(&self, data: Vec<u8>) {
+        self.peer.send_data(data);
     }
 
-    pub fn pending_ice_count(&self) -> usize {
-        self.pending_ice.len()
-    }
-
-    /// Handles an incoming `rtc.*` signaling message for this stream.
-    pub fn on_message(&mut self, m: &Message) {
-        if self.closed.load(Ordering::Relaxed) {
-            return;
-        }
-        match m {
-            Message::RtcOffer { s, sdp } if s == &self.stream => {
-                let codec = negotiate_video_codec(sdp);
-                {
-                    let mut st = self.stats.lock().unwrap_or_else(|e| e.into_inner());
-                    st.codec = codec.to_owned();
-                }
-                let answer_sdp = build_answer_sdp(sdp, codec, self.udp_port);
-                self.remote_set = true;
-
-                let _ = self.out.try_send(Message::RtcAnswer {
-                    s: self.stream.clone(),
-                    sdp: answer_sdp,
-                });
-
-                if self.udp_port != 0 {
-                    let cand = format!(
-                        "candidate:1 1 UDP 2122260223 127.0.0.1 {} typ host",
-                        self.udp_port
-                    );
-                    let _ = self.out.try_send(Message::RtcIce {
-                        s: self.stream.clone(),
-                        c: cand,
-                        mid: Some("0".to_owned()),
-                        line: Some(0),
-                    });
-                }
-
-                // Flush all ICE candidates that arrived before the offer!
-                while let Some(ice) = self.pending_ice.pop_front() {
-                    self.apply_ice(ice);
-                }
-            }
-            Message::RtcIce { s, c, mid, line } if s == &self.stream => {
-                let item = QueuedIce {
-                    candidate: c.clone(),
-                    mid: mid.clone().unwrap_or_default(),
-                    line: line.unwrap_or(0),
-                };
-                if self.remote_set {
-                    self.apply_ice(item);
-                } else {
-                    self.pending_ice.push_back(item);
-                }
-            }
-            Message::RtcClose { s } if s == &self.stream => {
-                self.stop();
-            }
-            _ => {}
-        }
-    }
-
-    fn apply_ice(&mut self, ice: QueuedIce) {
-        if let Some(addr) = parse_ice_host_addr(&ice.candidate) {
-            *self.peer_udp.lock().unwrap_or_else(|e| e.into_inner()) = Some(addr);
-        }
-        self.applied_ice.push(ice);
-    }
-
-    /// Pushes a decoded video frame directly into the newest-wins `watch` channel.
-    pub fn push_video_frame(&self, frame: Frame) {
-        if self.closed.load(Ordering::Relaxed) {
-            return;
-        }
-        {
-            let mut st = self.stats.lock().unwrap_or_else(|e| e.into_inner());
-            st.record_frame(frame.width, frame.height, frame.seq);
-        }
-        let _ = self.video_tx.send(Some(Arc::new(frame)));
-    }
-
-    /// Pushes decoded 48 kHz mono audio samples into the lock-free `rtrb` ring buffer.
-    pub fn push_audio_samples(&self, samples: &[f32]) -> usize {
-        if self.closed.load(Ordering::Relaxed) {
-            return 0;
-        }
-        let mut prod = self.audio_prod.lock().unwrap_or_else(|e| e.into_inner());
-        let mut written = 0;
-        for &s in samples {
-            if prod.push(s).is_ok() {
-                written += 1;
-            } else {
-                break;
-            }
-        }
-        written
-    }
-
-    /// Returns a watch receiver yielding the latest decoded video frame (newest wins).
-    pub fn video(&self) -> watch::Receiver<Option<Arc<Frame>>> {
-        self.video_tx.subscribe()
-    }
-
-    /// Returns the lock-free 48 kHz mono audio consumer (ownership transferred on first call).
-    pub fn audio(&self) -> rtrb::Consumer<f32> {
-        let mut slot = self.audio_cons.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cons) = slot.take() {
-            cons
-        } else {
-            let (_, empty) = rtrb::RingBuffer::new(1);
-            empty
-        }
+    pub fn peer(&self) -> Arc<Peer> {
+        Arc::clone(&self.peer)
     }
 
     pub fn stats(&self) -> StreamStats {
-        self.stats
+        self.counter
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .snapshot()
-    }
-
-    /// Stops the receiver and frees all retained frame buffers and background tasks immediately.
-    pub fn stop(&mut self) {
-        self.closed.store(true, Ordering::Relaxed);
-        let _ = self.video_tx.send(None);
-        self.pending_ice.clear();
-        self.applied_ice.clear();
-        if let Some(handle) = self
-            .rx_task
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            handle.abort();
-        }
+            .stats
+            .clone()
     }
 }
 
 impl Drop for Receiver {
     fn drop(&mut self) {
-        self.stop();
+        self.peer.close();
     }
 }
 
-/// Negotiates preferred codec per `docs/architecture.md`: H.264 first, VP8 fallback.
-pub fn negotiate_video_codec(offer_sdp: &str) -> &'static str {
-    let up = offer_sdp.to_ascii_uppercase();
-    if up.contains("H264") {
-        "H264"
-    } else if up.contains("VP8") {
-        "VP8"
-    } else {
-        "H264"
+async fn receive(
+    mut events: mpsc::Receiver<PeerEvent>,
+    decoder: DecodeThread,
+    mut handlers: Handlers,
+) {
+    let mut sound = SoundDecoder::new(if handlers.stereo { 2 } else { 1 }).ok();
+    let mut pcm = Vec::with_capacity(SOUND_BLOCK * 12);
+    let mut tell = move |s: StreamState| {
+        if let Some(f) = handlers.state.as_mut() {
+            f(s);
+        }
+    };
+    tell(StreamState::Connecting);
+    while let Some(e) = events.recv().await {
+        match e {
+            PeerEvent::Connected => tell(StreamState::Live),
+            PeerEvent::Interrupted => tell(StreamState::Interrupted),
+            PeerEvent::Video(v) => decoder.push(v),
+            PeerEvent::Sound(s) => {
+                let (Some(dec), Some(f)) = (sound.as_mut(), handlers.sound.as_mut()) else {
+                    continue;
+                };
+                pcm.clear();
+                if dec.decode(s.rtp, &s.data, &mut pcm).is_ok() && !pcm.is_empty() {
+                    f(&pcm);
+                }
+            }
+            PeerEvent::Data(d) => {
+                if let Some(f) = handlers.data.as_mut() {
+                    f(&d);
+                }
+            }
+            PeerEvent::Closed => break,
+            PeerEvent::DataOpen | PeerEvent::WantsKey | PeerEvent::Room(_) => {}
+        }
+    }
+    tell(StreamState::Closed);
+}
+
+/// Behind by more than this, the decoder skips to the next full picture.
+const MOST_WAITING: u32 = 12;
+
+struct DecodeThread {
+    tx: std::sync::mpsc::Sender<EncodedVideo>,
+    waiting: Arc<AtomicU32>,
+}
+
+impl DecodeThread {
+    fn start(
+        stream: &str,
+        peer: std::sync::Weak<Peer>,
+        out: watch::Sender<Option<Shot>>,
+        counter: Arc<Mutex<Counter>>,
+    ) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<EncodedVideo>();
+        let waiting = Arc::new(AtomicU32::new(0));
+        let left = Arc::clone(&waiting);
+        let name = format!("decode {stream}");
+        let spawned = std::thread::Builder::new()
+            .name(name)
+            .spawn(move || decode_loop(&rx, &left, &peer, &out, &counter));
+        if let Err(e) = spawned {
+            log::warn!("no thread for decoding: {e}");
+        }
+        Self { tx, waiting }
+    }
+
+    fn push(&self, v: EncodedVideo) {
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        let _ = self.tx.send(v);
     }
 }
 
-fn build_answer_sdp(offer_sdp: &str, codec: &str, udp_port: u16) -> String {
-    let has_audio = offer_sdp.contains("m=audio");
-    let mut sdp = format!(
-        "v=0\r\n\
-         o=yfph 0 2 IN IP4 127.0.0.1\r\n\
-         s=yfph\r\n\
-         t=0 0\r\n\
-         a=ice-lite\r\n\
-         m=video {udp_port} UDP/TLS/RTP/SAVPF 96\r\n\
-         c=IN IP4 127.0.0.1\r\n\
-         a=rtpmap:96 {codec}/90000\r\n\
-         a=recvonly\r\n"
-    );
-    if has_audio {
-        sdp.push_str(
-            "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\n\
-             c=IN IP4 127.0.0.1\r\n\
-             a=rtpmap:111 opus/48000/2\r\n\
-             a=recvonly\r\n",
-        );
+fn decode_loop(
+    rx: &std::sync::mpsc::Receiver<EncodedVideo>,
+    waiting: &AtomicU32,
+    peer: &std::sync::Weak<Peer>,
+    out: &watch::Sender<Option<Shot>>,
+    counter: &Mutex<Counter>,
+) {
+    let mut decoder: Option<VideoDecoder> = None;
+    let mut need_key = true;
+    let mut asked: Option<Instant> = None;
+    while let Ok(v) = rx.recv() {
+        let behind = waiting.fetch_sub(1, Ordering::Relaxed);
+        if v.key {
+            need_key = false;
+        } else if !v.contiguous || behind > MOST_WAITING {
+            need_key = true;
+        }
+        if need_key {
+            counter.lock().unwrap_or_else(|e| e.into_inner()).stats.lost += 1;
+            if asked.is_none_or(|t| t.elapsed() > Duration::from_millis(300)) {
+                asked = Some(Instant::now());
+                let Some(p) = peer.upgrade() else { return };
+                p.ask_key();
+            }
+            continue;
+        }
+        if decoder.as_ref().is_none_or(|d| d.codec() != v.codec) {
+            decoder = VideoDecoder::new(v.codec).ok();
+        }
+        let Some(dec) = decoder.as_mut() else {
+            continue;
+        };
+        match dec.decode(&v.data) {
+            Ok(Some(frame)) => {
+                counter.lock().unwrap_or_else(|e| e.into_inner()).picture(
+                    &frame,
+                    v.codec.label(),
+                    v.arrived.elapsed(),
+                );
+                let shot = Shot {
+                    frame: Arc::new(frame),
+                    rotation: v.rotation,
+                    at: v.arrived,
+                };
+                if out.send(Some(shot)).is_err() {
+                    return;
+                }
+            }
+            Ok(None) => {}
+            Err(e) => {
+                log::debug!("picture not decoded: {e}");
+                need_key = true;
+                decoder = None;
+            }
+        }
     }
-    sdp
 }
 
-fn parse_ice_host_addr(candidate: &str) -> Option<SocketAddr> {
-    let parts: Vec<&str> = candidate.split_whitespace().collect();
-    if parts.len() >= 6 {
-        let ip = parts[4].parse().ok()?;
-        let port = parts[5].parse().ok()?;
-        return Some(SocketAddr::new(ip, port));
-    }
-    None
+/// Sound from the computer to a phone.
+pub struct SoundSender {
+    peer: Arc<Peer>,
+    encoder: SoundEncoder,
+    rtp: u64,
+    rest: Vec<f32>,
 }
 
-/// Compact UDP test/LAN frame packet: `[magic 4][seq 8][width 4][height 4][y_len 4][y][u][v]`.
-const UDP_MAGIC: [u8; 4] = *b"YFFR";
-
-pub fn encode_udp_frame(frame: &Frame) -> Vec<u8> {
-    let mut out = Vec::with_capacity(24 + frame.y.len() + frame.u.len() + frame.v.len());
-    out.extend_from_slice(&UDP_MAGIC);
-    out.extend_from_slice(&frame.seq.to_be_bytes());
-    out.extend_from_slice(&frame.width.to_be_bytes());
-    out.extend_from_slice(&frame.height.to_be_bytes());
-    out.extend_from_slice(&(frame.y.len() as u32).to_be_bytes());
-    out.extend_from_slice(&frame.y);
-    out.extend_from_slice(&frame.u);
-    out.extend_from_slice(&frame.v);
-    out
-}
-
-pub fn decode_udp_frame(raw: &[u8]) -> Option<Frame> {
-    if raw.len() < 24 || raw[0..4] != UDP_MAGIC {
-        return None;
-    }
-    let seq = u64::from_be_bytes(raw[4..12].try_into().ok()?);
-    let width = u32::from_be_bytes(raw[12..16].try_into().ok()?);
-    let height = u32::from_be_bytes(raw[16..20].try_into().ok()?);
-    let y_len = u32::from_be_bytes(raw[20..24].try_into().ok()?) as usize;
-    let uv_len = ((width as usize).div_ceil(2)) * ((height as usize).div_ceil(2));
-    if raw.len() < 24 + y_len + uv_len * 2 {
-        return None;
-    }
-    let y = raw[24..24 + y_len].to_vec();
-    let u_start = 24 + y_len;
-    let v_start = u_start + uv_len;
-    let u = raw[u_start..v_start].to_vec();
-    let v = raw[v_start..v_start + uv_len].to_vec();
-    Some(Frame {
-        width,
-        height,
-        y,
-        u,
-        v,
-        seq,
-        timestamp_us: 0,
-    })
-}
-
-/// Lightweight in-process sender for loopback WebRTC signaling + UDP frame tests (M3).
-pub struct LocalSender {
-    stream: String,
-    sock: UdpSocket,
-    seq: AtomicU64,
-}
-
-impl LocalSender {
-    pub async fn new(stream: &str) -> Result<Self, MediaError> {
-        let sock = UdpSocket::bind("127.0.0.1:0")
-            .await
-            .map_err(|e| MediaError::Io(e.to_string()))?;
+impl SoundSender {
+    pub fn new(peer: Arc<Peer>, bitrate: i32) -> Result<Self, MediaError> {
         Ok(Self {
-            stream: stream.to_owned(),
-            sock,
-            seq: AtomicU64::new(1),
+            peer,
+            encoder: SoundEncoder::new(bitrate)?,
+            rtp: 0,
+            rest: Vec::with_capacity(SOUND_BLOCK * 4),
         })
     }
 
-    pub fn create_offer(&self, include_h264: bool) -> Message {
-        let port = self.sock.local_addr().map(|a| a.port()).unwrap_or(9);
-        let codec_line = if include_h264 {
-            "a=rtpmap:96 H264/90000\r\na=rtpmap:97 VP8/90000\r\n"
-        } else {
-            "a=rtpmap:97 VP8/90000\r\n"
-        };
-        let sdp = format!(
-            "v=0\r\no=yfph-phone 0 2 IN IP4 127.0.0.1\r\ns=yfph\r\nt=0 0\r\n\
-             m=video {port} UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 127.0.0.1\r\n{codec_line}a=sendonly\r\n"
-        );
-        Message::RtcOffer {
-            s: self.stream.clone(),
-            sdp,
+    /// Any number of interleaved stereo samples at 48 kHz.
+    pub fn push(&mut self, stereo: &[f32]) -> Result<(), MediaError> {
+        self.rest.extend_from_slice(stereo);
+        while self.rest.len() >= SOUND_BLOCK * 2 {
+            let data = self.encoder.encode(&self.rest[..SOUND_BLOCK * 2])?;
+            self.peer.send_sound(data, self.rtp);
+            self.rtp += SOUND_BLOCK as u64;
+            self.rest.drain(..SOUND_BLOCK * 2);
         }
+        Ok(())
+    }
+}
+
+/// Pictures from the computer to a phone. Encoding runs on its own thread; only the newest picture
+/// waits.
+pub struct VideoSender {
+    peer: Arc<Peer>,
+    tx: watch::Sender<Option<Arc<Frame>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl VideoSender {
+    fn start(peer: Arc<Peer>, shared: Arc<SendState>, content: VideoContent, fps: u32) -> Self {
+        let (tx, rx) = watch::channel(None);
+        let stop = Arc::new(AtomicBool::new(false));
+        let (p, s) = (Arc::clone(&peer), Arc::clone(&stop));
+        let handle = tokio::runtime::Handle::current();
+        let spawned = std::thread::Builder::new()
+            .name("encode".to_owned())
+            .spawn(move || encode_loop(&p, &shared, &s, rx, content, fps, &handle));
+        if let Err(e) = spawned {
+            log::warn!("no thread for encoding: {e}");
+        }
+        Self { peer, tx, stop }
     }
 
-    pub async fn send_frame_to(
-        &self,
-        dest: SocketAddr,
-        mut frame: Frame,
-    ) -> Result<u64, MediaError> {
-        let seq = self.seq.fetch_add(1, Ordering::Relaxed);
-        frame.seq = seq;
-        let pkt = encode_udp_frame(&frame);
-        self.sock
-            .send_to(&pkt, dest)
-            .await
-            .map_err(|e| MediaError::Io(e.to_string()))?;
-        Ok(seq)
+    pub fn push(&self, f: Arc<Frame>) {
+        let _ = self.tx.send(Some(f));
+    }
+
+    pub fn peer(&self) -> &Arc<Peer> {
+        &self.peer
+    }
+}
+
+impl Drop for VideoSender {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
+struct SendState {
+    wants_key: AtomicBool,
+    live: AtomicBool,
+    /// Kilobits a second the network has room for.
+    room_kbps: AtomicU32,
+    most_kbps: AtomicU32,
+}
+
+fn encode_loop(
+    peer: &Peer,
+    shared: &SendState,
+    stop: &AtomicBool,
+    mut rx: watch::Receiver<Option<Arc<Frame>>>,
+    content: VideoContent,
+    fps: u32,
+    handle: &tokio::runtime::Handle,
+) {
+    let start = Instant::now();
+    let mut encoder: Option<VideoEncoder> = None;
+    let mut size = (0, 0);
+    let mut waiting: Option<Arc<Frame>> = None;
+    // A still picture is sent a few times more, each time sharper.
+    let mut refine = 0u8;
+    while !stop.load(Ordering::Relaxed) {
+        let next = handle.block_on(async {
+            tokio::time::timeout(Duration::from_millis(100), rx.changed()).await
+        });
+        match next {
+            Ok(Ok(())) => {
+                waiting = rx.borrow_and_update().clone();
+                refine = 4;
+            }
+            Ok(Err(_)) => return,
+            // A still screen sends nothing, but a phone that lost a picture needs one again.
+            Err(_) => {
+                if refine > 0 {
+                    refine -= 1;
+                } else if !shared.wants_key.load(Ordering::Relaxed) {
+                    continue;
+                }
+            }
+        }
+        let Some(frame) = waiting.clone() else {
+            continue;
+        };
+        if !shared.live.load(Ordering::Relaxed) {
+            continue;
+        }
+        let kbps = shared
+            .room_kbps
+            .load(Ordering::Relaxed)
+            .clamp(500, shared.most_kbps.load(Ordering::Relaxed).max(500));
+        let bits = kbps * 1_000;
+        if encoder.is_none() || size != (frame.width, frame.height) {
+            encoder = VideoEncoder::new(content, bits, fps).ok();
+            size = (frame.width, frame.height);
+        }
+        let Some(enc) = encoder.as_mut() else { return };
+        let _ = enc.set_bitrate(bits);
+        let key = shared.wants_key.swap(false, Ordering::Relaxed);
+        let taken = Instant::now();
+        match enc.encode(&frame, key, start.elapsed()) {
+            Ok(Some(p)) => peer.send_video(p.data, start.elapsed(), taken),
+            Ok(None) => {}
+            Err(e) => log::warn!("picture not encoded: {e}"),
+        }
+    }
+}
+
+/// What to send on a new stream.
+#[derive(Debug, Clone, Copy)]
+pub struct SendPlan {
+    pub video: Option<(VideoContent, u32)>,
+    pub sound: bool,
+    pub data: bool,
+    pub most_bits: u64,
+}
+
+/// One stream to a phone.
+pub struct Sender {
+    pub peer: Arc<Peer>,
+    pub video: Option<VideoSender>,
+    shared: Arc<SendState>,
+}
+
+impl Sender {
+    pub async fn start(
+        stream: &str,
+        plan: SendPlan,
+        out: mpsc::Sender<Message>,
+        opts: PeerOptions,
+        mut handlers: Handlers,
+    ) -> Result<Self, MediaError> {
+        let sends = Sends {
+            video: plan.video.is_some(),
+            sound: plan.sound,
+            data: plan.data,
+            most: plan.most_bits,
+        };
+        let (peer, mut events) = Peer::offer(stream, sends, out, opts).await?;
+        let peer = Arc::new(peer);
+        let shared = Arc::new(SendState::default());
+        shared.room_kbps.store(8_000, Ordering::Relaxed);
+        shared
+            .most_kbps
+            .store((plan.most_bits / 1_000) as u32, Ordering::Relaxed);
+        let video = plan.video.map(|(content, fps)| {
+            VideoSender::start(Arc::clone(&peer), Arc::clone(&shared), content, fps)
+        });
+        let state = Arc::clone(&shared);
+        tokio::spawn(async move {
+            let mut tell = |s: StreamState| {
+                if let Some(f) = handlers.state.as_mut() {
+                    f(s);
+                }
+            };
+            tell(StreamState::Connecting);
+            while let Some(e) = events.recv().await {
+                match e {
+                    PeerEvent::Connected => {
+                        if !state.live.swap(true, Ordering::Relaxed) {
+                            state.wants_key.store(true, Ordering::Relaxed);
+                        }
+                        tell(StreamState::Live);
+                    }
+                    PeerEvent::Interrupted => tell(StreamState::Interrupted),
+                    PeerEvent::WantsKey => state.wants_key.store(true, Ordering::Relaxed),
+                    PeerEvent::Room(bits) => state
+                        .room_kbps
+                        .store((bits / 1_000) as u32, Ordering::Relaxed),
+                    PeerEvent::Data(d) => {
+                        if let Some(f) = handlers.data.as_mut() {
+                            f(&d);
+                        }
+                    }
+                    PeerEvent::Closed => break,
+                    PeerEvent::DataOpen | PeerEvent::Video(_) | PeerEvent::Sound(_) => {}
+                }
+            }
+            state.live.store(false, Ordering::Relaxed);
+            tell(StreamState::Closed);
+        });
+        Ok(Self {
+            peer,
+            video,
+            shared,
+        })
+    }
+
+    pub fn on_message(&self, m: Message) {
+        self.peer.on_message(m);
+    }
+
+    /// Changes the most the pictures may use, for the sharpness setting.
+    pub fn set_most(&self, bits: u64) {
+        self.shared
+            .most_kbps
+            .store((bits / 1_000) as u32, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Sender {
+    fn drop(&mut self) {
+        self.peer.close();
     }
 }

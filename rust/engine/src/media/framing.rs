@@ -111,8 +111,8 @@ pub fn place(src: Size, rotation: u16, out: Size, crop: Option<Rect>) -> Placeme
     }
 }
 
-/// Rotates and fits `src` into an I420 frame of exact fixed size `out_size`, adding dimmed blurred
-/// side pillars when an upright phone feeds a landscape virtual camera.
+/// Turns, crops and fits `src` into a picture of exactly `out_size`. An upright picture gets soft,
+/// darker sides, so that a call always sees a full picture.
 pub fn fit_i420(src: &Frame, rotation: u16, out_size: Size, crop: Option<Rect>) -> Frame {
     let p = place(
         Size {
@@ -123,125 +123,308 @@ pub fn fit_i420(src: &Frame, rotation: u16, out_size: Size, crop: Option<Rect>) 
         out_size,
         crop,
     );
-
-    // Fast path: already exact size, 0 rotation, full frame, no pillarbox.
+    let whole = (p.src_crop.w - 1.0).abs() < 1e-4 && (p.src_crop.h - 1.0).abs() < 1e-4;
     if p.rotation == 0
         && !p.pillarbox_blur
         && src.width == out_size.width
         && src.height == out_size.height
-        && (p.src_crop.w - 1.0).abs() < 1e-4
-        && (p.src_crop.h - 1.0).abs() < 1e-4
-        && p.src_crop.x.abs() < 1e-4
-        && p.src_crop.y.abs() < 1e-4
+        && whole
     {
         return src.clone();
     }
 
-    let ow = out_size.width as usize;
-    let oh = out_size.height as usize;
-    let uv_w = ow.div_ceil(2);
-    let uv_h = oh.div_ceil(2);
-    let mut y_out = vec![24u8; ow * oh];
-    let mut u_out = vec![128u8; uv_w * uv_h];
-    let mut v_out = vec![128u8; uv_w * uv_h];
-
-    let sample_rot = |rx: f32, ry: f32| -> (u8, u8, u8) {
-        let (sx_n, sy_n) = match p.rotation {
-            90 => (ry, 1.0 - rx),
-            180 => (1.0 - rx, 1.0 - ry),
-            270 => (1.0 - ry, rx),
-            _ => (rx, ry),
-        };
-        let sx = ((sx_n * (src.width.saturating_sub(1)) as f32).round() as usize)
-            .min(src.width.saturating_sub(1) as usize);
-        let sy = ((sy_n * (src.height.saturating_sub(1)) as f32).round() as usize)
-            .min(src.height.saturating_sub(1) as usize);
-        let sw = src.width as usize;
-        let suv_w = sw.div_ceil(2);
-        let yv = src.y.get(sy * sw + sx).copied().unwrap_or(16);
-        let uv_idx = (sy / 2) * suv_w + (sx / 2);
-        let uv = src.u.get(uv_idx).copied().unwrap_or(128);
-        let vv = src.v.get(uv_idx).copied().unwrap_or(128);
-        (yv, uv, vv)
+    let turned;
+    let src = if p.rotation == 0 {
+        src
+    } else {
+        turned = rotate_i420(src, p.rotation);
+        &turned
     };
+    let (ow, oh) = (out_size.width as usize, out_size.height as usize);
+    let mut out = Frame::new_blank(out_size.width, out_size.height, src.seq);
+    out.timestamp_us = src.timestamp_us;
 
-    // If pillarboxed, first render a dimmed heavily-downsampled background across the full frame.
     if p.pillarbox_blur {
-        for oy in 0..oh {
-            let ry = (oy as f32 / oh.max(1) as f32).clamp(0.0, 1.0);
-            for ox in 0..ow {
-                // Sample coarsely every 16 px for soft pillarbox background.
-                let qx = ((ox / 16) * 16) as f32 / ow.max(1) as f32;
-                let (yv, uv, vv) = sample_rot(qx.clamp(0.0, 1.0), ry);
-                y_out[oy * ow + ox] = ((yv as u16) * 6 / 10) as u8;
-                if oy.is_multiple_of(2) && ox.is_multiple_of(2) {
-                    let idx = (oy / 2) * uv_w + (ox / 2);
-                    u_out[idx] = uv;
-                    v_out[idx] = vv;
-                }
-            }
-        }
+        soft_sides(src, &mut out);
     }
 
-    let dx0 = (p.dst.x.max(0.0) as usize).min(ow);
-    let dy0 = (p.dst.y.max(0.0) as usize).min(oh);
-    let dw = (p.dst.w.round() as usize).min(ow.saturating_sub(dx0));
-    let dh = (p.dst.h.round() as usize).min(oh.saturating_sub(dy0));
-
-    for ly in 0..dh {
-        let oy = dy0 + ly;
-        let ry = p.src_crop.y + (ly as f32 / dh.max(1) as f32) * p.src_crop.h;
-        for lx in 0..dw {
-            let ox = dx0 + lx;
-            let rx = p.src_crop.x + (lx as f32 / dw.max(1) as f32) * p.src_crop.w;
-            let (yv, uv, vv) = sample_rot(rx.clamp(0.0, 1.0), ry.clamp(0.0, 1.0));
-            y_out[oy * ow + ox] = yv;
-            if oy.is_multiple_of(2) && ox.is_multiple_of(2) {
-                let idx = (oy / 2) * uv_w + (ox / 2);
-                u_out[idx] = uv;
-                v_out[idx] = vv;
-            }
-        }
+    // Everything that is written starts on an even pixel, so that colour and light stay together.
+    let x0 = (p.dst.x.max(0.0) as usize).min(ow) & !1;
+    let y0 = (p.dst.y.max(0.0) as usize).min(oh) & !1;
+    let dw = (p.dst.w.round() as usize).min(ow - x0);
+    let dh = (p.dst.h.round() as usize).min(oh - y0);
+    let (sw, sh) = (src.width as usize, src.height as usize);
+    scale_plane(
+        &Plane {
+            data: &src.y,
+            w: sw,
+            h: sh,
+        },
+        p.src_crop,
+        &mut out.y,
+        ow,
+        (x0, y0, dw, dh),
+    );
+    let (cw, ch) = (sw.div_ceil(2), sh.div_ceil(2));
+    let area = (x0 / 2, y0 / 2, dw.div_ceil(2), dh.div_ceil(2));
+    for (from, to) in [(&src.u, &mut out.u), (&src.v, &mut out.v)] {
+        scale_plane(
+            &Plane {
+                data: from,
+                w: cw,
+                h: ch,
+            },
+            p.src_crop,
+            to,
+            ow.div_ceil(2),
+            area,
+        );
     }
+    out
+}
 
+/// Turns a picture clockwise by 90, 180 or 270 degrees.
+pub fn rotate_i420(src: &Frame, rotation: u16) -> Frame {
+    let (w, h) = (src.width as usize, src.height as usize);
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let (nw, nh) = if rotation == 180 { (w, h) } else { (h, w) };
     Frame {
-        width: out_size.width,
-        height: out_size.height,
-        y: y_out,
-        u: u_out,
-        v: v_out,
+        width: nw as u32,
+        height: nh as u32,
+        y: rotate_plane(&src.y, w, h, rotation),
+        u: rotate_plane(&src.u, cw, ch, rotation),
+        v: rotate_plane(&src.v, cw, ch, rotation),
         seq: src.seq,
         timestamp_us: src.timestamp_us,
     }
 }
 
-/// Generates a calm dark-slate "Reconnecting" still I420 frame at `out_size` (pushed at 5 fps
-/// when live video has not arrived for 2 seconds, M4).
-pub fn reconnecting_still(out_size: Size, seq: u64) -> Frame {
-    let w = out_size.width as usize;
-    let h = out_size.height as usize;
-    let mut y = vec![24u8; w * h];
-    let uv_len = w.div_ceil(2) * h.div_ceil(2);
-    let u = vec![128u8; uv_len];
-    let v = vec![128u8; uv_len];
-
-    // Subtle centered pill emblem so the still frame is visually distinct from dead black.
-    let y0 = (h * 45) / 100;
-    let y1 = (h * 55) / 100;
-    let x0 = (w * 35) / 100;
-    let x1 = (w * 65) / 100;
-    for row in y0..y1 {
-        for col in x0..x1 {
-            y[row * w + col] = 76;
+fn rotate_plane(src: &[u8], w: usize, h: usize, rotation: u16) -> Vec<u8> {
+    if rotation == 180 {
+        let mut out = src[..w * h].to_vec();
+        out.reverse();
+        return out;
+    }
+    // Small squares keep both the read and the written memory close together.
+    const TILE: usize = 32;
+    let mut out = vec![0u8; w * h];
+    for ty in (0..h).step_by(TILE) {
+        for tx in (0..w).step_by(TILE) {
+            for y in ty..(ty + TILE).min(h) {
+                let row = &src[y * w..(y + 1) * w];
+                for (x, &px) in row.iter().enumerate().take((tx + TILE).min(w)).skip(tx) {
+                    let at = if rotation == 90 {
+                        x * h + (h - 1 - y)
+                    } else {
+                        (w - 1 - x) * h + y
+                    };
+                    out[at] = px;
+                }
+            }
         }
     }
-    Frame {
-        width: out_size.width,
-        height: out_size.height,
-        y,
-        u,
-        v,
-        seq,
-        timestamp_us: 0,
+    out
+}
+
+/// One plane of a picture without gaps between rows.
+pub struct Plane<'a> {
+    pub data: &'a [u8],
+    pub w: usize,
+    pub h: usize,
+}
+
+/// Scales the part `crop` (0..1) of `src` smoothly into `area` (x, y, width, height) of `dst`.
+pub fn scale_plane(
+    src: &Plane<'_>,
+    crop: Rect,
+    dst: &mut [u8],
+    dst_w: usize,
+    area: (usize, usize, usize, usize),
+) {
+    let (ax, ay, aw, ah) = area;
+    if aw == 0 || ah == 0 || src.w == 0 || src.h == 0 {
+        return;
     }
+    // Positions in 1/128 pixels, sampled at pixel centres.
+    let steps = |n: usize, from: f32, len: f32, size: usize| -> Vec<(u32, u16)> {
+        let scale = len * size as f32 / n as f32;
+        let start = from * size as f32;
+        (0..n)
+            .map(|i| {
+                let at = (start + (i as f32 + 0.5) * scale - 0.5).clamp(0.0, (size - 1) as f32);
+                let whole = at as u32;
+                let part = ((at - whole as f32) * 128.0) as u16;
+                if whole as usize + 1 >= size {
+                    ((size.max(2) - 2) as u32, if size > 1 { 128 } else { 0 })
+                } else {
+                    (whole, part)
+                }
+            })
+            .collect()
+    };
+    let cols = steps(aw, crop.x, crop.w, src.w);
+    let rows = steps(ah, crop.y, crop.h, src.h);
+    let mut line = vec![0u16; src.w + 1];
+    let mut last = None;
+    for (j, &(sy, fy)) in rows.iter().enumerate() {
+        if last != Some((sy, fy)) {
+            last = Some((sy, fy));
+            let a = &src.data[sy as usize * src.w..][..src.w];
+            let next = (sy as usize + 1).min(src.h - 1);
+            let b = &src.data[next * src.w..][..src.w];
+            for ((l, &pa), &pb) in line.iter_mut().zip(a).zip(b) {
+                *l = u16::from(pa) * (128 - fy) + u16::from(pb) * fy;
+            }
+            line[src.w] = line[src.w - 1];
+        }
+        let to = &mut dst[(ay + j) * dst_w + ax..][..aw];
+        for (px, &(sx, fx)) in to.iter_mut().zip(&cols) {
+            let l = u32::from(line[sx as usize]);
+            let r = u32::from(line[sx as usize + 1]);
+            *px = ((l * u32::from(128 - fx) + r * u32::from(fx) + 8_192) >> 14) as u8;
+        }
+    }
+}
+
+/// Fills `out` with a very soft, darker copy of the middle of `src`.
+fn soft_sides(src: &Frame, out: &mut Frame) {
+    const W: usize = 32;
+    const H: usize = 18;
+    let aspect = src.width as f32 / src.height.max(1) as f32;
+    let keep = (aspect * out.height as f32 / out.width.max(1) as f32).min(1.0);
+    let crop = Rect {
+        x: 0.0,
+        y: (1.0 - keep) / 2.0,
+        w: 1.0,
+        h: keep,
+    };
+    let (ow, oh) = (out.width as usize, out.height as usize);
+    let (sw, sh) = (src.width as usize, src.height as usize);
+    let planes = [
+        (&src.y, sw, sh, &mut out.y, ow, oh, true),
+        (
+            &src.u,
+            sw.div_ceil(2),
+            sh.div_ceil(2),
+            &mut out.u,
+            ow.div_ceil(2),
+            oh.div_ceil(2),
+            false,
+        ),
+        (
+            &src.v,
+            sw.div_ceil(2),
+            sh.div_ceil(2),
+            &mut out.v,
+            ow.div_ceil(2),
+            oh.div_ceil(2),
+            false,
+        ),
+    ];
+    for (from, w, h, to, tw, th, light) in planes {
+        let mut small = average(from, w, h, crop, W, H);
+        for _ in 0..2 {
+            small = blur3(&small, W, H);
+        }
+        if light {
+            for v in &mut small {
+                *v = 16 + (v.saturating_sub(16) as u16 * 5 / 10) as u8;
+            }
+        }
+        let whole = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+        };
+        scale_plane(
+            &Plane {
+                data: &small,
+                w: W,
+                h: H,
+            },
+            whole,
+            to,
+            tw,
+            (0, 0, tw, th),
+        );
+    }
+}
+
+fn average(src: &[u8], w: usize, h: usize, crop: Rect, tw: usize, th: usize) -> Vec<u8> {
+    let mut out = vec![0u8; tw * th];
+    let (cx, cy) = (crop.x * w as f32, crop.y * h as f32);
+    let (cw, ch) = (crop.w * w as f32 / tw as f32, crop.h * h as f32 / th as f32);
+    for j in 0..th {
+        for i in 0..tw {
+            // Sixteen points in each square are plenty for something this soft.
+            let mut sum = 0u32;
+            for k in 0..16 {
+                let fx = i as f32 + ((k % 4) as f32 + 0.5) / 4.0;
+                let fy = j as f32 + ((k / 4) as f32 + 0.5) / 4.0;
+                let x = ((cx + fx * cw) as usize).min(w - 1);
+                let y = ((cy + fy * ch) as usize).min(h - 1);
+                sum += u32::from(src[y * w + x]);
+            }
+            out[j * tw + i] = (sum / 16) as u8;
+        }
+    }
+    out
+}
+
+fn blur3(src: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut out = vec![0u8; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let mut sum = 0u32;
+            for dy in 0..3usize {
+                for dx in 0..3usize {
+                    let sx = (x + dx).saturating_sub(1).min(w - 1);
+                    let sy = (y + dy).saturating_sub(1).min(h - 1);
+                    sum += u32::from(src[sy * w + sx]);
+                }
+            }
+            out[y * w + x] = (sum / 9) as u8;
+        }
+    }
+    out
+}
+
+const RECONNECTING: &[u8] = include_bytes!("reconnecting.png");
+
+/// The calm "yfph is reconnecting" picture other apps see while a phone is away.
+pub fn reconnecting_still(out_size: Size, seq: u64) -> Frame {
+    let mut f = Frame::new_blank(out_size.width, out_size.height, seq);
+    f.y.fill(28);
+    let Ok(words) = image::load_from_memory(RECONNECTING).map(image::DynamicImage::into_luma8)
+    else {
+        return f;
+    };
+    let (ow, oh) = (out_size.width as usize, out_size.height as usize);
+    let tw = (ow * 5 / 10).max(2) & !1;
+    let th = (tw * words.height() as usize / words.width().max(1) as usize).max(2) & !1;
+    let mut small = vec![0u8; tw * th];
+    scale_plane(
+        &Plane {
+            data: words.as_raw(),
+            w: words.width() as usize,
+            h: words.height() as usize,
+        },
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+        },
+        &mut small,
+        tw,
+        (0, 0, tw, th),
+    );
+    let (x0, y0) = ((ow - tw) / 2, oh.saturating_sub(th) / 2);
+    for (j, row) in small.chunks(tw).enumerate() {
+        for (px, &a) in f.y[(y0 + j) * ow + x0..].iter_mut().zip(row) {
+            *px = 28 + (u16::from(a) * 200 / 255) as u8;
+        }
+    }
+    f
 }

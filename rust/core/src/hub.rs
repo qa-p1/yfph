@@ -379,6 +379,17 @@ impl Hub {
         }
     }
 
+    /// Drops the connection to `id` without a goodbye, like a lost network does.
+    pub fn cut(&self, id: &DeviceId) {
+        let link = {
+            let guard = self.inner.links.lock().unwrap_or_else(|e| e.into_inner());
+            guard.get(id).cloned()
+        };
+        if let Some(link) = link {
+            link.close();
+        }
+    }
+
     /// Returns this device's [`Identity`].
     pub fn identity(&self) -> &Identity {
         &self.inner.identity

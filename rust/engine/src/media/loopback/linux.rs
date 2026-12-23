@@ -15,7 +15,7 @@ pub struct LinuxLoopback {
 
 #[cfg(target_os = "linux")]
 impl LinuxLoopback {
-    pub fn open() -> Result<Self, MediaError> {
+    pub fn open(_quiet: bool) -> Result<Self, MediaError> {
         let parec = Command::new("parec")
             .args([
                 "--device=@DEFAULT_MONITOR@",
@@ -65,7 +65,7 @@ pub struct LinuxLoopback;
 
 #[cfg(not(target_os = "linux"))]
 impl LinuxLoopback {
-    pub fn open() -> Result<Self, MediaError> {
+    pub fn open(_quiet: bool) -> Result<Self, MediaError> {
         Err(MediaError::NotSupported("Linux loopback only".to_owned()))
     }
 }

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -362,7 +362,7 @@ async fn run_phone_loop(
                 let Some(req) = maybe_req else { break; };
                 match req {
                     BridgeRequest::Stop => {
-                        shutdown_phone(&hub, &state);
+                        shutdown_phone(&hub, &state, &sink);
                         break;
                     }
                     BridgeRequest::Input(msg) => {
@@ -401,15 +401,15 @@ async fn run_phone_loop(
                             let actions = if let Some(err) = rr.error {
                                 guard.roles.mark_failed(&rr.device_id, rr.role, err)
                             } else if rr.run == Some(RoleRun::Off) {
-                                guard.roles.stop(&rr.device_id, rr.role)
+                                guard.roles.on_remote_stop(&rr.device_id, rr.role)
                             } else {
                                 guard.roles.mark_on(&rr.device_id, rr.role, rr.used_by)
                             };
-                            guard.core.roles = guard.roles.snapshot();
+                            guard.core.roles = seen_roles(&guard);
                             emit_state(&sink, &guard.core);
                             actions
                         };
-                        dispatch_actions(&hub, actions);
+                        dispatch_actions(&hub, &sink, actions);
                     }
                     BridgeRequest::Command { req_id, cmd, reply } => {
                         let is_quit = matches!(cmd, Command::Quit);
@@ -439,12 +439,12 @@ async fn run_phone_loop(
                     let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
                     let actions = guard.roles.tick(Instant::now());
                     if !actions.is_empty() {
-                        guard.core.roles = guard.roles.snapshot();
+                        guard.core.roles = seen_roles(&guard);
                         emit_state(&sink, &guard.core);
                     }
                     actions
                 };
-                dispatch_actions(&hub, actions);
+                dispatch_actions(&hub, &sink, actions);
             }
         }
     }
@@ -486,7 +486,7 @@ async fn handle_phone_command(
                 sync_state(hub, &mut guard, sink);
                 actions
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
             // Connect to the chosen computer if not already linked.
             let already_linked = {
                 let guard = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -518,8 +518,13 @@ async fn handle_phone_command(
                 guard.connected.remove(&id);
             }
             hub.forget(&id);
-            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-            sync_state(hub, &mut guard, sink);
+            let actions = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                let actions = guard.roles.forget(&id);
+                sync_state(hub, &mut guard, sink);
+                actions
+            };
+            dispatch_actions(hub, sink, actions);
             Ok(())
         }
         Command::RingDevice { id } => {
@@ -540,11 +545,14 @@ async fn handle_phone_command(
         } => {
             let actions = {
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-                let actions = guard.roles.start(&phone_id, role, settings, Instant::now());
+                let peer = role_peer(&guard, &phone_id)?;
+                let actions = guard
+                    .roles
+                    .start_here(&peer, role, settings, Instant::now());
                 sync_state(hub, &mut guard, sink);
                 actions
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
             Ok(())
         }
         Command::ChangeRole {
@@ -554,21 +562,23 @@ async fn handle_phone_command(
         } => {
             let actions = {
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-                let actions = guard.roles.change(&phone_id, role, settings);
+                let peer = role_peer(&guard, &phone_id)?;
+                let actions = guard.roles.on_remote_change(&peer, role, settings);
                 sync_state(hub, &mut guard, sink);
                 actions
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
             Ok(())
         }
         Command::StopRole { phone_id, role } => {
             let actions = {
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-                let actions = guard.roles.stop(&phone_id, role);
+                let peer = role_peer(&guard, &phone_id)?;
+                let actions = guard.roles.on_remote_stop(&peer, role);
                 sync_state(hub, &mut guard, sink);
                 actions
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
             Ok(())
         }
         Command::StopAll => {
@@ -579,7 +589,7 @@ async fn handle_phone_command(
                 sync_state(hub, &mut guard, sink);
                 actions
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
             Ok(())
         }
         Command::SaveDeck { deck } => {
@@ -630,17 +640,20 @@ async fn handle_phone_command(
                 };
                 let target = active_connected(&guard);
                 let mut actions = Vec::new();
-                if let Some(peer) = target {
+                let Some(peer) = target else {
+                    return Err(AppFailure::of(FailureCode::LinkLost));
+                };
+                {
                     let now = Instant::now();
                     for pr in preset.roles {
-                        actions.extend(guard.roles.start(&peer, pr.role, pr.settings, now));
+                        actions.extend(guard.roles.start_here(&peer, pr.role, pr.settings, now));
                     }
                 }
                 guard.core.running_preset = Some(id);
                 sync_state(hub, &mut guard, sink);
                 actions
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
             Ok(())
         }
         Command::StopPreset => {
@@ -651,7 +664,7 @@ async fn handle_phone_command(
                 sync_state(hub, &mut guard, sink);
                 actions
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
             Ok(())
         }
         Command::SaveSettings { map } => {
@@ -666,7 +679,7 @@ async fn handle_phone_command(
             Ok(())
         }
         Command::Quit => {
-            shutdown_phone(hub, state);
+            shutdown_phone(hub, state, sink);
             Ok(())
         }
         Command::ShowPairing
@@ -699,11 +712,11 @@ fn handle_phone_hub_event(
                 if guard.roles.active_device().is_none() {
                     actions.extend(guard.roles.use_device(&dev_id));
                 }
-                actions.extend(guard.roles.on_link_restored(&dev_id, Instant::now()));
+                actions.extend(guard.roles.resume_here(&dev_id, Instant::now()));
                 sync_state(hub, &mut guard, sink);
                 (actions, guard.core.presets.clone())
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
             hub.send(&dev_id, Message::PresetsState { presets });
         }
         HubEvent::Lost(dev_id) => {
@@ -731,7 +744,7 @@ fn handle_phone_hub_event(
                 }
                 actions
             };
-            dispatch_actions(hub, actions);
+            dispatch_actions(hub, sink, actions);
         }
         HubEvent::Message(dev_id, msg) => match msg {
             Message::RoleStart { role, settings } => {
@@ -744,7 +757,7 @@ fn handle_phone_hub_event(
                     sync_state(hub, &mut guard, sink);
                     actions
                 };
-                dispatch_actions(hub, actions);
+                dispatch_actions(hub, sink, actions);
             }
             Message::RoleChange { role, settings } => {
                 let actions = {
@@ -753,7 +766,7 @@ fn handle_phone_hub_event(
                     sync_state(hub, &mut guard, sink);
                     actions
                 };
-                dispatch_actions(hub, actions);
+                dispatch_actions(hub, sink, actions);
             }
             Message::RoleStop { role } => {
                 let actions = {
@@ -762,7 +775,7 @@ fn handle_phone_hub_event(
                     sync_state(hub, &mut guard, sink);
                     actions
                 };
-                dispatch_actions(hub, actions);
+                dispatch_actions(hub, sink, actions);
             }
             Message::RoleState {
                 role,
@@ -772,7 +785,7 @@ fn handle_phone_hub_event(
                 problem,
             } => {
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-                guard.roles.on_remote_state(
+                guard.roles.on_host_state(
                     &dev_id,
                     role,
                     RoleStatus {
@@ -781,7 +794,6 @@ fn handle_phone_hub_event(
                         used_by,
                         problem,
                     },
-                    Instant::now(),
                 );
                 sync_state(hub, &mut guard, sink);
             }
@@ -836,15 +848,17 @@ fn handle_phone_hub_event(
                     hub.trust_store().remove(&dev_id);
                 }
                 guard.connected.remove(&dev_id);
-                let _ = guard.roles.on_link_lost(&dev_id);
+                let actions = guard.roles.on_link_lost(&dev_id);
                 sync_state(hub, &mut guard, sink);
+                drop(guard);
+                dispatch_actions(hub, sink, actions);
             }
             _ => {}
         },
     }
 }
 
-fn shutdown_phone(hub: &Arc<Hub>, state: &Arc<Mutex<PhoneState>>) {
+fn shutdown_phone(hub: &Arc<Hub>, state: &Arc<Mutex<PhoneState>>, sink: &Arc<dyn EventSink>) {
     let (actions, peers) = {
         let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
         for (_, reconn) in guard.reconnectors.drain() {
@@ -854,7 +868,7 @@ fn shutdown_phone(hub: &Arc<Hub>, state: &Arc<Mutex<PhoneState>>) {
         let peers: Vec<DeviceId> = guard.connected.iter().cloned().collect();
         (actions, peers)
     };
-    dispatch_actions(hub, actions);
+    dispatch_actions(hub, sink, actions);
     for peer in peers {
         hub.send(
             &peer,
@@ -882,7 +896,7 @@ fn mark_connected(
 fn sync_state(hub: &Hub, guard: &mut PhoneState, sink: &Arc<dyn EventSink>) {
     let active = guard.roles.active_device();
     guard.core.devices = trust_to_devices(hub, &guard.connected, active, &guard.core.devices);
-    guard.core.roles = guard.roles.snapshot();
+    guard.core.roles = seen_roles(guard);
     emit_state(sink, &guard.core);
 }
 
@@ -932,10 +946,53 @@ fn active_connected(st: &PhoneState) -> Option<DeviceId> {
     st.connected.iter().next().cloned()
 }
 
-fn dispatch_actions(hub: &Hub, actions: Vec<RoleAction>) {
+/// The app sees this phone's own roles under this phone's id, whichever computer they are for.
+fn seen_roles(st: &PhoneState) -> BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>> {
+    let mut all = st.roles.snapshot();
+    let with = st
+        .roles
+        .active_device()
+        .cloned()
+        .or_else(|| st.connected.iter().next().cloned());
+    if let Some(mine) = with.and_then(|id| all.get(&id).cloned()) {
+        all.insert(st.core.me.id.clone(), mine);
+    }
+    all
+}
+
+/// The computer a command about "this phone" is meant for.
+fn role_peer(st: &PhoneState, id: &DeviceId) -> Result<DeviceId, AppFailure> {
+    if *id != st.core.me.id {
+        return Ok(id.clone());
+    }
+    active_connected(st).ok_or_else(|| AppFailure::of(FailureCode::LinkLost))
+}
+
+/// Sends what goes to the computer, and tells the app what to do with its own hardware:
+/// `{"local": {"do": "start" | "change" | "stop", "device_id", "role", "settings"}}`.
+fn dispatch_actions(hub: &Hub, sink: &Arc<dyn EventSink>, actions: Vec<RoleAction>) {
     for action in actions {
-        if let RoleAction::Send { to, msg } = action {
-            hub.send(&to, msg);
+        let (what, device_id, role, settings) = match action {
+            RoleAction::Send { to, msg } => {
+                hub.send(&to, msg);
+                continue;
+            }
+            RoleAction::StartLocal {
+                device_id,
+                role,
+                settings,
+            } => ("start", device_id, role, settings),
+            RoleAction::ChangeLocal {
+                device_id,
+                role,
+                settings,
+            } => ("change", device_id, role, settings),
+            RoleAction::StopLocal { device_id, role } => ("stop", device_id, role, JsonMap::new()),
+        };
+        if let Ok(s) = serde_json::to_string(&json!({
+            "local": { "do": what, "device_id": device_id, "role": role, "settings": settings }
+        })) {
+            let _ = sink.emit(s);
         }
     }
 }

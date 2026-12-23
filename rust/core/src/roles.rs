@@ -186,8 +186,9 @@ impl RoleManager {
         }
 
         entry.status.run = RoleRun::On;
+        // What the computer found out while this was starting still holds.
+        let used_by = used_by.or(entry.status.used_by.take());
         entry.status.used_by = used_by.clone();
-        entry.status.problem = None;
         entry.started_at = None;
         entry.paused_from_active = false;
 
@@ -365,11 +366,109 @@ impl RoleManager {
             }
         }
         let run = status.run;
+        let (used_by, problem) = (entry.status.used_by.take(), entry.status.problem.take());
         entry.status = status;
+        if run == RoleRun::On && entry.status.problem.is_none() {
+            // The phone repeats its state after a change. What this computer found out still holds.
+            entry.status.used_by = entry.status.used_by.take().or(used_by);
+            entry.status.problem = problem;
+        }
         entry.started_at = (run == RoleRun::Starting).then_some(now);
         if run != RoleRun::Paused {
             entry.paused_from_active = false;
         }
+    }
+
+    /// Starts a role on this phone and tells the computer. The phone runs the hardware, so its word
+    /// about a role is the one that counts.
+    pub fn start_here(
+        &mut self,
+        device_id: &DeviceId,
+        role: RoleId,
+        settings: JsonMap,
+        now: Instant,
+    ) -> Vec<RoleAction> {
+        self.on_remote_start(device_id, role, settings, now)
+    }
+
+    /// Stops everything for a device that is no longer trusted, and forgets about it.
+    pub fn forget(&mut self, device_id: &DeviceId) -> Vec<RoleAction> {
+        let actions = self.stop_device_local_only(device_id);
+        self.entries.remove(device_id);
+        if self.active_device.as_ref() == Some(device_id) {
+            self.active_device = None;
+        }
+        actions
+    }
+
+    /// Takes up again on this phone what a lost link paused.
+    pub fn resume_here(&mut self, device_id: &DeviceId, now: Instant) -> Vec<RoleAction> {
+        let paused: Vec<(RoleId, JsonMap)> = self
+            .entries
+            .get(device_id)
+            .into_iter()
+            .flatten()
+            .filter(|(_, e)| e.status.run == RoleRun::Paused && e.paused_from_active)
+            .map(|(&role, e)| (role, e.status.settings.clone()))
+            .collect();
+        paused
+            .into_iter()
+            .flat_map(|(role, s)| self.start_here(device_id, role, s, now))
+            .collect()
+    }
+
+    /// Adds facts about a running role that only the computer knows. Nothing happens when they are
+    /// not new or the role is off.
+    pub fn note(
+        &mut self,
+        device_id: &DeviceId,
+        role: RoleId,
+        used_by: Option<String>,
+        problem: Option<AppFailure>,
+    ) -> Vec<RoleAction> {
+        let entry = self.entry_mut(device_id, role);
+        let st = &mut entry.status;
+        if !matches!(st.run, RoleRun::On | RoleRun::Starting)
+            || (st.used_by == used_by && st.problem == problem)
+        {
+            return Vec::new();
+        }
+        st.used_by = used_by;
+        st.problem = problem;
+        vec![RoleAction::Send {
+            to: device_id.clone(),
+            msg: Message::RoleState {
+                role,
+                run: st.run,
+                settings: st.settings.clone(),
+                used_by: st.used_by.clone(),
+                problem: st.problem.clone(),
+            },
+        }]
+    }
+
+    /// The computer's `role.state`, seen from the phone: only who uses it and what is missing.
+    pub fn on_host_state(&mut self, device_id: &DeviceId, role: RoleId, status: RoleStatus) {
+        let entry = self.entry_mut(device_id, role);
+        if entry.status.run != RoleRun::Off && entry.status.run != RoleRun::Failed {
+            entry.status.used_by = status.used_by;
+            entry.status.problem = status.problem;
+        }
+    }
+
+    /// Roles the phone never took up again after a lost link are off.
+    pub fn drop_paused(&mut self, device_id: &DeviceId) -> bool {
+        let mut any = false;
+        if let Some(roles) = self.entries.get_mut(device_id) {
+            for e in roles.values_mut() {
+                if e.status.run == RoleRun::Paused && e.paused_from_active {
+                    e.status.run = RoleRun::Off;
+                    e.paused_from_active = false;
+                    any = true;
+                }
+            }
+        }
+        any
     }
 
     /// Stops every active/paused/failed role across every paired phone (`StopAll`).

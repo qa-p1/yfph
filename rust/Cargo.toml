@@ -6,3 +6,12 @@ resolver = "2"
 version = "1.0.0"
 edition = "2021"
 license = "MIT"
+
+# Pictures and sound are too slow for tests without this.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

@@ -1,0 +1,450 @@
+//! The whole way: phone core, encrypted link, WebRTC, media host, virtual devices.
+
+mod support;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use support::{here, FakePhone};
+use tokio::sync::watch;
+use yfph_core::message::Command;
+use yfph_core::model::{DeviceKind, FailureCode, Me, RoleId, RoleRun};
+use yfph_engine::gamepad::{buttons, Pad, PadState};
+use yfph_engine::media::host::Parts;
+use yfph_engine::media::loopback::Loopback;
+use yfph_engine::media::rtc::I420View;
+use yfph_engine::session::{Session, SessionConfig};
+use yfph_engine::vcam::{VCam, VCamError};
+use yfph_engine::vmic::{VMic, VMicError};
+
+#[derive(Default)]
+struct Got {
+    cam_open: bool,
+    cam_ready: bool,
+    pictures: Vec<((u32, u32), u8)>,
+    mic_open: bool,
+    sound: Vec<f32>,
+    pads: Vec<PadState>,
+    loop_open: Option<bool>,
+}
+
+type Shared = Arc<Mutex<Got>>;
+
+struct Cam(Shared, (u32, u32));
+impl VCam for Cam {
+    fn push(&mut self, p: &I420View<'_>) -> Result<(), VCamError> {
+        assert_eq!(
+            (p.width, p.height),
+            self.1,
+            "apps must never see another size"
+        );
+        let mid = p.y[p.y_stride * (p.height as usize / 2 - 2) + p.width as usize / 2];
+        self.0.lock().unwrap().pictures.push((self.1, mid));
+        Ok(())
+    }
+    fn used_by(&self) -> Option<String> {
+        Some("Zoom".to_owned())
+    }
+    fn size(&self) -> (u32, u32) {
+        self.1
+    }
+}
+impl Drop for Cam {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().cam_open = false;
+    }
+}
+
+struct Mic(Shared);
+impl VMic for Mic {
+    fn push(&mut self, s: &[f32]) -> Result<(), VMicError> {
+        self.0.lock().unwrap().sound.extend_from_slice(s);
+        Ok(())
+    }
+}
+impl Drop for Mic {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().mic_open = false;
+    }
+}
+
+struct Tone(Shared, u64, Instant);
+impl Loopback for Tone {
+    fn read_stereo_48k(&mut self, out: &mut [f32]) -> usize {
+        // As fast as a sound card would.
+        let due = Duration::from_micros(self.1 * 1_000_000 / 48_000);
+        if let Some(wait) = due.checked_sub(self.2.elapsed()) {
+            std::thread::sleep(wait);
+        }
+        for s in out.chunks_mut(2) {
+            s.fill((self.1 as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5);
+            self.1 += 1;
+        }
+        out.len()
+    }
+}
+impl Drop for Tone {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().loop_open = None;
+    }
+}
+
+struct Controller(Shared, watch::Receiver<(u8, u8)>);
+impl Pad for Controller {
+    fn set(&mut self, s: &PadState) {
+        self.0.lock().unwrap().pads.push(*s);
+    }
+    fn rumble(&self) -> watch::Receiver<(u8, u8)> {
+        self.1.clone()
+    }
+}
+
+fn parts(got: &Shared) -> Parts {
+    let (a, b, c, d) = (
+        Arc::clone(got),
+        Arc::clone(got),
+        Arc::clone(got),
+        Arc::clone(got),
+    );
+    Parts {
+        cam: Arc::new(move |size, _| {
+            let mut g = a.lock().unwrap();
+            if !g.cam_ready {
+                return Err(VCamError::NeedsSetup("Set up the camera once.".to_owned()));
+            }
+            g.cam_open = true;
+            drop(g);
+            Ok(Box::new(Cam(Arc::clone(&a), size)) as Box<dyn VCam>)
+        }),
+        mic: Arc::new(move || {
+            b.lock().unwrap().mic_open = true;
+            Ok(Box::new(Mic(Arc::clone(&b))) as Box<dyn VMic>)
+        }),
+        loopback: Arc::new(move |quiet| {
+            c.lock().unwrap().loop_open = Some(quiet);
+            Ok(Box::new(Tone(Arc::clone(&c), 0, Instant::now())) as Box<dyn Loopback>)
+        }),
+        pad: Arc::new(move || {
+            Ok(Box::new(Controller(Arc::clone(&d), watch::channel((0, 0)).1)) as Box<dyn Pad>)
+        }),
+        mic_used_by: Arc::new(|| Some("Teams".to_owned())),
+        models: PathBuf::from("../../assets/models"),
+        sounds: PathBuf::from("../../assets/sounds"),
+        peer: here(),
+    }
+}
+
+struct Desk {
+    session: Arc<Session>,
+    got: Shared,
+    dir: PathBuf,
+}
+
+async fn desk(name: &str) -> Desk {
+    let dir = std::env::temp_dir().join(format!("yfph_media_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let got = Shared::default();
+    got.lock().unwrap().cam_ready = true;
+    let session = Session::start_with_parts(
+        SessionConfig {
+            dir: dir.join("pc"),
+            me: Me {
+                id: "pc".into(),
+                name: "Desk".into(),
+                kind: DeviceKind::Linux,
+                can: vec![],
+            },
+            key: None,
+            port: Some(0),
+            ask: false,
+            announce: false,
+        },
+        Some(Box::new(yfph_engine::input::RecordingInput::new())),
+        None,
+        Some(Vec::new()),
+        Some(parts(&got)),
+    )
+    .await
+    .expect("session");
+    Desk { session, got, dir }
+}
+
+impl Desk {
+    async fn phone(&self, name: &str) -> FakePhone {
+        let p = FakePhone::start(&self.dir.join(name), name);
+        self.session
+            .run_command(Command::ShowPairing)
+            .await
+            .unwrap();
+        let link = self.session.state().offer.unwrap().link;
+        p.run(json!({"t": "pair.link", "link": link}))
+            .await
+            .unwrap();
+        p
+    }
+
+    fn run(&self, phone: &str, role: RoleId) -> RoleRun {
+        self.session
+            .state()
+            .roles
+            .get(phone)
+            .and_then(|r| r.get(&role))
+            .map_or(RoleRun::Off, |s| s.run)
+    }
+}
+
+impl Drop for Desk {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn until(what: &str, mut ok: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(12);
+    while !ok() {
+        assert!(Instant::now() < end, "still waiting for: {what}");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_phones_camera_becomes_the_computers_camera() {
+    let d = desk("cam").await;
+    let p = d.phone("pixel").await;
+    p.role("role.start", "camera", json!({"res": 720, "fps": 30}))
+        .await;
+    until("pictures", || d.got.lock().unwrap().pictures.len() > 20).await;
+    assert_eq!(d.got.lock().unwrap().pictures[0].0, (1280, 720));
+    assert_eq!(d.run("pixel", RoleId::Camera), RoleRun::On);
+    until("who uses it", || {
+        p.role_state("camera")["used_by"] == "Zoom"
+    })
+    .await;
+    assert_eq!(p.role_state("camera")["run"], "on");
+
+    // Other sharpness: other apps get the new size at once, the phone hears of the change.
+    p.role("role.change", "camera", json!({"res": 1080})).await;
+    until("1080p", || {
+        d.got
+            .lock()
+            .unwrap()
+            .pictures
+            .last()
+            .is_some_and(|p| p.0 == (1920, 1080))
+    })
+    .await;
+    assert!(p.local().contains(&"change camera".to_owned()));
+
+    p.role("role.stop", "camera", json!({})).await;
+    until("camera closed", || !d.got.lock().unwrap().cam_open).await;
+    until("off", || d.run("pixel", RoleId::Camera) == RoleRun::Off).await;
+    assert!(p.local().ends_with(&["stop camera".to_owned()]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_computer_can_start_and_stop_the_camera_too() {
+    let d = desk("remote").await;
+    let p = d.phone("pixel").await;
+    let start = |on: bool| {
+        let (phone_id, role) = ("pixel".to_owned(), RoleId::Camera);
+        if on {
+            Command::StartRole {
+                phone_id,
+                role,
+                settings: Default::default(),
+            }
+        } else {
+            Command::StopRole { phone_id, role }
+        }
+    };
+    d.session.run_command(start(true)).await.unwrap();
+    until("pictures", || d.got.lock().unwrap().pictures.len() > 5).await;
+    until("on here", || d.run("pixel", RoleId::Camera) == RoleRun::On).await;
+    d.session.run_command(start(false)).await.unwrap();
+    until("closed", || !d.got.lock().unwrap().cam_open).await;
+    until("phone stopped", || {
+        p.local().contains(&"stop camera".to_owned())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_setup_is_told_and_heals_by_itself() {
+    let d = desk("setup").await;
+    d.got.lock().unwrap().cam_ready = false;
+    let p = d.phone("pixel").await;
+    p.role("role.start", "camera", json!({})).await;
+    until("the reason", || {
+        p.role_state("camera")["problem"]["code"] == "needs_setup"
+    })
+    .await;
+    let here = d.session.state().roles["pixel"][&RoleId::Camera].clone();
+    assert_eq!(here.problem.unwrap().code, FailureCode::NeedsSetup);
+    until("the phone's camera stays on", || {
+        p.role_state("camera")["run"] == "on"
+            && p.role_state("camera")["problem"]["code"] == "needs_setup"
+    })
+    .await;
+    d.got.lock().unwrap().cam_ready = true;
+    until("healed", || {
+        p.role_state("camera")["problem"].is_null() && !d.got.lock().unwrap().pictures.is_empty()
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_link_shows_a_still_and_comes_back() {
+    let d = desk("lost").await;
+    let p = d.phone("pixel").await;
+    p.role("role.start", "camera", json!({"res": 720})).await;
+    until("pictures", || d.got.lock().unwrap().pictures.len() > 10).await;
+    d.session.hub().cut(&"pixel".into());
+    until("phone stops", || {
+        p.local().contains(&"stop camera".to_owned())
+    })
+    .await;
+    assert!(d.got.lock().unwrap().cam_open, "the call keeps its camera");
+    until("on again", || {
+        p.local().iter().filter(|l| *l == "start camera").count() == 2
+            && d.run("pixel", RoleId::Camera) == RoleRun::On
+    })
+    .await;
+    let n = d.got.lock().unwrap().pictures.len();
+    until("new pictures", || {
+        d.got.lock().unwrap().pictures.len() > n + 15
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_phones_microphone_becomes_the_computers_microphone() {
+    let d = desk("mic").await;
+    let p = d.phone("pixel").await;
+    let plain = json!({"denoise": false, "steady": false});
+    p.role("role.start", "mic", plain).await;
+    until("sound", || d.got.lock().unwrap().sound.len() > 48_000).await;
+    let loud = |s: &[f32]| s.iter().fold(0f32, |m, v| m.max(v.abs()));
+    {
+        let g = d.got.lock().unwrap();
+        assert!(loud(&g.sound[g.sound.len() - 9_600..]) > 0.05);
+    }
+    until("levels", || p.seen.lock().unwrap().levels > 5).await;
+    until("who listens", || p.role_state("mic")["used_by"] == "Teams").await;
+
+    p.role("role.change", "mic", json!({"muted": true})).await;
+    until("silence", || {
+        let g = d.got.lock().unwrap();
+        loud(&g.sound[g.sound.len() - 4_800..]) < 1e-3
+    })
+    .await;
+    // Silence keeps flowing, so that no app hangs.
+    let n = d.got.lock().unwrap().sound.len();
+    until("silence flows", || {
+        d.got.lock().unwrap().sound.len() > n + 4_800
+    })
+    .await;
+
+    p.role("role.stop", "mic", json!({})).await;
+    until("closed", || !d.got.lock().unwrap().mic_open).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_computers_sound_plays_on_the_phone() {
+    let d = desk("sound").await;
+    let p = d.phone("pixel").await;
+    p.role("role.start", "pc_sound", json!({"mute_pc": true}))
+        .await;
+    until("sound on the phone", || {
+        p.seen.lock().unwrap().heard > 48_000
+    })
+    .await;
+    assert!(p.seen.lock().unwrap().loudest > 0.4);
+    assert_eq!(d.got.lock().unwrap().loop_open, Some(true));
+    p.role("role.change", "pc_sound", json!({"mute_pc": false}))
+        .await;
+    until("speakers on", || {
+        d.got.lock().unwrap().loop_open == Some(false)
+    })
+    .await;
+    let n = p.seen.lock().unwrap().heard;
+    until("still sounding", || {
+        p.seen.lock().unwrap().heard > n + 24_000
+    })
+    .await;
+    p.role("role.stop", "pc_sound", json!({})).await;
+    until("closed", || d.got.lock().unwrap().loop_open.is_none()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_phone_is_a_game_controller() {
+    let d = desk("pad").await;
+    let p = d.phone("pixel").await;
+    p.role("role.start", "gamepad", json!({})).await;
+    let mut seq = 0;
+    until("buttons", || {
+        seq += 1;
+        p.press(
+            seq,
+            PadState {
+                buttons: buttons::A,
+                lx: 30_000,
+                ..PadState::neutral()
+            },
+        );
+        d.got
+            .lock()
+            .unwrap()
+            .pads
+            .iter()
+            .any(|s| s.buttons == buttons::A && s.lx > 28_000)
+    })
+    .await;
+    // The phone goes quiet: nothing stays pressed.
+    until("released", || {
+        d.got.lock().unwrap().pads.last() == Some(&PadState::neutral())
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_phones_are_two_cameras_with_one_on_air() {
+    let d = desk("two").await;
+    let a = d.phone("a").await;
+    let b = d.phone("b").await;
+    a.role("role.start", "camera", json!({"res": 720})).await;
+    b.role(
+        "role.start",
+        "camera",
+        json!({"res": 720, "active": "b", "fade": false}),
+    )
+    .await;
+    until("both", || {
+        d.run("a", RoleId::Camera) == RoleRun::On && d.run("b", RoleId::Camera) == RoleRun::On
+    })
+    .await;
+    let mut previews = d.session.subscribe_preview();
+    d.session
+        .media()
+        .unwrap()
+        .watch_previews(["a".to_owned(), "b".to_owned()].into());
+    let mut seen = std::collections::HashSet::new();
+    let end = Instant::now() + Duration::from_secs(8);
+    while seen.len() < 2 && Instant::now() < end {
+        if let Ok(Ok(f)) = tokio::time::timeout(Duration::from_secs(1), previews.recv()).await {
+            seen.insert(f.device_id);
+        }
+    }
+    assert_eq!(seen.len(), 2, "a preview for each phone");
+    assert_eq!(
+        d.session.media().unwrap().camera().plan().active.as_deref(),
+        Some("b")
+    );
+    b.role("role.stop", "camera", json!({})).await;
+    let n = d.got.lock().unwrap().pictures.len();
+    until("the other camera takes over", || {
+        d.got.lock().unwrap().pictures.len() > n + 10
+    })
+    .await;
+}

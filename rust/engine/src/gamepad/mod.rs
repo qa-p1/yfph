@@ -129,6 +129,15 @@ pub trait Pad: Send {
     fn rumble(&self) -> watch::Receiver<(u8, u8)>;
 }
 
+impl Pad for Box<dyn Pad> {
+    fn set(&mut self, s: &PadState) {
+        (**self).set(s);
+    }
+    fn rumble(&self) -> watch::Receiver<(u8, u8)> {
+        (**self).rumble()
+    }
+}
+
 /// Unordered-packet session wrapper that drops late packets, applies the 8% dead zone,
 /// and releases/centres all controls if no packet arrives for 500 ms.
 pub struct PadSession<P: Pad> {

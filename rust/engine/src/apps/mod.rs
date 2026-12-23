@@ -3,6 +3,7 @@
 pub mod front;
 pub mod mixer;
 pub mod power;
+pub mod privacy;
 pub mod shortcuts;
 pub mod slides;
 

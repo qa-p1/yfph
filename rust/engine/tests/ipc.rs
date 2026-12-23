@@ -518,29 +518,12 @@ async fn lost_link_pauses_role_and_reconnect_restores_role() {
     })
     .await;
 
-    // Reconnect from persisted phone identity -> engine sends RoleStart to restore it.
-    let (phone2, mut phone2_ev) = make_phone_hub(&phone_dir, "phone-1", "Pixel").await;
+    // The phone comes back and takes its camera up again by itself.
+    let (phone2, _phone2_ev) = make_phone_hub(&phone_dir, "phone-1", "Pixel").await;
     phone2
         .connect(&"pc-1".into())
         .await
         .expect("phone reconnects");
-
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            if let Some(HubEvent::Message(
-                _,
-                Message::RoleStart {
-                    role: RoleId::Camera,
-                    ..
-                },
-            )) = phone2_ev.recv().await
-            {
-                break;
-            }
-        }
-    })
-    .await
-    .expect("phone receives resumed role.start after reconnect");
 
     phone2.send(
         &"pc-1".into(),
@@ -558,6 +541,19 @@ async fn lost_link_pauses_role_and_reconnect_restores_role() {
             .get("phone-1")
             .and_then(|m| m.get(&RoleId::Camera))
             .is_some_and(|st| st.run == RoleRun::On)
+    })
+    .await;
+
+    // This time the phone comes back without its camera: it is off, not paused for ever.
+    drop(phone2);
+    wait_state(&mut client, Duration::from_secs(3), |s| {
+        s.roles["phone-1"][&RoleId::Camera].run == RoleRun::Paused
+    })
+    .await;
+    let (phone3, _phone3_ev) = make_phone_hub(&phone_dir, "phone-1", "Pixel").await;
+    phone3.connect(&"pc-1".into()).await.expect("again");
+    wait_state(&mut client, Duration::from_secs(9), |s| {
+        s.roles["phone-1"][&RoleId::Camera].run == RoleRun::Off
     })
     .await;
 

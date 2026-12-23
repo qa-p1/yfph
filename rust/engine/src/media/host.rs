@@ -1,0 +1,988 @@
+//! Joins the phones' streams to this computer: camera, microphone, sound, game controller.
+//!
+//! The session tells the host which roles are on and hands over the `rtc.*` messages. The host
+//! opens and closes streams and reports back through [`HostOut`].
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use tokio::sync::{mpsc, watch};
+use yfph_core::message::Message;
+use yfph_core::model::{AppFailure, DeviceId, FailureCode, JsonMap, RoleId, RoleRun, RoleStatus};
+
+use crate::gamepad::{Pad, PadSession, PadState};
+use crate::media::cam_out::{CamOut, CamPlan, CamReport, CamWish, OpenCam};
+use crate::media::director::{Pip, PipCorner};
+use crate::media::fx::CameraLook;
+use crate::media::loopback::Loopback;
+use crate::media::mic_out::{MicOut, MicReport, OpenMic};
+use crate::media::peer::PeerOptions;
+use crate::media::rtc::{Handlers, Receiver, SendPlan, Sender, Shot, SoundSender, StreamState};
+use crate::media::speaker::Speaker;
+use crate::media::voice::{MicMode, MicSettings};
+use crate::media::voicefx::Voice;
+use crate::media::MediaError;
+use crate::session::PreviewFrame;
+use crate::vcam::VCamError;
+use crate::vmic::VMicError;
+
+pub type OpenLoopback = Arc<dyn Fn(bool) -> Result<Box<dyn Loopback>, MediaError> + Send + Sync>;
+pub type OpenPad = Arc<dyn Fn() -> Result<Box<dyn Pad>, AppFailure> + Send + Sync>;
+
+/// The parts of this computer the host uses. Tests bring their own.
+#[derive(Clone)]
+pub struct Parts {
+    pub cam: OpenCam,
+    pub mic: OpenMic,
+    /// `true` asks for this computer's speakers to stay silent.
+    pub loopback: OpenLoopback,
+    pub pad: OpenPad,
+    pub mic_used_by: Arc<dyn Fn() -> Option<String> + Send + Sync>,
+    pub models: PathBuf,
+    pub sounds: PathBuf,
+    pub peer: PeerOptions,
+}
+
+/// Where the host sends things.
+pub trait HostOut: Send + Sync {
+    fn send(&self, to: &DeviceId, msg: Message);
+    /// Extra facts about a running role: who uses it, or what is missing on this computer.
+    fn note(
+        &self,
+        id: &DeviceId,
+        role: RoleId,
+        used_by: Option<String>,
+        problem: Option<AppFailure>,
+    );
+    fn levels(&self, role: RoleId, v: Vec<f64>);
+    fn preview(&self, f: PreviewFrame);
+    fn change(&self, id: &DeviceId, role: RoleId, settings: JsonMap);
+    fn notice(&self, text: String);
+}
+
+type Key = (DeviceId, String);
+
+enum Slot {
+    /// The answer is being made. Messages wait here.
+    Opening(u64, Vec<Message>),
+    In(u64, Arc<Receiver>),
+    Out(u64, Arc<Sender>),
+}
+
+impl Slot {
+    fn turn(&self) -> u64 {
+        match self {
+            Slot::Opening(n, _) | Slot::In(n, _) | Slot::Out(n, _) => *n,
+        }
+    }
+}
+
+struct SoundOut {
+    to: Arc<Mutex<HashMap<DeviceId, SoundSender>>>,
+    /// Whether this computer's own speakers are silent meanwhile.
+    quiet: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for SoundOut {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+#[derive(Default)]
+struct State {
+    slots: HashMap<Key, Slot>,
+    turn: u64,
+    roles: BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>,
+    sound_out: Option<SoundOut>,
+    speaker: Option<Arc<Speaker>>,
+    /// Pictures of a phone's own screen.
+    screens: HashMap<DeviceId, watch::Receiver<Option<Shot>>>,
+    mic_levels: HashMap<DeviceId, (f32, Option<Instant>)>,
+    mic_used_by: Option<String>,
+    mic_problem: Option<VMicError>,
+}
+
+pub struct MediaHost {
+    parts: Parts,
+    out: Arc<dyn HostOut>,
+    cam: CamOut,
+    mic: Arc<MicOut>,
+    state: Mutex<State>,
+    rt: tokio::runtime::Handle,
+    me: Weak<MediaHost>,
+}
+
+struct Report(Weak<MediaHost>, Arc<dyn HostOut>);
+
+impl CamReport for Report {
+    fn preview(&self, f: PreviewFrame) {
+        self.1.preview(f);
+    }
+
+    fn camera_state(&self, used_by: Option<String>, problem: Option<VCamError>) {
+        let Some(h) = self.0.upgrade() else { return };
+        let problem = problem.map(|p| cam_failure(&p));
+        for id in h.live(RoleId::Camera) {
+            self.1
+                .note(&id, RoleId::Camera, used_by.clone(), problem.clone());
+        }
+    }
+
+    fn cut_to(&self, id: &str) {
+        let Some(h) = self.0.upgrade() else { return };
+        if let Some(first) = h.live(RoleId::Camera).first() {
+            let mut m = JsonMap::new();
+            m.insert("active".to_owned(), Value::String(id.to_owned()));
+            self.1.change(first, RoleId::Camera, m);
+        }
+    }
+
+    fn notice(&self, text: String) {
+        self.1.notice(text);
+    }
+}
+
+impl MicReport for Report {
+    fn mic_level(&self, id: &DeviceId, rms: f32) {
+        let Some(h) = self.0.upgrade() else { return };
+        h.on_mic_level(id, rms);
+    }
+
+    fn mic_state(&self, problem: Option<VMicError>) {
+        let Some(h) = self.0.upgrade() else { return };
+        h.lock().mic_problem.clone_from(&problem);
+        h.tell_mic();
+    }
+}
+
+impl MediaHost {
+    pub fn start(parts: Parts, out: Arc<dyn HostOut>) -> Arc<Self> {
+        let rt = tokio::runtime::Handle::current();
+        let host = Arc::new_cyclic(|me: &Weak<Self>| {
+            let report = Arc::new(Report(me.clone(), Arc::clone(&out)));
+            Self {
+                cam: CamOut::start(
+                    Arc::clone(&parts.cam),
+                    parts.models.clone(),
+                    Arc::clone(&report) as Arc<dyn CamReport>,
+                ),
+                mic: MicOut::start(Arc::clone(&parts.mic), report),
+                parts,
+                out,
+                state: Mutex::new(State::default()),
+                rt,
+                me: me.clone(),
+            }
+        });
+        let weak = Arc::downgrade(&host);
+        host.rt.spawn(async move {
+            let mut every = tokio::time::interval(Duration::from_secs(2));
+            loop {
+                every.tick().await;
+                let Some(h) = weak.upgrade() else { return };
+                h.look_who_listens().await;
+            }
+        });
+        host
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn camera(&self) -> &CamOut {
+        &self.cam
+    }
+
+    pub fn microphone(&self) -> &Arc<MicOut> {
+        &self.mic
+    }
+
+    pub fn watch_previews(&self, ids: HashSet<DeviceId>) {
+        self.cam.watch(ids);
+    }
+
+    /// Phones whose `role` is on or on its way.
+    fn live(&self, role: RoleId) -> Vec<DeviceId> {
+        self.lock()
+            .roles
+            .iter()
+            .filter(|(_, r)| r.get(&role).is_some_and(|s| is_live(s.run)))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Follows the roles. Called after every change; doing nothing twice is fine.
+    pub fn sync(&self, roles: &BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>) {
+        let before = std::mem::replace(&mut self.lock().roles, roles.clone());
+        if before == *roles {
+            return;
+        }
+        self.cam.set_plan(cam_plan(roles));
+        let mics: BTreeMap<_, _> = roles
+            .iter()
+            .filter_map(|(id, r)| {
+                let s = r.get(&RoleId::Mic).filter(|s| is_wanted(s.run))?;
+                Some((id.clone(), mic_wish(&s.settings)))
+            })
+            .collect();
+        if let Some(s) = roles
+            .values()
+            .filter_map(|r| r.get(&RoleId::Mic))
+            .find(|s| is_wanted(s.run))
+        {
+            self.mic.set_clip_volumes(
+                num(&s.settings, "clip_call", 0.7),
+                num(&s.settings, "clip_me", 0.4),
+                flag(&s.settings, "duck", true),
+            );
+        }
+        self.mic.set_on(mics);
+        for (id, role, stream) in STREAMS.iter().flat_map(|(role, streams)| {
+            let role = *role;
+            roles.iter().flat_map(move |(id, r)| {
+                let gone = r.get(&role).is_none_or(|s| !is_live(s.run));
+                streams
+                    .iter()
+                    .filter(move |_| gone)
+                    .map(move |s| (id.clone(), role, *s))
+            })
+        }) {
+            if self
+                .lock()
+                .slots
+                .remove(&(id.clone(), stream.to_owned()))
+                .is_some()
+            {
+                log::debug!("closed {stream} of {role:?}");
+            }
+            if stream == "cam" {
+                self.cam.remove_source(&id);
+            }
+            if stream == "phone" {
+                self.lock().screens.remove(&id);
+            }
+        }
+        for (id, r) in roles {
+            let old = before.get(id);
+            let on = |role: RoleId| r.get(&role).filter(|s| s.run == RoleRun::On);
+            let was = |role: RoleId| {
+                old.and_then(|o| o.get(&role))
+                    .is_some_and(|s| s.run == RoleRun::On)
+            };
+            if let (Some(s), false) = (on(RoleId::PcSound), was(RoleId::PcSound)) {
+                self.send_sound(id, flag(&s.settings, "mute_pc", true));
+            }
+            let hear = |s: &RoleStatus| flag(&s.settings, "monitor", false);
+            let now = on(RoleId::Mic).is_some_and(hear);
+            let then = old
+                .and_then(|o| o.get(&RoleId::Mic))
+                .is_some_and(|s| s.run == RoleRun::On && hear(s));
+            if now != then {
+                self.hear_me(id, now);
+            }
+        }
+        let quiet = roles
+            .values()
+            .filter_map(|r| r.get(&RoleId::PcSound))
+            .find(|s| s.run == RoleRun::On)
+            .map(|s| flag(&s.settings, "mute_pc", true));
+        {
+            let mut g = self.lock();
+            match quiet {
+                None => g.sound_out = None,
+                Some(q) => {
+                    if let Some(s) = &g.sound_out {
+                        s.quiet.store(q, Ordering::Relaxed);
+                    }
+                }
+            }
+        }
+        if !roles
+            .values()
+            .any(|r| r.get(&RoleId::PhoneSound).is_some_and(|s| is_live(s.run)))
+        {
+            self.lock().speaker = None;
+        }
+    }
+
+    /// A phone left. Its streams are gone; the camera shows "reconnecting" if its role is paused.
+    pub fn on_lost(&self, id: &DeviceId) {
+        self.lock().slots.retain(|(d, _), _| d != id);
+        self.cam.remove_source(id);
+        self.mic.hear_me(id, None);
+    }
+
+    pub fn on_rtc(&self, from: &DeviceId, msg: Message) {
+        let stream = match &msg {
+            Message::RtcOffer { s, .. }
+            | Message::RtcAnswer { s, .. }
+            | Message::RtcIce { s, .. }
+            | Message::RtcClose { s } => s.clone(),
+            _ => return,
+        };
+        let key = (from.clone(), stream.clone());
+        if let Message::RtcOffer { sdp, .. } = msg {
+            self.take_offer(key, sdp);
+            return;
+        }
+        let mut g = self.lock();
+        let close = matches!(msg, Message::RtcClose { .. });
+        match g.slots.get_mut(&key) {
+            Some(Slot::Opening(_, wait)) => wait.push(msg),
+            Some(Slot::In(_, r)) => r.on_message(msg),
+            Some(Slot::Out(_, s)) => s.on_message(msg),
+            None => {}
+        }
+        if close {
+            g.slots.remove(&key);
+        }
+    }
+
+    fn next_turn(g: &mut State) -> u64 {
+        g.turn += 1;
+        g.turn
+    }
+
+    fn signals(&self, to: &DeviceId) -> mpsc::Sender<Message> {
+        let (tx, mut rx) = mpsc::channel::<Message>(64);
+        let (out, to) = (Arc::clone(&self.out), to.clone());
+        self.rt.spawn(async move {
+            while let Some(m) = rx.recv().await {
+                out.send(&to, m);
+            }
+        });
+        tx
+    }
+
+    fn take_offer(&self, key: Key, sdp: String) {
+        let Some(role) = STREAMS
+            .iter()
+            .find(|(_, s)| s.contains(&key.1.as_str()))
+            .map(|(r, _)| *r)
+        else {
+            return;
+        };
+        let turn = {
+            let mut g = self.lock();
+            let wanted = g
+                .roles
+                .get(&key.0)
+                .and_then(|r| r.get(&role))
+                .is_some_and(|s| s.run != RoleRun::Off);
+            if !wanted {
+                log::debug!("offer for {} refused: the role is off", key.1);
+                return;
+            }
+            let turn = Self::next_turn(&mut g);
+            g.slots.insert(key.clone(), Slot::Opening(turn, Vec::new()));
+            turn
+        };
+        let Some(me) = self.me.upgrade() else { return };
+        let out = self.signals(&key.0);
+        self.rt.spawn(async move {
+            let handlers = me.handlers(&key, role);
+            let got = Receiver::start(&key.1, &sdp, out, me.parts.peer.clone(), handlers).await;
+            let mut g = me.lock();
+            if g.slots.get(&key).map(Slot::turn) != Some(turn) {
+                return;
+            }
+            match got {
+                Ok(r) => {
+                    let r = Arc::new(r);
+                    if let Some(Slot::Opening(_, wait)) =
+                        g.slots.insert(key.clone(), Slot::In(turn, Arc::clone(&r)))
+                    {
+                        for m in wait {
+                            r.on_message(m);
+                        }
+                    }
+                    drop(g);
+                    me.opened(&key, &r);
+                }
+                Err(e) => {
+                    log::warn!("{} did not open: {e}", key.1);
+                    g.slots.remove(&key);
+                    drop(g);
+                    me.out.note(
+                        &key.0,
+                        role,
+                        None,
+                        Some(AppFailure::of(FailureCode::LinkLost)),
+                    );
+                }
+            }
+        });
+    }
+
+    fn opened(&self, key: &Key, r: &Receiver) {
+        match key.1.as_str() {
+            "cam" => self.cam.add_source(key.0.clone(), r.video()),
+            "phone" => {
+                self.lock().screens.insert(key.0.clone(), r.video());
+            }
+            _ => {}
+        }
+    }
+
+    /// The newest picture of a phone's screen, while it is shown here.
+    pub fn phone_screen(&self, id: &DeviceId) -> Option<watch::Receiver<Option<Shot>>> {
+        self.lock().screens.get(id).cloned()
+    }
+
+    fn handlers(self: &Arc<Self>, key: &Key, role: RoleId) -> Handlers {
+        let id = key.0.clone();
+        let state = {
+            let (me, key) = (Arc::downgrade(self), key.clone());
+            Some(Box::new(move |s: StreamState| {
+                log::debug!("{}: {s:?}", key.1);
+                let _ = &me;
+                let _ = role;
+            }) as Box<dyn FnMut(StreamState) + Send>)
+        };
+        match key.1.as_str() {
+            "mic" => {
+                let mic = Arc::clone(&self.mic);
+                Handlers {
+                    sound: Some(Box::new(move |pcm| mic.feed(&id, pcm, Instant::now()))),
+                    state,
+                    ..Default::default()
+                }
+            }
+            "phone" => {
+                let me = Arc::downgrade(self);
+                Handlers {
+                    sound: Some(Box::new(move |pcm| {
+                        if let Some(s) = me.upgrade().and_then(|m| m.speaker()) {
+                            s.push_stereo(pcm);
+                        }
+                    })),
+                    stereo: true,
+                    state,
+                    ..Default::default()
+                }
+            }
+            "pad" => {
+                let me = Arc::downgrade(self);
+                let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+                let (k, open) = (key.clone(), Arc::clone(&self.parts.pad));
+                let spawned = std::thread::Builder::new()
+                    .name("game controller".to_owned())
+                    .spawn(move || pad_loop(&me, &k, &open, &rx));
+                if let Err(e) = spawned {
+                    log::warn!("no thread for the controller: {e}");
+                }
+                Handlers {
+                    data: Some(Box::new(move |d| {
+                        let _ = tx.send(d.to_vec());
+                    })),
+                    state,
+                    ..Default::default()
+                }
+            }
+            _ => Handlers {
+                state,
+                ..Default::default()
+            },
+        }
+    }
+
+    fn speaker(&self) -> Option<Arc<Speaker>> {
+        let mut g = self.lock();
+        if g.speaker.is_none() {
+            g.speaker = Speaker::open()
+                .map_err(|e| log::warn!("speakers: {e}"))
+                .ok()
+                .map(Arc::new);
+        }
+        g.speaker.clone()
+    }
+
+    /// Opens a stream this computer sends. `then` runs when the offer is out.
+    fn give(
+        &self,
+        id: &DeviceId,
+        stream: &'static str,
+        plan: SendPlan,
+        handlers: Handlers,
+        then: impl FnOnce(&Arc<Self>, Arc<Sender>) + Send + 'static,
+    ) {
+        let key = (id.clone(), stream.to_owned());
+        let turn = {
+            let mut g = self.lock();
+            let turn = Self::next_turn(&mut g);
+            g.slots.insert(key.clone(), Slot::Opening(turn, Vec::new()));
+            turn
+        };
+        let Some(me) = self.me.upgrade() else { return };
+        let out = self.signals(id);
+        self.rt.spawn(async move {
+            let got = Sender::start(stream, plan, out, me.parts.peer.clone(), handlers).await;
+            let mut g = me.lock();
+            if g.slots.get(&key).map(Slot::turn) != Some(turn) {
+                return;
+            }
+            match got {
+                Ok(s) => {
+                    let s = Arc::new(s);
+                    if let Some(Slot::Opening(_, wait)) =
+                        g.slots.insert(key, Slot::Out(turn, Arc::clone(&s)))
+                    {
+                        for m in wait {
+                            s.on_message(m);
+                        }
+                    }
+                    drop(g);
+                    then(&me, s);
+                }
+                Err(e) => {
+                    log::warn!("{stream} did not open: {e}");
+                    g.slots.remove(&key);
+                }
+            }
+        });
+    }
+
+    /// Opens a video stream to a phone, for the second screen, remote control and drawing.
+    pub fn give_video(
+        &self,
+        id: &DeviceId,
+        stream: &'static str,
+        plan: SendPlan,
+        handlers: Handlers,
+        then: impl FnOnce(Arc<Sender>) + Send + 'static,
+    ) {
+        self.give(id, stream, plan, handlers, move |_, s| then(s));
+    }
+
+    pub fn close(&self, id: &DeviceId, stream: &str) {
+        self.lock().slots.remove(&(id.clone(), stream.to_owned()));
+    }
+
+    fn send_sound(&self, id: &DeviceId, quiet: bool) {
+        let who = id.clone();
+        self.give(
+            id,
+            "pcsound",
+            SOUND_ONLY,
+            Handlers::default(),
+            move |me, s| {
+                let Ok(sender) = SoundSender::new(Arc::clone(&s.peer), 160_000) else {
+                    return;
+                };
+                let running = me.lock().sound_out.as_ref().map(|o| Arc::clone(&o.to));
+                if let Some(to) = running {
+                    to.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(who, sender);
+                } else {
+                    let to = Arc::new(Mutex::new(HashMap::from([(who, sender)])));
+                    me.capture(to, quiet);
+                }
+            },
+        );
+    }
+
+    /// Takes this computer's sound and gives it to every listening phone.
+    fn capture(&self, to: Arc<Mutex<HashMap<DeviceId, SoundSender>>>, quiet: bool) {
+        let stop = Arc::new(AtomicBool::new(false));
+        let quiet = Arc::new(AtomicBool::new(quiet));
+        self.lock().sound_out = Some(SoundOut {
+            to: Arc::clone(&to),
+            quiet: Arc::clone(&quiet),
+            stop: Arc::clone(&stop),
+        });
+        let (open, me) = (Arc::clone(&self.parts.loopback), self.me.clone());
+        let spawned = std::thread::Builder::new()
+            .name("computer sound".to_owned())
+            .spawn(move || sound_loop(&open, &me, &to, &quiet, &stop));
+        if let Err(e) = spawned {
+            log::warn!("no thread for the computer's sound: {e}");
+        }
+    }
+
+    fn hear_me(&self, id: &DeviceId, on: bool) {
+        if !on {
+            self.mic.hear_me(id, None);
+            self.close(id, "me");
+            return;
+        }
+        let who = id.clone();
+        self.give(id, "me", SOUND_ONLY, Handlers::default(), move |me, s| {
+            if let Ok(sender) = SoundSender::new(Arc::clone(&s.peer), 96_000) {
+                me.mic.hear_me(&who, Some(sender));
+            }
+        });
+    }
+
+    fn on_mic_level(&self, id: &DeviceId, rms: f32) {
+        self.cam.level(id, rms);
+        let show = {
+            let mut g = self.lock();
+            let l = g.mic_levels.entry(id.clone()).or_insert((0.0, None));
+            l.0 = l.0.max(rms);
+            if l.1.is_some_and(|t| t.elapsed() < Duration::from_millis(60)) {
+                None
+            } else {
+                l.1 = Some(Instant::now());
+                Some(std::mem::take(&mut l.0))
+            }
+        };
+        if let Some(v) = show {
+            let v = vec![meter(v)];
+            self.out.levels(RoleId::Mic, v.clone());
+            self.out.send(
+                id,
+                Message::Levels {
+                    role: RoleId::Mic,
+                    v,
+                },
+            );
+        }
+    }
+
+    async fn look_who_listens(&self) {
+        if self.live(RoleId::Mic).is_empty() {
+            self.lock().mic_used_by = None;
+            return;
+        }
+        let ask = Arc::clone(&self.parts.mic_used_by);
+        let by = tokio::task::spawn_blocking(move || ask())
+            .await
+            .ok()
+            .flatten();
+        let changed = {
+            let mut g = self.lock();
+            let changed = g.mic_used_by != by;
+            g.mic_used_by = by;
+            changed
+        };
+        if changed {
+            self.tell_mic();
+        }
+    }
+
+    fn tell_mic(&self) {
+        let (by, problem) = {
+            let g = self.lock();
+            (
+                g.mic_used_by.clone(),
+                g.mic_problem.as_ref().map(mic_failure),
+            )
+        };
+        for id in self.live(RoleId::Mic) {
+            self.out.note(&id, RoleId::Mic, by.clone(), problem.clone());
+        }
+    }
+}
+
+const SOUND_ONLY: SendPlan = SendPlan {
+    video: None,
+    sound: true,
+    data: false,
+    most_bits: 0,
+};
+
+/// Which streams belong to which role.
+const STREAMS: &[(RoleId, &[&str])] = &[
+    (RoleId::Camera, &["cam"]),
+    (RoleId::Mic, &["mic", "me"]),
+    (RoleId::PcSound, &["pcsound"]),
+    (RoleId::PhoneSound, &["phone"]),
+    (RoleId::Gamepad, &["pad"]),
+];
+
+fn is_live(run: RoleRun) -> bool {
+    matches!(run, RoleRun::On | RoleRun::Starting)
+}
+
+/// Paused roles keep the virtual camera and microphone, so that a call does not lose them.
+fn is_wanted(run: RoleRun) -> bool {
+    matches!(run, RoleRun::On | RoleRun::Starting | RoleRun::Paused)
+}
+
+fn num(s: &JsonMap, key: &str, or: f32) -> f32 {
+    s.get(key).and_then(Value::as_f64).map_or(or, |v| v as f32)
+}
+
+fn flag(s: &JsonMap, key: &str, or: bool) -> bool {
+    s.get(key).and_then(Value::as_bool).unwrap_or(or)
+}
+
+fn text<'a>(s: &'a JsonMap, key: &str) -> Option<&'a str> {
+    s.get(key).and_then(Value::as_str)
+}
+
+/// The size other apps get for a chosen sharpness.
+fn cam_size(res: f32) -> (u32, u32) {
+    match res as u32 {
+        2_160.. => (3_840, 2_160),
+        1_080.. => (1_920, 1_080),
+        _ => (1_280, 720),
+    }
+}
+
+fn cam_plan(roles: &BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>) -> CamPlan {
+    let mut plan = CamPlan::default();
+    let cams: Vec<(&DeviceId, &RoleStatus)> = roles
+        .iter()
+        .filter_map(|(id, r)| {
+            r.get(&RoleId::Camera)
+                .filter(|s| is_wanted(s.run))
+                .map(|s| (id, s))
+        })
+        .collect();
+    for (id, st) in &cams {
+        let s = &st.settings;
+        let look = serde_json::from_value(Value::Object(s.clone())).unwrap_or_else(|_| {
+            // One odd value must not switch the whole look off.
+            let mut clean = JsonMap::new();
+            for (k, v) in s {
+                let mut one = JsonMap::new();
+                one.insert(k.clone(), v.clone());
+                if serde_json::from_value::<CameraLook>(Value::Object(one)).is_ok() {
+                    clean.insert(k.clone(), v.clone());
+                }
+            }
+            serde_json::from_value(Value::Object(clean)).unwrap_or_default()
+        });
+        plan.on.insert(
+            (*id).clone(),
+            CamWish {
+                look,
+                mirror: flag(s, "mirror", false),
+                zoom: num(s, "pc_zoom", 1.0),
+            },
+        );
+        if let Some(a) = text(s, "active") {
+            plan.active = Some(a.to_owned());
+        }
+        if let Some(p) = s.get("pip").and_then(Value::as_object) {
+            if let Some(source) = text(p, "source") {
+                plan.pip = Some(Pip {
+                    source: source.to_owned(),
+                    corner: match text(p, "corner") {
+                        Some("tl") => PipCorner::TopLeft,
+                        Some("tr") => PipCorner::TopRight,
+                        Some("bl") => PipCorner::BottomLeft,
+                        _ => PipCorner::BottomRight,
+                    },
+                    scale: num(p, "scale", 0.28),
+                });
+            }
+        }
+        plan.auto_cut |= flag(s, "auto_cut", false);
+        plan.fade &= flag(s, "fade", true);
+    }
+    if let Some((_, st)) = cams.first() {
+        plan.size = cam_size(num(&st.settings, "res", 1080.0));
+        plan.fps = (num(&st.settings, "fps", 30.0) as u32).clamp(15, 60);
+    }
+    plan
+}
+
+fn mic_wish(s: &JsonMap) -> (MicSettings, Voice) {
+    let muted = flag(s, "muted", false);
+    let mode = match text(s, "mode") {
+        Some("ptt") => MicMode::PushToTalk,
+        Some("speak" | "voice" | "auto") => MicMode::WhenISpeak,
+        _ => MicMode::Always,
+    };
+    let voice = s
+        .get("voice_fx")
+        .and_then(|v| serde_json::from_value::<Voice>(v.clone()).ok())
+        .unwrap_or_else(Voice::me);
+    (
+        MicSettings {
+            mode,
+            muted,
+            ptt_held: !muted,
+            denoise: flag(s, "denoise", true),
+            steady: flag(s, "steady", true),
+            bass: num(s, "bass", 0.0),
+            voice: num(s, "voice", 0.0),
+            bright: num(s, "bright", 0.0),
+        },
+        voice,
+    )
+}
+
+/// Loudness to what a meter shows: -54 dB is empty, 0 dB is full.
+fn meter(rms: f32) -> f64 {
+    if rms <= 0.0 {
+        return 0.0;
+    }
+    f64::from(((20.0 * rms.log10() + 54.0) / 54.0).clamp(0.0, 1.0))
+}
+
+fn cam_failure(e: &VCamError) -> AppFailure {
+    match e {
+        VCamError::NeedsSetup(why) => AppFailure {
+            message: why.clone(),
+            ..AppFailure::of(FailureCode::NeedsSetup)
+        },
+        VCamError::NotSupported => AppFailure::of(FailureCode::NotSupported),
+        VCamError::SizeMismatch { .. } | VCamError::Io(_) => AppFailure::of(FailureCode::InUse),
+    }
+}
+
+fn mic_failure(e: &VMicError) -> AppFailure {
+    match e {
+        VMicError::NeedsSetup(why) => AppFailure {
+            message: why.clone(),
+            ..AppFailure::of(FailureCode::NeedsSetup)
+        },
+        VMicError::NotSupported => AppFailure::of(FailureCode::NotSupported),
+        VMicError::Audio(_) => AppFailure::of(FailureCode::InUse),
+    }
+}
+
+/// One controller: opened with the first packet, released when the phone goes quiet or away.
+fn pad_loop(
+    host: &Weak<MediaHost>,
+    key: &Key,
+    open: &OpenPad,
+    rx: &std::sync::mpsc::Receiver<Vec<u8>>,
+) {
+    let mut pad: Option<PadSession<Box<dyn Pad>>> = None;
+    let mut rumble = None;
+    let mut told = false;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(d) => {
+                let Some((seq, state)) = PadState::decode_packet(&d) else {
+                    continue;
+                };
+                if pad.is_none() && !told {
+                    told = true;
+                    match open() {
+                        Ok(p) => {
+                            rumble = Some(p.rumble());
+                            pad = Some(PadSession::new(p));
+                        }
+                        Err(f) => {
+                            if let Some(h) = host.upgrade() {
+                                h.out.note(&key.0, RoleId::Gamepad, None, Some(f));
+                            }
+                        }
+                    }
+                }
+                if let Some(p) = pad.as_mut() {
+                    p.feed(seq, state, Instant::now());
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                if let Some(p) = pad.as_mut() {
+                    p.tick(Instant::now());
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        if let Some(r) = rumble.as_mut() {
+            if r.has_changed().unwrap_or(false) {
+                let (small, large) = *r.borrow_and_update();
+                let Some(h) = host.upgrade() else { break };
+                let to = match h.lock().slots.get(key) {
+                    Some(Slot::In(_, rx)) => Some(Arc::clone(rx)),
+                    _ => None,
+                };
+                if let Some(rx) = to {
+                    rx.send_data(vec![small, large]);
+                }
+            }
+        }
+    }
+    if let Some(p) = pad.as_mut() {
+        p.release_all();
+    }
+}
+
+fn sound_loop(
+    open: &OpenLoopback,
+    host: &Weak<MediaHost>,
+    to: &Mutex<HashMap<DeviceId, SoundSender>>,
+    quiet: &AtomicBool,
+    stop: &AtomicBool,
+) {
+    let stopped = || stop.load(Ordering::Relaxed);
+    let mut told = false;
+    let mut buf = vec![0f32; 960];
+    let mut loud = (0f32, 0f32);
+    let mut shown = Instant::now();
+    while !stopped() {
+        let q = quiet.load(Ordering::Relaxed);
+        let mut from = match open(q) {
+            Ok(l) => l,
+            Err(e) => {
+                if !told {
+                    told = true;
+                    log::warn!("computer sound: {e}");
+                    let Some(h) = host.upgrade() else { return };
+                    let f = match e {
+                        MediaError::NotSupported(_) => AppFailure::of(FailureCode::NotSupported),
+                        _ => AppFailure::of(FailureCode::NoPermission),
+                    };
+                    for id in h.live(RoleId::PcSound) {
+                        h.out.note(&id, RoleId::PcSound, None, Some(f.clone()));
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(2));
+                continue;
+            }
+        };
+        if told {
+            told = false;
+            if let Some(h) = host.upgrade() {
+                for id in h.live(RoleId::PcSound) {
+                    h.out.note(&id, RoleId::PcSound, None, None);
+                }
+            }
+        }
+        let mut empty = 0;
+        // Another choice about the speakers closes this one first, then opens it anew.
+        while !stopped() && quiet.load(Ordering::Relaxed) == q {
+            let n = from.read_stereo_48k(&mut buf);
+            if n == 0 {
+                // Nothing plays, or the sound device went away.
+                empty += 1;
+                if from.ended() || empty > 3_000 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            empty = 0;
+            for s in buf[..n].chunks(2) {
+                loud.0 = loud.0.max(s[0].abs());
+                loud.1 = loud.1.max(s.get(1).copied().unwrap_or(0.0).abs());
+            }
+            let mut g = to.lock().unwrap_or_else(|e| e.into_inner());
+            for s in g.values_mut() {
+                let _ = s.push(&buf[..n]);
+            }
+            drop(g);
+            if shown.elapsed() > Duration::from_millis(60) {
+                shown = Instant::now();
+                let v = vec![meter(loud.0), meter(loud.1)];
+                loud = (0.0, 0.0);
+                let Some(h) = host.upgrade() else { return };
+                h.out.levels(RoleId::PcSound, v.clone());
+                for id in h.live(RoleId::PcSound) {
+                    h.out.send(
+                        &id,
+                        Message::Levels {
+                            role: RoleId::PcSound,
+                            v: v.clone(),
+                        },
+                    );
+                }
+            }
+        }
+    }
+}

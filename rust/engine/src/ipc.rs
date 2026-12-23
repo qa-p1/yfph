@@ -451,6 +451,9 @@ async fn run_authenticated_client(
                 if let Some(previews) = watch.preview {
                     let mut guard = watched_previews.lock().unwrap_or_else(|e| e.into_inner());
                     *guard = previews.into_iter().collect();
+                    if let Some(m) = shared.session.media() {
+                        m.watch_previews(guard.clone());
+                    }
                 }
                 if let Some(levels) = watch.levels {
                     let mut guard = watched_levels.lock().unwrap_or_else(|e| e.into_inner());

@@ -6,7 +6,7 @@ use crate::media::MediaError;
 pub struct WindowsLoopback;
 
 impl WindowsLoopback {
-    pub fn open() -> Result<Self, MediaError> {
+    pub fn open(_quiet: bool) -> Result<Self, MediaError> {
         #[cfg(target_os = "windows")]
         {
             Ok(Self)

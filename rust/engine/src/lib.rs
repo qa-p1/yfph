@@ -9,6 +9,7 @@ pub mod input;
 pub mod ipc;
 pub mod media;
 pub mod overlay;
+pub mod parts;
 pub mod party;
 pub mod pen;
 pub mod session;
