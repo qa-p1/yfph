@@ -77,3 +77,15 @@ when it was tried and works.
 - **Steps:** Connect two phones on Multi-camera, test PiP, fade, and voice auto-cut; test Teleprompter voice-gated scrolling and rotation retention; register `yfph_vcam10.dll` on Windows 10 and verify in Chrome, Zoom, and Discord; run Avatar and receive VMC UDP on `127.0.0.1:39539`.
 - **Expected:** Fixed output size across cuts; auto-cut waits 1.2 s and holds 4 s; teleprompter stops within 400 ms of silence; Windows 10 shows `yfph Camera` in Chrome/Zoom/Discord; VSeeFace receives head/blendshape VMC packets.
 - **Where to look if it fails:** `rust/engine/src/media/director.rs`, `lib/core/prompter.dart`, `native/windows/vcam10/`, `rust/engine/src/vcam/windows10.rs`, `rust/engine/src/{track,avatar}/`.
+
+## G1–G4: Virtual gamepad, steering wheel, presentation overlay & Party mode
+- **Devices needed:** Windows PC (ViGEmBus 1.22.0), Linux PC (`uinput`), macOS Mac (keymap mode), 1 host phone + 2 guest phones/browsers.
+- **Steps:** Open Gamepad on the phone and check hardwaregamepadtester.com plus one Steam game (verify rumble vibration reaches phone); test Steering wheel tilt calibration; open Slides in PowerPoint/Keynote and verify Laser/Spotlight/Ink overlay and speaker notes; start Party mode and join from 2 browser tabs via QR, test buzzer race and Stop Party port closure.
+- **Expected:** Zero stuck inputs after disconnect, rumble felt on phone, PowerPoint/Keynote notes appear while non-slide apps hide them, browser Party controls work without installing anything.
+- **Where to look if it fails:** `rust/engine/src/gamepad/`, `rust/engine/src/overlay/`, `rust/engine/src/apps/slides/`, `rust/engine/src/party/`, `lib/phone/{gamepad,wheel,layouts,party}/`.
+
+## K1–K3: USB cable unplug failover, Android Bluetooth HID, Wake-on-LAN & walk-away lock
+- **Devices needed:** Android 9+ phone, iPhone, Windows/macOS/Linux PC, and a Bluetooth host (TV or laptop without yfph installed).
+- **Steps:** Connect phone via USB tethering with Webcam active, verify `"USB"` badge, then unplug cable; open No-install mode on Android and pair directly to a laptop/TV without yfph; test Wake-on-LAN packet from phone and 20 s Bluetooth walk-away lock + Linux `loginctl` fingerprint unlock.
+- **Expected:** Unplugging USB switches to Wi-Fi within 3 s without stopping the camera; Android types and moves cursor over Bluetooth HID (or displays `"Your phone's maker turned this off"` if OEM disabled HID); WoL wakes sleeping PC.
+- **Where to look if it fails:** `rust/engine/src/usb/`, `android/app/src/main/kotlin/io/github/qap1/yfph/HidBridge.kt`, `lib/core/bluetooth_keyboard.dart`, `rust/engine/src/apps/power.rs`.

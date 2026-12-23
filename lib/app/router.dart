@@ -13,17 +13,22 @@ import 'package:yfph/desk/pair/pc_pair_screen.dart';
 import 'package:yfph/desk/settings/pc_settings_screen.dart';
 import 'package:yfph/desk/sound/pc_sound_screen.dart';
 import 'package:yfph/phone/avatar/avatar_screen.dart';
+import 'package:yfph/phone/bluetooth/bluetooth_screen.dart';
 import 'package:yfph/phone/camera/camera_look_screen.dart';
 import 'package:yfph/phone/camera/camera_screen.dart';
 import 'package:yfph/phone/deck/deck_edit_screen.dart';
 import 'package:yfph/phone/deck/deck_screen.dart';
 import 'package:yfph/phone/devices/devices_screen.dart';
+import 'package:yfph/phone/gamepad/gamepad_screen.dart';
 import 'package:yfph/phone/home/home_screen.dart';
+import 'package:yfph/phone/jog/jog_screen.dart';
 import 'package:yfph/phone/keyboard/keyboard_screen.dart';
+import 'package:yfph/phone/layouts/layouts_screen.dart';
 import 'package:yfph/phone/main/main_screen.dart';
 import 'package:yfph/phone/mic/mic_screen.dart';
 import 'package:yfph/phone/multicam/multicam_screen.dart';
 import 'package:yfph/phone/pair/pair_screen.dart';
+import 'package:yfph/phone/party/party_screen.dart';
 import 'package:yfph/phone/presets/meeting_screen.dart';
 import 'package:yfph/phone/presets/preset_edit_screen.dart';
 import 'package:yfph/phone/presets/presets_screen.dart';
@@ -33,8 +38,10 @@ import 'package:yfph/phone/settings/settings_screen.dart';
 import 'package:yfph/phone/slides/slides_screen.dart';
 import 'package:yfph/phone/sound/sound_screen.dart';
 import 'package:yfph/phone/soundboard/soundboard_screen.dart';
+import 'package:yfph/phone/stats/stats_screen.dart';
 import 'package:yfph/phone/touchpad/touchpad_screen.dart';
 import 'package:yfph/phone/voice/voice_screen.dart';
+import 'package:yfph/phone/wheel/wheel_screen.dart';
 
 /// All phone routes defined by docs/plan.md.
 const phoneRoutes = <String>[
@@ -157,38 +164,20 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
         builder: (_, _) => const _PlaceholderScreen(title: 'Dictate', alwaysDark: true),
       ),
       GoRoute(path: '/sound', builder: (_, _) => const SoundScreen()),
-      GoRoute(
-        path: '/jog',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Jog wheel', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/bluetooth',
-        builder: (_, _) => const _PlaceholderScreen(title: 'No-install mode'),
-      ),
+      GoRoute(path: '/jog', builder: (_, _) => const JogScreen()),
+      GoRoute(path: '/bluetooth', builder: (_, _) => const BluetoothScreen()),
       GoRoute(
         path: '/draw',
         builder: (_, _) => const _PlaceholderScreen(title: 'Drawing tablet', alwaysDark: true),
       ),
-      GoRoute(
-        path: '/gamepad',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Gamepad', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/wheel',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Steering wheel', alwaysDark: true),
-      ),
-      GoRoute(
-        path: '/layouts',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Game layouts', alwaysDark: true),
-      ),
+      GoRoute(path: '/gamepad', builder: (_, _) => const GamepadScreen()),
+      GoRoute(path: '/wheel', builder: (_, _) => const WheelScreen()),
+      GoRoute(path: '/layouts', builder: (_, _) => const LayoutsScreen()),
       GoRoute(
         path: '/stream',
         builder: (_, _) => const _PlaceholderScreen(title: 'Game stream', alwaysDark: true),
       ),
-      GoRoute(
-        path: '/party',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Party mode', alwaysDark: true),
-      ),
+      GoRoute(path: '/party', builder: (_, _) => const PartyScreen()),
       GoRoute(
         path: '/pads',
         builder: (_, _) => const _PlaceholderScreen(title: 'Music pads', alwaysDark: true),
@@ -209,10 +198,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
         path: '/wall',
         builder: (_, _) => const _PlaceholderScreen(title: 'Wall and frame'),
       ),
-      GoRoute(
-        path: '/stats',
-        builder: (_, _) => const _PlaceholderScreen(title: 'PC monitor', alwaysDark: true),
-      ),
+      GoRoute(path: '/stats', builder: (_, _) => const StatsScreen()),
       GoRoute(
         path: '/tv',
         builder: (_, _) => const _PlaceholderScreen(title: 'TV remote', alwaysDark: true),

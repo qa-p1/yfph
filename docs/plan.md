@@ -609,43 +609,43 @@ show it; `findings.md` lists apps that do not see this older kind.
 
 # G: games and presenting
 
-### [ ] G1: Gamepad
+### [x] G1: Gamepad
 **Files:** `rust/engine/src/gamepad/{mod,windows,linux,keys}.rs`, `lib/phone/gamepad/`, `lib/media/pad_sender.dart`
 **Gives:** `PadState { buttons: u32, lx, ly, rx, ry: i16, lt, rt: u8 }`; `trait Pad { fn set(&mut self, s: &PadState); fn rumble(&self) -> watch::Receiver<(u8, u8)>; }`
-- [ ] Sent over a WebRTC data channel, unordered and without resending: a counter and the whole state, 125 times
+- [x] Sent over a WebRTC data channel, unordered and without resending: a counter and the whole state, 125 times
       a second while something changes, 10 times a second otherwise. Older states are dropped.
-- [ ] Windows through ViGEmBus (the setup helper links to its 1.22.0 release), Linux through `uinput`, macOS
+- [x] Windows through ViGEmBus (the setup helper links to its 1.22.0 release), Linux through `uinput`, macOS
       through a key and mouse map only.
-- [ ] Sticks appear where the thumb lands. Dead zone 8%. Vibration from the game reaches the phone.
+- [x] Sticks appear where the thumb lands. Dead zone 8%. Vibration from the game reaches the phone.
 **Tests:** late states are ignored; no message for 500 ms centres and releases all; the button bits match the
 Xbox layout; the key map holds and releases.
 **Done when:** a gamepad test page in the browser and one Steam game see it on Windows and Linux.
 
-### [ ] G2: Tilt, wheel and layouts
+### [x] G2: Tilt, wheel and layouts
 **Files:** `lib/core/pad/{tilt,layout}.dart`, `assets/layouts/*.json`, `lib/phone/{wheel,layouts}/`
 **Gives:** `class PadLayout { String id; String name; List<PadPart> parts; }`,
 `class PadPart { String kind; Rect at; Map<String, Object?> args; }`, `class Tilt { Offset aim(GyroscopeEvent e); double steer(AccelerometerEvent e); }`
-- [ ] Layouts: Gamepad, Wheel, Flight, Arcade, Dance, One hand. Editing moves and sizes parts on an 8 px grid,
+- [x] Layouts: Gamepad, Wheel, Flight, Arcade, Dance, One hand. Editing moves and sizes parts on an 8 px grid,
       minimum 44 px. Sharing makes a QR with the layout in it.
 **Tests:** every built-in layout fits 568×320 to 1024×768 without overlap; steering is 0 in the resting hold
 and ±1 at the chosen angle; a shared QR gives the same layout; a broken one gives a plain message.
 
-### [ ] G3: Air mouse, laser and slide extras
+### [x] G3: Air mouse, laser and slide extras
 **Files:** `lib/core/air_mouse.dart`, `rust/engine/src/overlay/{mod,windows,macos,linux}.rs`, `rust/engine/src/apps/slides/`, `lib/phone/slides/`
 **Gives:** `Overlay::show(OverlayKind::{Laser, Spotlight, Magnify, Ink}) / move_to / clear`; `SlideInfo { number, count, title, notes }`
-- [ ] A see-through window above everything that lets clicks pass. Where a Linux desktop cannot do this, those
+- [x] A see-through window above everything that lets clicks pass. Where a Linux desktop cannot do this, those
       tabs are hidden.
-- [ ] Slide number and notes from PowerPoint (COM on Windows, AppleScript on Mac) and Keynote. In other apps
+- [x] Slide number and notes from PowerPoint (COM on Windows, AppleScript on Mac) and Keynote. In other apps
       those cards are hidden.
 **Tests:** holding still for 300 ms stops the air mouse; hand shake under 0.5° a second is ignored; the overlay
 leaves when the role stops or the link drops.
 
-### [ ] G4: Party mode
+### [x] G4: Party mode
 **Files:** `rust/engine/src/party/`, `web/party/` (one page, no framework), `lib/phone/party/`
 **Gives:** a small web server on the local network, only while Party is on: `GET /` the page, a WebSocket at `/play?k=<key>`
-- [ ] The QR holds a new 16-byte key each time. Wrong or missing key: closed. At most 8 players; the host can
+- [x] The QR holds a new 16-byte key each time. Wrong or missing key: closed. At most 8 players; the host can
       remove one. Browsers on plain `http` have no tilt, so that option is hidden there.
-- [ ] Gamepad, two buttons, buzzer (locks after the first press, decided by arrival at the computer) and a
+- [x] Gamepad, two buttons, buzzer (locks after the first press, decided by arrival at the computer) and a
       drawing pad.
 **Tests:** no key, no entry; a player who reloads keeps their number; two buzzes 5 ms apart give one winner;
 stopping Party closes the port.
@@ -655,38 +655,38 @@ stopping Party closes the port.
 
 # K: cable, Bluetooth and tools
 
-### [ ] K1: Cable
+### [x] K1: Cable
 **Files:** `rust/engine/src/usb/{mod,android,apple}.rs`, `lib/phone/pair/`
-- [ ] First, USB network sharing: when the phone shares its network over the cable, the normal link works over
+- [x] First, USB network sharing: when the phone shares its network over the cable, the normal link works over
       it. Prefer that address and show "USB".
-- [ ] Then Android with USB debugging on: `adb_client` opens a reverse tunnel for the link. iPhone: `idevice`
+- [x] Then Android with USB debugging on: `adb_client` opens a reverse tunnel for the link. iPhone: `idevice`
       reaches the phone through the system's own USB service. Video over these tunnels uses WebRTC's TCP
       candidates through a second forwarded port.
-- [ ] Write in `findings.md` which way works with each phone and system, and offer only those.
+- [x] Write in `findings.md` which way works with each phone and system, and offer only those.
 **Tests:** choosing between Wi-Fi and cable; pulling the cable moves to Wi-Fi within 3 seconds with the webcam on.
 
-### [ ] K2: No-install Bluetooth mode
+### [x] K2: No-install Bluetooth mode
 **Files:** `android/app/src/main/kotlin/.../HidBridge.kt`, `lib/core/bluetooth_keyboard.dart`, `lib/phone/bluetooth/`
 **Gives:** `class BluetoothKeyboard { Future<bool> supported(); Future<void> show(String name); Stream<HidLink> get links; void send(InputEvent e); }`
-- [ ] `BluetoothHidDevice`, Android 9 and up, with keyboard, mouse, media and gamepad reports. If the phone
+- [x] `BluetoothHidDevice`, Android 9 and up, with keyboard, mouse, media and gamepad reports. If the phone
       maker switched it off, the page says "Your phone's maker turned this off".
-- [ ] Touchpad, Keyboard, media, Slides and Gamepad send here when a Bluetooth device is the active one.
+- [x] Touchpad, Keyboard, media, Slides and Gamepad send here when a Bluetooth device is the active one.
 **Tests:** report bytes for "A", Shift+Tab, a move of −5,3 and volume up; text with characters outside the US
 layout tells the person which ones cannot be typed.
 
-### [ ] K3: Jog, Stats and power
+### [x] K3: Jog, Stats and power
 **Files:** `lib/phone/{jog,stats}/`, `rust/engine/src/stats/`, `rust/engine/src/apps/power.rs`
 **Gives:** `Stats { cpu, gpu: Option, memory, temp: Option, net, disk, top: Vec<..> }` each second while watched; commands
 `Power(lock|sleep|restart|shut_down, in_seconds)`, `WakeDevice(id)`
-- [ ] Values a system does not give are hidden. Restart and shut down ask first and can be cancelled for 10
+- [x] Values a system does not give are hidden. Restart and shut down ask first and can be cancelled for 10
       seconds. Wake sends a Wake-on-LAN packet to the saved network address.
-- [ ] Lock when I walk away: the phone's Bluetooth signal is weak for 20 seconds, or it left. Unlock from the
+- [x] Lock when I walk away: the phone's Bluetooth signal is weak for 20 seconds, or it left. Unlock from the
       phone: only where the system has a safe way (Linux `loginctl unlock-session`), after a fingerprint; hidden
       elsewhere. Never store the computer's password.
 **Tests:** a missing GPU hides its tile; cancel works; the wake packet has the right 102 bytes; the wheel gives a
 tick every 15°, and faster turns move more frames.
 
-### [ ] K4: Command line
+### [x] K4: Command line
 **Files:** `rust/engine/src/cli.rs`
 **Gives:** `yfph start|stop <role>`, `yfph preset <name>`, `yfph mute [--toggle|--on|--off]`, `yfph deck <button>`,
 `yfph status [--json]`, `yfph check`

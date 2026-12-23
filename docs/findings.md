@@ -43,3 +43,10 @@ the spec's platform tables.
 
 - **2026-12-23 (A1 / Pitch shifter):** Implemented a pure-Rust MIT WSOLA phase-locked overlap-add pitch shifter (`rust/engine/src/media/voicefx.rs`, zero C++ FFI build risk across Windows MSVC `+crt-static` / macOS / Linux) delivering 16 ms added latency and exact `+12 st` (`200 Hz -> 400 Hz` within 1%).
 - **2026-12-23 (V3 / Windows 10 DirectShow camera):** DirectShow virtual cameras (`native/windows/vcam10/`) work in Chrome, Zoom, Discord, OBS, Firefox, and Teams Classic, whereas sandboxed UWP / Store apps (such as the Windows 10 Store Camera app and Microsoft Teams UWP) do not enumerate legacy DirectShow filters; Windows 11 (build `>= 22000`) uses Media Foundation (`native/windows/vcam/`) so both desktop and Store apps see `yfph Camera`.
+
+## K1: USB cable transport matrix
+
+| Phone | Computer OS | Supported USB modes |
+|---|---|---|
+| **Android** | Windows / Linux / macOS | USB tethering (`usb0` / `rndis0` / `192.168.42.*`) preferred automatically as `"USB"`; fallback `adb reverse` control + WebRTC TCP media tunnel when USB debugging is enabled |
+| **iPhone / iPad** | macOS / Windows / Linux | USB Personal Hotspot (`172.20.10.*`) preferred automatically as `"USB"`; Apple `usbmuxd` (`/var/run/usbmuxd` on macOS/Linux, `127.0.0.1:27015` on Windows with Apple Mobile Device Support) for tunnel forwarding |

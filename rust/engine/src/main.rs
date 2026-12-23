@@ -35,10 +35,39 @@ enum Sub {
     Serve,
     /// Check local system abilities and print one line per ability.
     Check,
+    /// Start a role on the active paired phone.
+    Start { role: String },
+    /// Stop a role on the active paired phone.
+    Stop { role: String },
+    /// Run a preset by name (case-insensitive).
+    Preset { name: String },
+    /// Toggle or set microphone mute.
+    Mute {
+        #[arg(long)]
+        toggle: bool,
+        #[arg(long)]
+        on: bool,
+        #[arg(long)]
+        off: bool,
+    },
+    /// Press a deck button by name (case-insensitive).
+    Deck { button: String },
+    /// Print current engine status.
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(c) => c,
+        Err(e) => {
+            let code = e.exit_code();
+            let _ = e.print();
+            return ExitCode::from(code as u8);
+        }
+    };
     log::debug!("yfph-engine protocol {}", yfph_core::PROTOCOL);
 
     match cli.command.unwrap_or(Sub::Serve) {
@@ -55,6 +84,47 @@ fn main() -> ExitCode {
                     ExitCode::FAILURE
                 }
             }
+        }
+        other => {
+            let dir = resolve_data_dir(cli.dir);
+            let args: Vec<String> = match other {
+                Sub::Start { role } => vec!["start".to_string(), role],
+                Sub::Stop { role } => vec!["stop".to_string(), role],
+                Sub::Preset { name } => vec!["preset".to_string(), name],
+                Sub::Mute { toggle: _, on, off } => {
+                    let flag = if on {
+                        "--on"
+                    } else if off {
+                        "--off"
+                    } else {
+                        "--toggle"
+                    };
+                    vec!["mute".to_string(), flag.to_string()]
+                }
+                Sub::Deck { button } => vec!["deck".to_string(), button],
+                Sub::Status { json } => {
+                    if json {
+                        vec!["status".to_string(), "--json".to_string()]
+                    } else {
+                        vec!["status".to_string()]
+                    }
+                }
+                Sub::Serve | Sub::Check => unreachable!(),
+            };
+            let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            else {
+                return ExitCode::from(yfph_engine::cli::EXIT_FAILED as u8);
+            };
+            let out = rt.block_on(yfph_engine::cli::run_cli(&dir, &args));
+            if !out.stdout.is_empty() {
+                println!("{}", out.stdout);
+            }
+            if !out.stderr.is_empty() {
+                eprintln!("{}", out.stderr);
+            }
+            ExitCode::from(out.code as u8)
         }
     }
 }
