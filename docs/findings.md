@@ -243,5 +243,6 @@ the spec's platform tables.
 - **Found by starting the finished package:** the models for faces, hands and sounds were only found when yfph ran from its source folder, and the
   command line looked for the running yfph in another folder than the app. `tool/smoke.py` now checks both on every system.
 - **Linux** is built on Ubuntu 22.04, the oldest that GitHub has, so that it runs on everything as new.
+  Its PipeWire is too old for the `pipewire` crate, so the headers of 24.04 are read and the old library is linked (`.github/linux_packages.sh`).
 - **Windows:** only the camera and the rule for the firewall need an administrator. The installer asks for that once, and a no is fine.
 - `appimagetool` 1.9.1 and its runtime (MIT) make the AppImage. They are checked by their sums and are not part of yfph, but for the runtime.
