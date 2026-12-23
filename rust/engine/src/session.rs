@@ -25,8 +25,8 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    clip, deck, files, guard, home, look, pc, phone, scan, screens, shoot, slides, sound, wall,
-    Feature, Features, Press, Run, Talk,
+    auto, clip, deck, files, guard, home, look, pc, phone, scan, screens, shoot, slides, sound,
+    wall, Feature, Features, Press, Run, Talk,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -359,7 +359,7 @@ impl Session {
             })
         };
         let mut all: Vec<Arc<dyn Feature>> = vec![
-            Arc::new(clip::Clip::new(&talk, press)),
+            Arc::new(clip::Clip::new(&talk, Arc::clone(&press))),
             Arc::new(home::Photos::new(&talk, dirs::picture_dir())),
             Arc::new(home::Agenda::new(&talk)),
             Arc::new(wall::Wall::new(&talk, Arc::clone(&run))),
@@ -382,6 +382,7 @@ impl Session {
             state: inner.state_tx.subscribe(),
             run: Arc::clone(&run),
             host: inner.media.as_ref().map(Arc::downgrade).unwrap_or_default(),
+            talk: talk.clone(),
         });
         {
             let own = Arc::clone(&own);
@@ -392,8 +393,28 @@ impl Session {
             &inner.deck_runner,
             &own,
         )));
-        if let (Some(media), Some(dir)) = (&inner.media, sounds_dir) {
-            let sounds = sound::Sounds::new(&talk, dir, media.microphone());
+        let sounds = inner
+            .media
+            .as_ref()
+            .zip(sounds_dir)
+            .map(|(m, dir)| sound::Sounds::new(&talk, dir, m.microphone()));
+        let autos = is_computer.then(|| {
+            auto::Autos::new(
+                &talk,
+                &inner.deck_runner,
+                &own,
+                press,
+                sounds.as_ref(),
+                cfg.announce,
+            )
+        });
+        if let Some(a) = &autos {
+            let plugins = Arc::clone(a.plugins());
+            system_host.set_plugins(Box::new(move |id, step, args| plugins.step(id, step, args)));
+            all.push(Arc::new(auto::PluginsFeature(Arc::clone(a))));
+            all.push(Arc::new(auto::AutoFeature(Arc::clone(a))));
+        }
+        if let (Some(media), Some(sounds)) = (&inner.media, sounds) {
             let tap = Arc::clone(&sounds);
             system_host.set_sounds(Box::new(move |id| tap.tap(id).map_err(|f| f.message)));
             all.push(Arc::new(sound::SoundsFeature(sounds)));
@@ -799,9 +820,9 @@ impl Session {
                     let mut actions = Vec::new();
                     if let Some(peer_id) = target {
                         let now = Instant::now();
-                        for pr in preset.roles {
-                            actions.extend(guard.roles.start(&peer_id, pr.role, pr.settings, now));
-                        }
+                        actions = guard
+                            .roles
+                            .start_preset(&peer_id, &preset.roles, false, now);
                     }
                     guard.core.running_preset = Some(id);
                     guard.core.roles = guard.roles.snapshot();
@@ -815,7 +836,7 @@ impl Session {
                 release_input(&self.inner);
                 let actions = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-                    let actions = guard.roles.stop_all();
+                    let actions = guard.roles.stop_preset();
                     guard.core.running_preset = None;
                     guard.core.roles = guard.roles.snapshot();
                     broadcast_core(&self.inner, &guard.core);

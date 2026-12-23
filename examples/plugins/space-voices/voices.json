@@ -1,0 +1,8 @@
+[
+  {"id": "space_orbit", "name": "Orbit", "subtitle": "Calm, from far away", "icon": "planet", "pitch": -2, "size": 0.6, "echo": 0.55, "grit": 0.05, "ring_hz": 0, "band": [200, 5200], "tune": false},
+  {"id": "space_helmet", "name": "Helmet", "subtitle": "Through a visor", "icon": "userFocus", "pitch": 0, "size": 0.45, "echo": 0.12, "grit": 0.25, "ring_hz": 0, "band": [420, 2900], "tune": false},
+  {"id": "space_alien", "name": "Visitor", "subtitle": "High and wobbly", "icon": "alien", "pitch": 5, "size": 0.3, "echo": 0.3, "grit": 0.1, "ring_hz": 38, "band": null, "tune": false},
+  {"id": "space_cargo", "name": "Cargo bot", "subtitle": "A slow machine", "icon": "robot", "pitch": -6, "size": 0.7, "echo": 0.2, "grit": 0.45, "ring_hz": 32, "band": [180, 3400], "tune": true},
+  {"id": "space_comet", "name": "Comet", "subtitle": "Fast and bright", "icon": "shootingStar", "pitch": 4, "size": 0.38, "echo": 0.4, "grit": 0.0, "ring_hz": 0, "band": [260, 9000], "tune": false},
+  {"id": "space_void", "name": "The void", "subtitle": "Very low, very large", "icon": "moon", "pitch": -9, "size": 0.92, "echo": 0.7, "grit": 0.18, "ring_hz": 0, "band": [60, 3600], "tune": false}
+]

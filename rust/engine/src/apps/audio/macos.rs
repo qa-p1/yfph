@@ -60,6 +60,7 @@ const DEFAULT_IN: u32 = code(b"dIn ");
 const NAME: u32 = code(b"lnam");
 const STREAMS: u32 = code(b"stm#");
 const MUTE: u32 = code(b"mute");
+const RUNS: u32 = code(b"gone");
 
 fn at(selector: u32, scope: u32) -> Address {
     Address {
@@ -181,6 +182,15 @@ fn own_mic() -> Option<Id> {
     all.retain(|&d| !is_cable(&name(d)));
     all.sort_by_key(|&d| Some(d) != now);
     all.first().copied()
+}
+
+/// Something listens to a real microphone of this Mac. A cable is left out, because yfph itself
+/// keeps it running.
+pub fn mic_runs() -> bool {
+    let mut all = devices(IN);
+    all.retain(|&d| !is_cable(&name(d)));
+    all.iter()
+        .any(|&d| get::<u32>(d, &at(RUNS, GLOBAL)).is_some_and(|v| v != 0))
 }
 
 pub fn mic_muted() -> Got<Option<bool>> {

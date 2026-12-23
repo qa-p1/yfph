@@ -132,7 +132,7 @@ impl VCam for LinuxVCam {
 }
 
 /// The first other program of this person that has the file open.
-fn who_opened(at: &Path) -> Option<String> {
+pub fn who_opened(at: &Path) -> Option<String> {
     let me = std::process::id().to_string();
     for p in std::fs::read_dir("/proc").ok()?.flatten() {
         let name = p.file_name();

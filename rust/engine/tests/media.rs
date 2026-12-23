@@ -869,3 +869,77 @@ async fn a_phone_watches_and_the_other_one_hears_of_it() {
         .iter()
         .all(|a| a["kind"] != "lost"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_starts_what_its_rule_says_but_no_script() {
+    let d = desk("rules").await;
+    let p = d.phone("pixel").await;
+    let tell = |topic: &str, v: serde_json::Value| json!({"t": "tell", "topic": topic, "v": v});
+    let rule = |scripts: bool, path: &str| {
+        json!({"rule": {
+        "id": "r1", "name": "When I tap the desk tag", "when": {"kind": "tag", "id": "desk"},
+        "scripts": scripts, "then": [
+            {"kind": "script", "args": {"path": path}},
+            {"kind": "yfph", "args": {"do": "start", "id": "camera"}},
+            {"kind": "keys", "args": {"codes": [224, 6]}},
+        ]}})
+    };
+    let told = |topic: &'static str| {
+        let g = p.seen.lock().unwrap();
+        g.events
+            .iter()
+            .rev()
+            .find(|e| e["topic"] == topic)
+            .map(|e| e["v"].clone())
+    };
+    p.run(tell("auto.put", rule(true, "/yfph/not/there")))
+        .await
+        .unwrap();
+    p.run(tell("auto", json!({"on": true}))).await.unwrap();
+    until("the rule", || {
+        told("auto").is_some_and(|v| v["rules"][0]["id"] == "r1")
+    })
+    .await;
+    assert_eq!(told("auto").unwrap()["rules"][0]["scripts"], false);
+    p.run(tell("auto.tag", json!({"id": "desk"})))
+        .await
+        .unwrap();
+    until("the camera", || {
+        d.run("pixel", RoleId::Camera) == RoleRun::On
+    })
+    .await;
+    // The step that could not run is told, and the others ran.
+    until("the log", || {
+        told("auto").is_some_and(|v| {
+            v["log"][0]["ok"] == false
+                && v["log"][0]["why"].as_str().unwrap_or("").contains("script")
+        })
+    })
+    .await;
+    assert!(d.events().iter().any(|e| format!("{e:?}").contains("224")));
+
+    // The computer allows it. A phone can change the rest, but another script asks again.
+    let here = |v: serde_json::Value| {
+        let cmd = serde_json::from_value(json!({"t": "tell", "topic": "auto.put", "v": v}));
+        d.session.run_command(cmd.unwrap())
+    };
+    let allowed = || told("auto").map(|v| v["rules"][0]["scripts"].clone());
+    here(rule(true, "/yfph/not/there")).await.unwrap();
+    until("allowed", || allowed() == Some(json!(true))).await;
+    p.run(tell("auto.put", rule(false, "/yfph/not/there")))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(allowed(), Some(json!(true)));
+    p.run(tell("auto.put", rule(true, "/yfph/another")))
+        .await
+        .unwrap();
+    until("asked again", || allowed() == Some(json!(false))).await;
+    p.run(tell("plugins.get", json!({"id": "space-voices"})))
+        .await
+        .unwrap();
+    until("voices", || {
+        told("plugins").is_some_and(|v| v["voices"].as_array().is_some_and(|a| a.len() == 6))
+    })
+    .await;
+}

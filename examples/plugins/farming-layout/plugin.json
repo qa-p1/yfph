@@ -1,0 +1,9 @@
+{
+  "id": "farming-layout",
+  "name": "Farming layout",
+  "version": "1.0",
+  "icon": "tractor",
+  "about": "For tractor games",
+  "permissions": [],
+  "layouts": "layouts.json"
+}

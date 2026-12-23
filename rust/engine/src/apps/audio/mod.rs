@@ -72,6 +72,9 @@ pub fn apps() -> Got<Vec<AppVolume>> {
     system::apps()
 }
 
+#[cfg(target_os = "macos")]
+pub use system::mic_runs as mac_mic_runs;
+
 pub fn set_app(id: &str, volume: f32, muted: bool) -> Got<()> {
     system::set_app(id, volume.clamp(0.0, 1.0), muted)
 }

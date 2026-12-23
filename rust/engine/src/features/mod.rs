@@ -3,6 +3,7 @@
 //! A message has a topic and a small map. It comes from a phone, or from the yfph window on this
 //! computer. A question carries `q`; its answer has the same topic and the same `q`.
 
+pub mod auto;
 pub mod clip;
 pub mod deck;
 pub mod files;

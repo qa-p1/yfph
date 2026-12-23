@@ -674,16 +674,12 @@ async fn handle_phone_command(
                     return Err(AppFailure::of(FailureCode::NotFound));
                 };
                 let target = active_connected(&guard);
-                let mut actions = Vec::new();
                 let Some(peer) = target else {
                     return Err(AppFailure::of(FailureCode::LinkLost));
                 };
-                {
-                    let now = Instant::now();
-                    for pr in preset.roles {
-                        actions.extend(guard.roles.start_here(&peer, pr.role, pr.settings, now));
-                    }
-                }
+                let actions = guard
+                    .roles
+                    .start_preset(&peer, &preset.roles, true, Instant::now());
                 guard.core.running_preset = Some(id);
                 sync_state(hub, &mut guard, sink);
                 actions
@@ -694,7 +690,7 @@ async fn handle_phone_command(
         Command::StopPreset => {
             let actions = {
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
-                let actions = guard.roles.stop_all();
+                let actions = guard.roles.stop_preset();
                 guard.core.running_preset = None;
                 sync_state(hub, &mut guard, sink);
                 actions

@@ -27,6 +27,7 @@ pub struct Own {
     pub state: watch::Receiver<CoreState>,
     pub run: Run,
     pub host: Weak<MediaHost>,
+    pub talk: Talk,
 }
 
 /// What yfph does right now, as far as a button shows it.
@@ -49,17 +50,22 @@ impl Own {
             .collect()
     }
 
+    pub fn phones(&self) -> Vec<(String, bool)> {
+        let s = self.state.borrow();
+        s.devices
+            .iter()
+            .filter(|d| d.kind.is_phone() && d.link == LinkStatus::Connected)
+            .map(|d| (d.id.clone(), d.active))
+            .collect()
+    }
+
     /// The phone that is in use, or the first one that is connected.
     fn phone(&self) -> Result<String, String> {
-        let s = self.state.borrow();
-        let mut all = s
-            .devices
-            .iter()
-            .filter(|d| d.kind.is_phone() && d.link == LinkStatus::Connected);
-        let first = all.clone().next();
-        all.find(|d| d.active)
-            .or(first)
-            .map(|d| d.id.clone())
+        let all = self.phones();
+        all.iter()
+            .find(|p| p.1)
+            .or(all.first())
+            .map(|p| p.0.clone())
             .ok_or_else(|| "No phone is connected.".to_owned())
     }
 
@@ -147,6 +153,32 @@ impl Own {
                 (self.run)(Command::StartPreset { id: id.to_owned() });
             }
             "stop_preset" => (self.run)(Command::StopPreset),
+            "start" | "stop" => {
+                let role: RoleId = serde_json::from_value(json!(id))
+                    .map_err(|_| "Choose what to start.".to_owned())?;
+                let live = self.live(role);
+                if what == "stop" {
+                    for (phone_id, _) in live {
+                        (self.run)(Command::StopRole { phone_id, role });
+                    }
+                } else if live.is_empty() {
+                    (self.run)(Command::StartRole {
+                        phone_id: self.phone()?,
+                        role,
+                        settings: Map::new(),
+                    });
+                }
+            }
+            "quiet" | "quiet_off" => {
+                let on = what == "quiet";
+                self.talk.tell(&self.phone()?, "quiet", json!({ "on": on }));
+            }
+            "say" => {
+                self.talk.notice(id);
+                for (phone, _) in self.phones() {
+                    self.talk.tell(&phone, "say", json!({ "s": id }));
+                }
+            }
             _ => return Err("Choose what yfph should do.".to_owned()),
         }
         Ok(())

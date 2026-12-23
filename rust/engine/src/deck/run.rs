@@ -50,6 +50,19 @@ pub trait DeckActionHost: Send + Sync {
         Ok(self.obs_state())
     }
     fn run_script(&self, path: &str, args: &[String]) -> Result<(), String>;
+    /// The sound of one app.
+    fn mute_app(&self, name: &str, muted: bool) -> Result<(), String> {
+        Err(format!("Not here: {name} {muted}"))
+    }
+    /// Whether something plays right now.
+    fn plays(&self) -> bool {
+        false
+    }
+    /// A step that a plugin brings.
+    fn plugin(&self, id: &str, step: &str, args: &yfph_core::model::JsonMap) -> Result<(), String> {
+        let _ = args;
+        Err(format!("Not here: {id} {step}"))
+    }
     /// Something that yfph itself does, like muting the microphone.
     fn own(&self, what: &str, id: &str) -> Result<(), String> {
         Err(format!("Not here: {what} {id}"))
@@ -62,12 +75,17 @@ pub type DoOwn = Box<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
 /// What plays a sound of the soundboard by its id.
 pub type PlaySound = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 
+/// What runs a step of a plugin.
+pub type DoPlugin =
+    Box<dyn Fn(&str, &str, &yfph_core::model::JsonMap) -> Result<(), String> + Send + Sync>;
+
 /// Production desktop implementation of [`DeckActionHost`].
 #[derive(Default)]
 pub struct SystemDeckHost {
     obs: Mutex<ObsClient>,
     sounds: std::sync::OnceLock<PlaySound>,
     own: std::sync::OnceLock<DoOwn>,
+    plugins: std::sync::OnceLock<DoPlugin>,
 }
 
 impl SystemDeckHost {
@@ -78,6 +96,10 @@ impl SystemDeckHost {
     /// Set once the soundboard is there.
     pub fn set_sounds(&self, play: PlaySound) {
         let _ = self.sounds.set(play);
+    }
+
+    pub fn set_plugins(&self, act: DoPlugin) {
+        let _ = self.plugins.set(act);
     }
 
     pub fn set_own(&self, act: DoOwn) {
@@ -152,6 +174,31 @@ impl DeckActionHost for SystemDeckHost {
 
     fn run_script(&self, path: &str, args: &[String]) -> Result<(), String> {
         system::script(path, args)
+    }
+
+    fn mute_app(&self, name: &str, muted: bool) -> Result<(), String> {
+        let want = name.trim().to_lowercase();
+        let all = audio::apps()?;
+        let hits: Vec<_> = all
+            .iter()
+            .filter(|a| !want.is_empty() && a.name.to_lowercase().contains(&want))
+            .collect();
+        if hits.is_empty() {
+            return Err(format!("{name} makes no sound right now."));
+        }
+        hits.iter()
+            .try_for_each(|a| audio::set_app(&a.id, a.volume, muted))
+    }
+
+    fn plays(&self) -> bool {
+        crate::apps::playing::now().is_some_and(|p| p.playing)
+    }
+
+    fn plugin(&self, id: &str, step: &str, args: &yfph_core::model::JsonMap) -> Result<(), String> {
+        match self.plugins.get() {
+            Some(act) => act(id, step, args),
+            None => Err("yfph is still starting.".to_owned()),
+        }
     }
 
     fn own(&self, what: &str, id: &str) -> Result<(), String> {
@@ -360,6 +407,18 @@ impl DeckRunner {
                     .get("k")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "Media step needs a key name.".to_owned())?;
+                if let "pause" | "resume" = k_str {
+                    // There is only one key for both, so it is pressed when it is needed.
+                    let host = Arc::clone(&self.host);
+                    let plays = tokio::task::spawn_blocking(move || host.plays())
+                        .await
+                        .unwrap_or(false);
+                    if plays == (k_str == "pause") {
+                        let mut sink = self.input.lock().unwrap_or_else(|e| e.into_inner());
+                        sink.media(MediaKey::Play);
+                    }
+                    return Ok(true);
+                }
                 let mk = parse_media_key(k_str)?;
                 let mut sink = self.input.lock().unwrap_or_else(|e| e.into_inner());
                 sink.media(mk);
@@ -436,6 +495,21 @@ impl DeckRunner {
                     sink.key(hid, false);
                 }
                 Ok(true)
+            }
+            "mixer" => {
+                let name = arg(step, "name");
+                let muted = step.args.get("muted").and_then(|v| v.as_bool());
+                self.on_thread(move |h| h.mute_app(&name, muted.unwrap_or(true)))
+                    .await
+            }
+            "plugin" => {
+                let (id, what) = (arg(step, "plugin"), arg(step, "step"));
+                let args = step.args.clone();
+                self.on_thread(move |h| h.plugin(&id, &what, &args)).await
+            }
+            "say" => {
+                let s = arg(step, "s");
+                self.on_thread(move |h| h.own("say", &s)).await
             }
             "yfph" => {
                 let (what, id) = (arg(step, "do"), arg(step, "id"));

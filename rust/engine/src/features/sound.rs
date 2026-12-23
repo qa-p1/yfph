@@ -18,7 +18,7 @@ use crate::media::mic_out::MicOut;
 use crate::session::{load_json_or_default, write_json_atomic};
 
 /// One button of the soundboard.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Pad {
     pub id: String,
     pub label: String,
@@ -62,6 +62,8 @@ pub struct Sounds {
     saved: Mutex<Saved>,
     mic: Weak<MicOut>,
     page: Mutex<Option<Arc<Watched>>>,
+    /// Sounds that plugins bring, with their files.
+    more: Mutex<Vec<(Pad, PathBuf)>>,
 }
 
 impl Sounds {
@@ -77,6 +79,7 @@ impl Sounds {
             saved: Mutex::new(load_json_or_default(&talk.dir, FILE)),
             mic: Arc::downgrade(mic),
             page: Mutex::new(None),
+            more: Mutex::default(),
         });
         let weak = Arc::downgrade(&me);
         let page = Watched::new(talk, "sounds", Duration::from_millis(250), move || {
@@ -94,15 +97,26 @@ impl Sounds {
         self.page.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// The sounds of all plugins that run now.
+    pub fn set_more(&self, more: Vec<(Pad, PathBuf)>) {
+        *self.more.lock().unwrap_or_else(|e| e.into_inner()) = more;
+        self.poke();
+    }
+
     pub fn pads(&self) -> Vec<Pad> {
         let g = self.lock();
+        let more = self.more.lock().unwrap_or_else(|e| e.into_inner());
+        let more = more
+            .iter()
+            .map(|(p, _)| p)
+            .filter(|p| !g.hidden.contains(&p.id));
         let built_in = self
             .built_in
             .iter()
             .filter(|p| !g.hidden.contains(&p.id))
             .map(|p| g.changed.iter().find(|c| c.id == p.id).unwrap_or(p));
         let own = g.changed.iter().filter(|p| p.file.is_some());
-        built_in.chain(own).cloned().collect()
+        built_in.chain(own).chain(more).cloned().collect()
     }
 
     fn show(&self) -> Value {
@@ -138,7 +152,13 @@ impl Sounds {
         if !mic.clips(|c| c.has(id)) {
             let path = match &pad.file {
                 Some(f) => self.talk.dir.join("sounds").join(f),
-                None => self.assets.join(format!("{id}.wav")),
+                None => self
+                    .more
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .iter()
+                    .find(|(p, _)| p.id == id)
+                    .map_or_else(|| self.assets.join(format!("{id}.wav")), |(_, f)| f.clone()),
             };
             let samples = load_mono(&path, 300).map_err(say)?;
             mic.clips(|c| c.insert_samples(id, samples)).map_err(say)?;

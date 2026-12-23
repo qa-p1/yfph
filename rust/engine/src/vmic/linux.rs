@@ -134,6 +134,28 @@ mod real {
         }
     }
 
+    /// Any other app records something.
+    pub fn anyone_records() -> bool {
+        pactl(&["-f", "json", "list", "source-outputs"])
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .and_then(|v| {
+                let all = v.as_array()?;
+                Some(all.iter().any(|o| {
+                    let p = |k: &str| {
+                        o.get("properties")
+                            .and_then(|p| p.get(k))
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                    };
+                    // Loops between sound cards and the level bars of a mixer are no recording.
+                    !p("application.name").is_empty()
+                        && !p("application.name").to_lowercase().starts_with("yfph")
+                        && p("media.name") != "Peak detect"
+                }))
+            })
+            .unwrap_or(false)
+    }
+
     /// The app that records from our microphone now.
     pub fn used_by() -> Option<String> {
         let list = |what: &str| -> Option<Value> {
@@ -162,4 +184,4 @@ mod real {
 }
 
 #[cfg(target_os = "linux")]
-pub use real::{used_by, LinuxVMic, SOURCE};
+pub use real::{anyone_records, used_by, LinuxVMic, SOURCE};

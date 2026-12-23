@@ -1,5 +1,6 @@
 pub mod agenda;
 pub mod apps;
+pub mod auto;
 pub mod avatar;
 pub mod cli;
 pub mod deck;
@@ -13,6 +14,7 @@ pub mod media;
 pub mod overlay;
 pub mod parts;
 pub mod party;
+pub mod plugins;
 
 pub mod session;
 pub mod setup;

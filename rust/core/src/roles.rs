@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::message::Message;
 use crate::model::{
-    AppFailure, ByeReason, DeviceId, FailureCode, JsonMap, RoleId, RoleRun, RoleStatus,
+    AppFailure, ByeReason, DeviceId, FailureCode, JsonMap, PresetRole, RoleId, RoleRun, RoleStatus,
 };
 
 /// Maximum time a role may remain in `starting` before failing.
@@ -51,6 +51,8 @@ struct RoleEntry {
 pub struct RoleManager {
     entries: BTreeMap<DeviceId, BTreeMap<RoleId, RoleEntry>>,
     active_device: Option<DeviceId>,
+    /// What the running preset turned on.
+    by_preset: Vec<(DeviceId, RoleId)>,
 }
 
 impl RoleManager {
@@ -420,6 +422,47 @@ impl RoleManager {
         self.on_remote_start(device_id, role, settings, now)
     }
 
+    /// Starts the roles of a preset. `here` is true on the phone itself. What an earlier preset
+    /// turned on and this one does not want is stopped.
+    pub fn start_preset(
+        &mut self,
+        device_id: &DeviceId,
+        roles: &[PresetRole],
+        here: bool,
+        now: Instant,
+    ) -> Vec<RoleAction> {
+        let mut actions = Vec::new();
+        for (dev, role) in std::mem::take(&mut self.by_preset) {
+            if dev == *device_id && roles.iter().any(|r| r.role == role) {
+                self.by_preset.push((dev, role));
+            } else {
+                actions.extend(self.stop(&dev, role));
+            }
+        }
+        for r in roles {
+            if self.status(device_id, r.role).run == RoleRun::Off {
+                self.by_preset.push((device_id.clone(), r.role));
+            }
+            actions.extend(if here {
+                self.start_here(device_id, r.role, r.settings.clone(), now)
+            } else {
+                self.start(device_id, r.role, r.settings.clone(), now)
+            });
+        }
+        actions
+    }
+
+    /// Stops what the preset turned on. What was on before it stays on.
+    pub fn stop_preset(&mut self) -> Vec<RoleAction> {
+        std::mem::take(&mut self.by_preset)
+            .into_iter()
+            .filter(|(d, r)| self.status(d, *r).run != RoleRun::Off)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .flat_map(|(d, r)| self.stop(&d, r))
+            .collect()
+    }
+
     /// Stops everything for a device that is no longer trusted, and forgets about it.
     pub fn forget(&mut self, device_id: &DeviceId) -> Vec<RoleAction> {
         let actions = self.stop_device_local_only(device_id);
@@ -502,6 +545,7 @@ impl RoleManager {
 
     /// Stops every active/paused/failed role across every paired phone (`StopAll`).
     pub fn stop_all(&mut self) -> Vec<RoleAction> {
+        self.by_preset.clear();
         let targets: Vec<(DeviceId, RoleId)> = self
             .entries
             .iter()

@@ -1,0 +1,133 @@
+[
+ {
+  "id": "farming",
+  "name": "Farming",
+  "parts": [
+   {
+    "kind": "wheel",
+    "x": 0.03,
+    "y": 0.2,
+    "w": 0.285,
+    "h": 0.64
+   },
+   {
+    "kind": "button",
+    "x": 0.335,
+    "y": 0.2,
+    "w": 0.105,
+    "h": 0.15,
+    "args": {
+     "label": "Lights",
+     "do": "y",
+     "icon": "headlights"
+    }
+   },
+   {
+    "kind": "button",
+    "x": 0.45,
+    "y": 0.2,
+    "w": 0.105,
+    "h": 0.15,
+    "args": {
+     "label": "Horn",
+     "do": "lThumb",
+     "icon": "megaphone"
+    }
+   },
+   {
+    "kind": "button",
+    "x": 0.335,
+    "y": 0.385,
+    "w": 0.105,
+    "h": 0.15,
+    "args": {
+     "label": "Lower",
+     "do": "a",
+     "icon": "arrowDown"
+    }
+   },
+   {
+    "kind": "button",
+    "x": 0.45,
+    "y": 0.385,
+    "w": 0.105,
+    "h": 0.15,
+    "args": {
+     "label": "Raise",
+     "do": "b",
+     "icon": "arrowUp"
+    }
+   },
+   {
+    "kind": "button",
+    "x": 0.335,
+    "y": 0.57,
+    "w": 0.105,
+    "h": 0.15,
+    "args": {
+     "label": "Tool on",
+     "do": "x",
+     "icon": "gear"
+    }
+   },
+   {
+    "kind": "button",
+    "x": 0.45,
+    "y": 0.57,
+    "w": 0.105,
+    "h": 0.15,
+    "args": {
+     "label": "Attach",
+     "do": "rb",
+     "icon": "link"
+    }
+   },
+   {
+    "kind": "button",
+    "x": 0.335,
+    "y": 0.755,
+    "w": 0.105,
+    "h": 0.15,
+    "args": {
+     "label": "Cruise",
+     "do": "rThumb",
+     "icon": "gauge"
+    }
+   },
+   {
+    "kind": "button",
+    "x": 0.45,
+    "y": 0.755,
+    "w": 0.105,
+    "h": 0.15,
+    "args": {
+     "label": "Camera",
+     "do": "lb",
+     "icon": "videoCamera"
+    }
+   },
+   {
+    "kind": "pedal",
+    "x": 0.595,
+    "y": 0.2,
+    "w": 0.17,
+    "h": 0.76,
+    "args": {
+     "label": "Brake",
+     "do": "lt"
+    }
+   },
+   {
+    "kind": "pedal",
+    "x": 0.79,
+    "y": 0.2,
+    "w": 0.18,
+    "h": 0.76,
+    "args": {
+     "label": "Gas",
+     "do": "rt"
+    }
+   }
+  ]
+ }
+]
