@@ -421,6 +421,32 @@ pub struct Preset {
     pub nfc: Option<String>,
 }
 
+/// The presets that everyone starts with.
+pub fn built_in_presets() -> Vec<Preset> {
+    serde_json::from_str(include_str!("../../../assets/presets.json")).unwrap_or_default()
+}
+
+/// The deck that everyone starts with. On a Mac the Command key does what Ctrl does elsewhere.
+pub fn built_in_deck(mac: bool) -> Deck {
+    let raw = include_str!("../../../assets/deck.json");
+    let mut deck: Deck = serde_json::from_str(raw).unwrap_or_default();
+    if mac {
+        for step in deck
+            .pages
+            .iter_mut()
+            .flat_map(|p| &mut p.buttons)
+            .flat_map(|b| &mut b.tap)
+        {
+            if let Some(codes) = step.args.get_mut("codes").and_then(|c| c.as_array_mut()) {
+                for c in codes.iter_mut().filter(|c| **c == 224) {
+                    *c = 227.into();
+                }
+            }
+        }
+    }
+    deck
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoreState {
     pub me: Device,

@@ -151,7 +151,11 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/deck', builder: (_, _) => const DeckScreen()),
       GoRoute(
         path: '/deck/:id',
-        builder: (_, s) => DeckEditScreen(buttonId: s.pathParameters['id'] ?? 'new'),
+        builder: (_, s) => DeckEditScreen(
+          buttonId: s.pathParameters['id'] ?? 'new',
+          page: s.uri.queryParameters['page'],
+          folder: s.uri.queryParameters['folder'],
+        ),
       ),
       GoRoute(path: '/slides', builder: (_, _) => const SlidesScreen()),
       GoRoute(path: '/devices', builder: (_, _) => const DevicesScreen()),
@@ -255,53 +259,56 @@ class _DeskFrame extends ConsumerWidget {
     final state = ref.watch(stateProvider).value ?? ref.watch(coreProvider).now;
     final idx = _items.indexWhere((e) => location.startsWith(e.$1));
     final phones = state.devices.where((d) => d.kind.isPhone).take(2).toList();
-    return YfShell(
-      name: 'yfph',
-      live: state.anyRoleLive,
-      items: [for (final e in _items) e.$2],
-      index: idx < 0 ? 0 : idx,
-      onSelect: (i) => context.go(_items[i].$1),
-      footer: YfCard(
-        padding: const EdgeInsets.all(YfSpace.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: YfSpace.s,
-          children: [
-            for (final d in phones)
-              Row(
-                spacing: YfSpace.s,
-                children: [
-                  Icon(Ph.deviceMobile, size: 18, color: context.yf.accentText),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          d.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: YfType.strong.copyWith(color: context.yf.ink),
-                        ),
-                        Text(
-                          [if (d.battery != null) '${d.battery}%', ?d.via].join(', '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: YfType.caption.copyWith(color: context.yf.inkSoft),
-                        ),
-                      ],
+    return Material(
+      color: context.yf.bg,
+      child: YfShell(
+        name: 'yfph',
+        live: state.anyRoleLive,
+        items: [for (final e in _items) e.$2],
+        index: idx < 0 ? 0 : idx,
+        onSelect: (i) => context.go(_items[i].$1),
+        footer: YfCard(
+          padding: const EdgeInsets.all(YfSpace.m),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: YfSpace.s,
+            children: [
+              for (final d in phones)
+                Row(
+                  spacing: YfSpace.s,
+                  children: [
+                    Icon(Ph.deviceMobile, size: 18, color: context.yf.accentText),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            d.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: YfType.strong.copyWith(color: context.yf.ink),
+                          ),
+                          Text(
+                            [if (d.battery != null) '${d.battery}%', ?d.via].join(', '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: YfType.caption.copyWith(color: context.yf.inkSoft),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+              YfQuietButton(
+                label: 'Add a device',
+                icon: Ph.plus,
+                onTap: () => context.go('/desk/pair'),
               ),
-            YfQuietButton(
-              label: 'Add a device',
-              icon: Ph.plus,
-              onTap: () => context.go('/desk/pair'),
-            ),
-          ],
+            ],
+          ),
         ),
+        child: child,
       ),
-      child: child,
     );
   }
 }

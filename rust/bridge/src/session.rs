@@ -16,13 +16,15 @@ use yfph_core::hub::{Hub, HubConfig, HubEvent};
 use yfph_core::identity::Identity;
 use yfph_core::message::{Command, Message};
 use yfph_core::model::{
-    AppFailure, ByeReason, CoreEvent, CoreState, Deck, Device, DeviceId, DeviceKind, FailureCode,
-    JsonMap, LinkStatus, Me, Preset, RoleId, RoleRun, RoleStatus,
+    built_in_presets, AppFailure, ByeReason, CoreEvent, CoreState, Deck, Device, DeviceId,
+    DeviceKind, FailureCode, JsonMap, LinkStatus, Me, Preset, RoleId, RoleRun, RoleStatus,
 };
 use yfph_core::reconnect::Reconnector;
 use yfph_core::roles::{RoleAction, RoleManager};
 
 const PRESETS_FILE: &str = "presets.json";
+/// There while the presets were changed and no computer has heard of it.
+const PRESETS_CHANGED: &str = "presets.changed";
 const SETTINGS_FILE: &str = "settings.json";
 const ROLE_TICK_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -310,7 +312,11 @@ async fn run_phone_loop(
     mut req_rx: mpsc::UnboundedReceiver<BridgeRequest>,
     sink: Arc<dyn EventSink>,
 ) {
-    let presets: Vec<Preset> = load_json_or_default(&dir, PRESETS_FILE);
+    let presets: Vec<Preset> = if dir.join(PRESETS_FILE).exists() {
+        load_json_or_default(&dir, PRESETS_FILE)
+    } else {
+        built_in_presets()
+    };
     let settings: JsonMap = load_json_or_default(&dir, SETTINGS_FILE);
     let me = hub.identity().me();
 
@@ -652,13 +658,12 @@ async fn handle_phone_command(
                 emit_state(sink, &guard.core);
                 guard.connected.iter().cloned().collect::<Vec<_>>()
             };
+            if peers.is_empty() {
+                let _ = fs::write(dir.join(PRESETS_CHANGED), b"");
+            }
             for peer in peers {
-                hub.send(
-                    &peer,
-                    Message::PresetsState {
-                        presets: list.clone(),
-                    },
-                );
+                let presets = list.clone();
+                hub.send(&peer, Message::PresetsPut { presets });
             }
             Ok(())
         }
@@ -762,7 +767,11 @@ fn handle_phone_hub_event(
                 (actions, guard.core.presets.clone())
             };
             dispatch_actions(hub, sink, actions);
-            hub.send(&dev_id, Message::PresetsState { presets });
+            // The computer has the presets. It hears of those that were changed without it.
+            if dir.join(PRESETS_CHANGED).exists() {
+                hub.send(&dev_id, Message::PresetsPut { presets });
+                let _ = fs::remove_file(dir.join(PRESETS_CHANGED));
+            }
         }
         HubEvent::Lost(dev_id) => {
             let actions = {

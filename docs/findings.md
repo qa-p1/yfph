@@ -97,3 +97,11 @@ the spec's platform tables.
   cleaners and snoring. Own recordings can be tried with `YFPH_SOUNDS=folder cargo test own_recordings`.
 - **Alerts on an iPhone** arrive while yfph is open or plays the room ("Listen"). iOS stops every
   other app in the background, and a push message would need a server and a paid account.
+
+## Deck
+
+- **`tungstenite` 0.29** (MIT or Apache 2.0) and **`sha2` 0.11** (MIT or Apache 2.0): the WebSocket of OBS and
+  its sign-in. The port and the password come from OBS's own `obs-websocket/config.json` on this computer, so the
+  person types nothing. When the server is off in OBS, the button says where to turn it on.
+- **Where the deck lives**: on the computer. A phone may change it with `SaveDeck`, but whether a script may run
+  is decided on the computer alone, and a page from a file never brings an allowed script.

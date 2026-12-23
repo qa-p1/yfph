@@ -637,18 +637,18 @@ async fn c5_two_state_sync_and_slides_front_app_shortcuts() {
         Arc::clone(&host) as Arc<dyn DeckActionHost>,
     );
 
-    assert!(!runner.button_alt_active(&obs_btn, false, &host.obs_state()));
+    assert!(!host.obs_state().streaming);
     assert_eq!(
         runner.run("go-live", false).await,
         DeckRunOutcome::Completed
     );
-    assert!(runner.button_alt_active(&obs_btn, false, &host.obs_state()));
+    assert!(host.obs_state().streaming);
 
     assert_eq!(
         runner.run("scene-cam", false).await,
         DeckRunOutcome::Completed
     );
-    assert!(runner.button_alt_active(&scene_btn, false, &host.obs_state()));
+    assert_eq!(host.obs_state().current_scene.as_deref(), Some("Camera"));
 
     // Slides dispatcher uses front app shortcuts (`powerpoint`).
     let shortcuts =

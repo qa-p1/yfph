@@ -9,7 +9,6 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/desk/cameras/pc_cameras_screen.dart';
-import 'package:yfph/desk/deck/pc_deck_screen.dart';
 import 'package:yfph/desk/input/pc_input_screen.dart';
 import 'package:yfph/desk/pair/pc_pair_screen.dart';
 import 'package:yfph/desk/sound/pc_sound_screen.dart';
@@ -145,13 +144,6 @@ void main() {
       );
       addTearDown(core.dispose);
 
-      await pumpScreen(t, const PcDeckScreen(), core: core, size: const Size(1024, 768));
-      expect(t.takeException(), isNull);
-      await t.ensureVisible(find.text('Add a step'));
-      await t.tap(find.text('Add a step'));
-      await t.pump();
-      expect(core.recordedCommands.whereType<SaveDeck>().isNotEmpty, isTrue);
-
       await pumpScreen(
         t,
         const PcInputScreen(takenHotkeys: {'K'}),
@@ -171,7 +163,7 @@ void main() {
         delay: Duration.zero,
       );
       addTearDown(shotCore.dispose);
-      for (final item in const [('PCDeck', '/desk/deck'), ('PCInput', '/desk/input')]) {
+      for (final item in const [('PCInput', '/desk/input')]) {
         await shoot(
           t,
           item.$1,

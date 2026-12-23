@@ -603,3 +603,7 @@ YfSwatch swatchByName(String name) =>
 
 /// Resolves a Phosphor icon by camelCase name.
 IconData iconByName(String name) => allIcons[name] ?? Ph.sparkle;
+
+/// The name that an icon is kept by.
+String nameOfIcon(IconData icon) =>
+    allIcons.entries.where((e) => e.value == icon).firstOrNull?.key ?? 'sparkle';

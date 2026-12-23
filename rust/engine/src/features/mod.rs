@@ -4,6 +4,7 @@
 //! computer. A question carries `q`; its answer has the same topic and the same `q`.
 
 pub mod clip;
+pub mod deck;
 pub mod files;
 pub mod guard;
 pub mod home;

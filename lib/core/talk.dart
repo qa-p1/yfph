@@ -27,18 +27,22 @@ extension Talk on CoreApi {
     Duration wait = const Duration(seconds: 10),
   ]) async {
     final q = _next++;
-    final answer = told(topic)
-        .firstWhere((e) => e.v['q'] == q)
-        .timeout(wait, onTimeout: () => throw _late);
-    // Nobody may listen any more when the command itself fails.
-    answer.ignore();
-    await tell(topic, {...v, 'q': q}, to);
-    final got = await answer;
-    final error = got.v['error'];
+    final answer = Completer<Map<String, Object?>>();
+    final heard = told(topic).listen((e) {
+      if (e.v['q'] == q && !answer.isCompleted) answer.complete(e.v);
+    });
+    final Map<String, Object?> got;
+    try {
+      await tell(topic, {...v, 'q': q}, to);
+      got = await answer.future.timeout(wait, onTimeout: () => throw _late);
+    } finally {
+      unawaited(heard.cancel());
+    }
+    final error = got['error'];
     if (error is Map) {
       throw AppFailure.fromJson({for (final e in error.entries) '${e.key}': e.value});
     }
-    return got.v;
+    return got;
   }
 }
 

@@ -3,7 +3,7 @@ export 'ask_sheet.dart';
 export 'ask_text.dart';
 export 'bluetooth.dart';
 export 'code_field.dart';
-export 'deck_grid.dart';
+export 'deck_tile.dart';
 export 'device_card.dart';
 export 'edge_page.dart';
 export 'failure_card.dart';

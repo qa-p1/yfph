@@ -232,6 +232,16 @@ Map<String, Answer> fakeAnswers() => {
   'watch.set': (_) => const {},
   'watch.say': (_) => const {},
   'watch.remove': (_) => const {},
+  'deck': (_) => const {
+    'on': ['scene_cam'],
+    'corner': {'live': '2:14', 'mic': 'On', 'volume': '64%'},
+  },
+  'deck.do': (_) => const {'done': true},
+  'deck.act': (_) => const {},
+  'deck.obs': (_) => const {
+    'scenes': ['Camera', 'Game', 'Break'],
+    'inputs': ['Mic', 'Desktop audio'],
+  },
   'shoot.frame': (_) => const {},
   'shoot.film': (v) => {
     'path': '/film.mp4',

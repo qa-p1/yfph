@@ -90,6 +90,6 @@ void main() {
     final presets = [
       for (final p in presetsRaw) Preset.fromJson((p as Map).cast<String, Object?>()),
     ];
-    expect(presets.length, 6);
+    expect(presets.length, 7);
   });
 }

@@ -62,7 +62,7 @@ class FakeCore implements CoreApi {
             tap: [
               DeckStep(kind: 'app', args: {'name': 'OBS', 'path': 'obs'}),
               DeckStep(kind: 'wait', args: {'ms': 3000}),
-              DeckStep(kind: 'obs', args: {'do': 'stream', 'name': 'toggle'}),
+              DeckStep(kind: 'obs', args: {'do': 'start_stream'}),
             ],
           ),
           DeckButton(
@@ -98,7 +98,7 @@ class FakeCore implements CoreApi {
             icon: 'microphone',
             color: 'pine',
             tap: [
-              DeckStep(kind: 'media', args: {'k': 'mute'}),
+              DeckStep(kind: 'yfph', args: {'do': 'mute'}),
             ],
           ),
           DeckButton(
@@ -107,7 +107,7 @@ class FakeCore implements CoreApi {
             icon: 'camera',
             color: 'night',
             tap: [
-              DeckStep(kind: 'obs', args: {'do': 'mute', 'name': 'Camera'}),
+              DeckStep(kind: 'yfph', args: {'do': 'camera'}),
             ],
           ),
           DeckButton(
@@ -116,7 +116,7 @@ class FakeCore implements CoreApi {
             icon: 'musicNotes',
             color: 'night',
             tap: [
-              DeckStep(kind: 'sound', args: {'path': 'applause', 'volume': 0.8}),
+              DeckStep(kind: 'sound', args: {'id': 'applause', 'name': 'Applause'}),
             ],
           ),
           DeckButton(

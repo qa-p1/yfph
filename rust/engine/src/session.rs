@@ -13,9 +13,9 @@ use yfph_core::error::CoreError;
 use yfph_core::hub::{Hub, HubConfig, HubEvent};
 use yfph_core::message::{Command, Message};
 use yfph_core::model::{
-    AppFailure, ByeReason, ComputerInfo, CoreEvent, CoreState, Deck, Device, DeviceId, DeviceKind,
-    FailureCode, JsonMap, LinkStatus, Me, PairOffer, Preset, RoleId, RoleRun, RoleStatus,
-    SetupItem, SetupState,
+    built_in_deck, built_in_presets, AppFailure, ByeReason, ComputerInfo, CoreEvent, CoreState,
+    Deck, Device, DeviceId, DeviceKind, FailureCode, JsonMap, LinkStatus, Me, PairOffer, Preset,
+    RoleId, RoleRun, RoleStatus, SetupItem, SetupState,
 };
 use yfph_core::offer::{Offer, OFFER_TTL_SECS};
 use yfph_core::reconnect::Reconnector;
@@ -25,8 +25,8 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    clip, files, guard, home, look, pc, phone, scan, screens, shoot, slides, sound, wall, Feature,
-    Features, Press, Run, Talk,
+    clip, deck, files, guard, home, look, pc, phone, scan, screens, shoot, slides, sound, wall,
+    Feature, Features, Press, Run, Talk,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -208,8 +208,17 @@ impl Session {
             None
         };
 
-        let deck: Deck = load_json_or_default(&cfg.dir, DECK_FILE);
-        let presets: Vec<Preset> = load_json_or_default(&cfg.dir, PRESETS_FILE);
+        let first = |file: &str| !cfg.dir.join(file).exists();
+        let deck: Deck = if first(DECK_FILE) && hub.identity().me().kind.is_computer() {
+            built_in_deck(cfg!(target_os = "macos"))
+        } else {
+            load_json_or_default(&cfg.dir, DECK_FILE)
+        };
+        let presets: Vec<Preset> = if first(PRESETS_FILE) {
+            built_in_presets()
+        } else {
+            load_json_or_default(&cfg.dir, PRESETS_FILE)
+        };
         let settings: JsonMap = load_json_or_default(&cfg.dir, SETTINGS_FILE);
 
         let me_info = hub.identity().me();
@@ -369,6 +378,20 @@ impl Session {
             Arc::new(screens::ScreenList::new(&talk, inner.media.as_ref())),
             Arc::new(screens::Rest::new(&talk)),
         ];
+        let own = Arc::new(deck::Own {
+            state: inner.state_tx.subscribe(),
+            run: Arc::clone(&run),
+            host: inner.media.as_ref().map(Arc::downgrade).unwrap_or_default(),
+        });
+        {
+            let own = Arc::clone(&own);
+            system_host.set_own(Box::new(move |what, id| own.act(what, id)));
+        }
+        all.push(Arc::new(deck::DeckFeature::new(
+            &talk,
+            &inner.deck_runner,
+            &own,
+        )));
         if let (Some(media), Some(dir)) = (&inner.media, sounds_dir) {
             let sounds = sound::Sounds::new(&talk, dir, media.microphone());
             let tap = Arc::clone(&sounds);
@@ -1014,7 +1037,7 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
             clear_offer(inner);
         }
         HubEvent::Linked(dev_id) => {
-            let (actions, deck, computer) = {
+            let (actions, deck, computer, presets) = {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.connected.insert(dev_id.clone());
                 let mut actions = Vec::new();
@@ -1032,6 +1055,7 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
                         .is_computer()
                         .then(|| guard.core.deck.clone()),
                     guard.core.computer.clone(),
+                    guard.core.presets.clone(),
                 )
             };
             dispatch_actions(&inner.hub, actions);
@@ -1048,6 +1072,7 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
             });
             if let Some(deck) = deck {
                 inner.hub.send(&dev_id, Message::DeckState { deck });
+                inner.hub.send(&dev_id, Message::PresetsState { presets });
             }
             if let Some(info) = computer {
                 inner.hub.send(&dev_id, Message::Computer { info });
@@ -1200,6 +1225,8 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             guard.core.computer = Some(info);
             broadcast_core(inner, &guard.core);
         }
+        // A computer keeps its own deck. A phone may ask for changes, but not replace it.
+        Message::DeckState { .. } if is_computer(inner) => {}
         Message::DeckState { deck } => {
             if let Err(err) = write_json_atomic(&inner.dir, DECK_FILE, &deck) {
                 log::warn!("failed to persist deck.json: {err}");
@@ -1266,13 +1293,22 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
                 }
             });
         }
+        Message::PresetsState { .. } if is_computer(inner) => {}
         Message::PresetsState { presets } | Message::PresetsPut { presets } => {
             if let Err(err) = write_json_atomic(&inner.dir, PRESETS_FILE, &presets) {
                 log::warn!("failed to persist presets.json: {err}");
             }
-            let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.core.presets = presets;
-            broadcast_core(inner, &guard.core);
+            let peers = {
+                let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.core.presets = presets.clone();
+                broadcast_core(inner, &guard.core);
+                guard.connected.iter().cloned().collect::<Vec<_>>()
+            };
+            // Every phone has the same ones.
+            for peer in peers {
+                let presets = presets.clone();
+                inner.hub.send(&peer, Message::PresetsState { presets });
+            }
         }
         Message::PresetStart { id } => {
             let actions = {
@@ -1727,6 +1763,10 @@ fn spawn_front_app_loop(inner: Arc<SessionInner>) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(handle);
+}
+
+fn is_computer(inner: &SessionInner) -> bool {
+    inner.hub.identity().me().kind.is_computer()
 }
 
 /// Loads a JSON file from `dir`, moving corrupt files to `<name>.broken` and returning `Default`.

@@ -56,10 +56,17 @@ Future<NamedKeys?> askKeys(
   List<int> codes = const [],
   DeviceKind? kind,
   bool canRemove = false,
+  bool named = true,
 }) => showYfSheet<NamedKeys>(
   context,
-  builder: (_) =>
-      _AskKeys(title: title, label: label, codes: codes, kind: kind, canRemove: canRemove),
+  builder: (_) => _AskKeys(
+    title: title,
+    label: label,
+    codes: codes,
+    kind: kind,
+    canRemove: canRemove,
+    named: named,
+  ),
 );
 
 class _AskKeys extends StatefulWidget {
@@ -69,6 +76,7 @@ class _AskKeys extends StatefulWidget {
     required this.codes,
     required this.kind,
     required this.canRemove,
+    required this.named,
   });
 
   final String title;
@@ -76,6 +84,7 @@ class _AskKeys extends StatefulWidget {
   final List<int> codes;
   final DeviceKind? kind;
   final bool canRemove;
+  final bool named;
 
   @override
   State<_AskKeys> createState() => _AskKeysState();
@@ -114,14 +123,15 @@ class _AskKeysState extends State<_AskKeys> {
         spacing: YfSpace.m,
         children: [
           Text(widget.title, style: YfType.heading.copyWith(color: p.ink)),
-          TextField(
-            controller: _label,
-            maxLength: 14,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(hintText: 'Name, like Brush', counterText: ''),
-            onChanged: (_) => setState(() {}),
-            onTapOutside: (_) => FocusScope.of(context).unfocus(),
-          ),
+          if (widget.named)
+            TextField(
+              controller: _label,
+              maxLength: 14,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(hintText: 'Name, like Brush', counterText: ''),
+              onChanged: (_) => setState(() {}),
+              onTapOutside: (_) => FocusScope.of(context).unfocus(),
+            ),
           Wrap(
             spacing: YfSpace.s,
             runSpacing: YfSpace.s,

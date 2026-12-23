@@ -45,8 +45,19 @@ pub trait DeckActionHost: Send + Sync {
     fn sleep_computer(&self) -> Result<(), String>;
     fn obs_action(&self, action: &ObsAction) -> Result<ObsState, String>;
     fn obs_state(&self) -> ObsState;
+    /// Asks OBS what it does right now.
+    fn obs_look(&self) -> Result<ObsState, String> {
+        Ok(self.obs_state())
+    }
     fn run_script(&self, path: &str, args: &[String]) -> Result<(), String>;
+    /// Something that yfph itself does, like muting the microphone.
+    fn own(&self, what: &str, id: &str) -> Result<(), String> {
+        Err(format!("Not here: {what} {id}"))
+    }
 }
+
+/// What does the things of yfph itself.
+pub type DoOwn = Box<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
 
 /// What plays a sound of the soundboard by its id.
 pub type PlaySound = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
@@ -56,6 +67,7 @@ pub type PlaySound = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
 pub struct SystemDeckHost {
     obs: Mutex<ObsClient>,
     sounds: std::sync::OnceLock<PlaySound>,
+    own: std::sync::OnceLock<DoOwn>,
 }
 
 impl SystemDeckHost {
@@ -66,6 +78,10 @@ impl SystemDeckHost {
     /// Set once the soundboard is there.
     pub fn set_sounds(&self, play: PlaySound) {
         let _ = self.sounds.set(play);
+    }
+
+    pub fn set_own(&self, act: DoOwn) {
+        let _ = self.own.set(act);
     }
 }
 
@@ -130,10 +146,30 @@ impl DeckActionHost for SystemDeckHost {
         self.obs.lock().unwrap_or_else(|e| e.into_inner()).state()
     }
 
+    fn obs_look(&self) -> Result<ObsState, String> {
+        self.obs.lock().unwrap_or_else(|e| e.into_inner()).look()
+    }
+
     fn run_script(&self, path: &str, args: &[String]) -> Result<(), String> {
         system::script(path, args)
     }
+
+    fn own(&self, what: &str, id: &str) -> Result<(), String> {
+        match self.own.get() {
+            Some(act) => act(what, id),
+            None => Err("yfph is still starting.".to_owned()),
+        }
+    }
 }
+
+/// The keys that cut something out of the screen.
+const SNIP: &[u16] = if cfg!(target_os = "macos") {
+    &[0xE3, 0xE1, 0x21]
+} else if cfg!(target_os = "windows") {
+    &[0xE3, 0xE1, 0x16]
+} else {
+    &[0x46]
+};
 
 fn arg(step: &DeckStep, name: &str) -> String {
     step.args
@@ -225,31 +261,9 @@ impl DeckRunner {
             let mut active = self.running.lock().unwrap_or_else(|e| e.into_inner());
             active.insert(button_id.to_owned(), cancel_tx);
         }
-
-        let mut outcome = DeckRunOutcome::Completed;
-        for (idx, step) in steps.iter().enumerate() {
-            if *cancel_rx.borrow() {
-                outcome = DeckRunOutcome::Cancelled;
-                break;
-            }
-            match self.exec_step(&button, idx, step, &mut cancel_rx).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    outcome = DeckRunOutcome::Cancelled;
-                    break;
-                }
-                Err(reason) => {
-                    outcome = DeckRunOutcome::Failed(DeckStepFailure {
-                        button_id: button.id.clone(),
-                        step_index: idx,
-                        kind: step.kind.clone(),
-                        reason,
-                    });
-                    break;
-                }
-            }
-        }
-
+        let outcome = self
+            .run_steps(&button.id, steps, button.script_allowed, &mut cancel_rx)
+            .await;
         {
             let mut active = self.running.lock().unwrap_or_else(|e| e.into_inner());
             active.remove(button_id);
@@ -257,43 +271,33 @@ impl DeckRunner {
         outcome
     }
 
-    /// Computes whether a two-state button should display its alternate face (`alt`) based on
-    /// real system mute and live OBS state.
-    pub fn button_alt_active(
+    /// Runs steps one after the other until one fails or `stop` says true. `id` is only for the
+    /// report.
+    pub async fn run_steps(
         &self,
-        button: &DeckButton,
-        computer_muted: bool,
-        obs: &ObsState,
-    ) -> bool {
-        if button.alt.is_none() {
-            return false;
-        }
-        for step in &button.tap {
-            match step.kind.as_str() {
-                "media" => {
-                    if step.args.get("k").and_then(|v| v.as_str()) == Some("mute") {
-                        return computer_muted;
-                    }
+        id: &str,
+        steps: &[DeckStep],
+        scripts: bool,
+        stop: &mut watch::Receiver<bool>,
+    ) -> DeckRunOutcome {
+        for (idx, step) in steps.iter().enumerate() {
+            if *stop.borrow() {
+                return DeckRunOutcome::Cancelled;
+            }
+            match self.exec_step(scripts, step, stop).await {
+                Ok(true) => {}
+                Ok(false) => return DeckRunOutcome::Cancelled,
+                Err(reason) => {
+                    return DeckRunOutcome::Failed(DeckStepFailure {
+                        button_id: id.to_owned(),
+                        step_index: idx,
+                        kind: step.kind.clone(),
+                        reason,
+                    })
                 }
-                "obs" => {
-                    let act = step.args.get("do").and_then(|v| v.as_str()).unwrap_or("");
-                    let name = step.args.get("name").and_then(|v| v.as_str());
-                    match act.to_ascii_lowercase().as_str() {
-                        "stream" | "toggle_stream" | "live" => return obs.streaming,
-                        "record" | "toggle_record" => return obs.recording,
-                        "scene" | "set_scene" => {
-                            if let (Some(target), Some(cur)) = (name, obs.current_scene.as_deref())
-                            {
-                                return cur.eq_ignore_ascii_case(target);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                _ => {}
             }
         }
-        false
+        DeckRunOutcome::Completed
     }
 
     /// The system's own calls can take a moment. They never hold up anything else.
@@ -310,8 +314,7 @@ impl DeckRunner {
 
     async fn exec_step(
         &self,
-        button: &DeckButton,
-        _idx: usize,
+        scripts: bool,
         step: &DeckStep,
         cancel_rx: &mut watch::Receiver<bool>,
     ) -> Result<bool, String> {
@@ -406,7 +409,7 @@ impl DeckRunner {
                     .await
             }
             "script" => {
-                if !button.script_allowed {
+                if !scripts {
                     return Err(
                         "Approve this script on your computer before running it.".to_owned()
                     );
@@ -424,7 +427,21 @@ impl DeckRunner {
                     .unwrap_or_default();
                 self.on_thread(move |h| h.run_script(&path, &args)).await
             }
-            other => Err(format!("Unsupported Deck step kind: {other}")),
+            "yfph" if arg(step, "do") == "snip" => {
+                let mut sink = self.input.lock().unwrap_or_else(|e| e.into_inner());
+                for &hid in SNIP {
+                    sink.key(hid, true);
+                }
+                for &hid in SNIP.iter().rev() {
+                    sink.key(hid, false);
+                }
+                Ok(true)
+            }
+            "yfph" => {
+                let (what, id) = (arg(step, "do"), arg(step, "id"));
+                self.on_thread(move |h| h.own(&what, &id)).await
+            }
+            _ => Err("This version of yfph does not know that step.".to_owned()),
         }
     }
 }
