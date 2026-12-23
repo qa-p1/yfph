@@ -199,3 +199,15 @@ the spec's platform tables.
 - The page is one file without anything from outside, and works without internet. It gets the font from the computer.
 - **Each friend is a controller of their own** (ViGEmBus, `uinput`). The Mac has none, so there the players share the key map.
 - Drawings go to the whiteboard of the computer, in the colour of the player.
+
+## Avatar
+
+- **Drawn without a graphics card.** The plan said `wgpu`. An avatar is only 1280 by 720 at 30 pictures a second, which four slow cores draw in
+  about 45 ms with a small rasteriser of our own (`avatar/stage.rs`), in twice the size so that edges are smooth. So no driver can be missing,
+  also in a remote session, and the app stays 10 MB smaller.
+- **VRM 0.x and 1.0** are read by `avatar/vrm.rs`: bones, skins, faces (the simple ones and the 52 of "perfect sync"), MToon colours in two
+  tones, and the constraints that sleeves need. Hair does not swing on its own.
+- **`tiny-skia` 0.11** (BSD 3-clause): draws the fox and the robot.
+- **VMC** goes to port 39539 of this computer, where VSeeFace, Warudo and VNyan listen, in Unity's mirrored space.
+- **Without the whole body** the camera does not see the elbows, so they are worked out from where the hand is beside the face.
+- "Just me" is the camera as it is, while the data still goes to other apps.

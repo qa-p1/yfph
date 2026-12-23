@@ -83,7 +83,7 @@ class TrayPopup extends ConsumerWidget {
               ),
               YfCard.rows([
                 job(RoleId.mic, 'Mic is live', 'Mic is off', Ph.microphone),
-                job(RoleId.camera, 'Webcam is on', 'Webcam is off', Ph.videoCamera),
+                job(webcamRole(state), 'Webcam is on', 'Webcam is off', Ph.videoCamera),
               ]),
               for (var i = 0; i < presets.length; i += 2)
                 Row(

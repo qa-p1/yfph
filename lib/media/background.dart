@@ -104,7 +104,7 @@ class BackgroundSession {
   Set<ForegroundServiceTypes> _typesFor(Set<RoleId> roles) => {
     for (final r in roles)
       ...switch (r) {
-        RoleId.camera || RoleId.watch || RoleId.shoot || RoleId.scan => {
+        RoleId.camera || RoleId.watch || RoleId.shoot || RoleId.scan || RoleId.avatar => {
           ForegroundServiceTypes.camera,
           if (r == RoleId.watch) ForegroundServiceTypes.microphone,
         },
@@ -182,6 +182,7 @@ class BackgroundSession {
       if (roles.contains(RoleId.watch)) 'Watch',
       if (roles.contains(RoleId.dictate)) 'Dictation',
       if (roles.contains(RoleId.access)) 'Easy control',
+      if (roles.contains(RoleId.avatar)) 'Avatar',
       if (roles.contains(RoleId.scan)) 'Scan',
       if (roles.contains(RoleId.shoot)) 'Shoot',
     ];

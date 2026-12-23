@@ -599,9 +599,9 @@ show it; `findings.md` lists apps that do not see this older kind.
 
 
 ### [x] V4: Tracking and avatar
-**Files:** `rust/engine/src/track/`, `rust/engine/src/avatar/`, `lib/phone/avatar/`
-**Gives:** `Tracker::feed(&Frame) -> Pose { face: Option<[f32; 52]>, head, hands, body }`; VMC over UDP to 127.0.0.1:39539
-- [x] MediaPipe face, hand and body models (Apache 2.0) through `ort`. VRM models drawn with `wgpu`. Two simple
+**Files:** `rust/engine/src/avatar/`, `rust/engine/src/features/avatar.rs`, `lib/phone/avatar/`
+**Gives:** `Eyes::see(&Frame, Parts) -> Option<Pose>`; VMC over UDP to 127.0.0.1:39539
+- [x] MediaPipe face, hand and body models (Apache 2.0) through `rten`. VRM models drawn by the processor. Two simple
       avatars that are ours, plus import. Also in CameraLook: skin smooth, face light, look at the lens, gesture zoom.
 **Tests:** a neutral face gives values under 0.1; VMC messages match the protocol's own examples; a broken VRM gives a message.
 

@@ -33,11 +33,7 @@ class CamSource {
   final bool on;
 
   static List<CamSource> of(CoreState s, String pcName, {required bool screenOn}) {
-    bool live(String id) => const {
-      RoleRun.on,
-      RoleRun.starting,
-      RoleRun.paused,
-    }.contains(s.roles[id]?[RoleId.camera]?.run);
+    bool live(String id) => s.webcam(id) != null;
     final others = s.devices.where((d) => d.kind.isPhone && d.id != s.me.id);
     return [
       if (s.me.kind.isPhone)
@@ -88,9 +84,8 @@ class SourcePicture extends StatelessWidget {
 
 /// What the cameras of all phones share.
 Map<String, Object?> directorSettings(CoreState s) {
-  for (final r in s.roles.values) {
-    final cam = r[RoleId.camera];
-    if (cam != null && cam.run != RoleRun.off) return cam.settings;
+  for (final id in s.roles.keys) {
+    if (s.webcam(id) case (_, final cam)) return cam.settings;
   }
   return const {};
 }

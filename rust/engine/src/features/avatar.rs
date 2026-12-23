@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
@@ -204,8 +205,23 @@ impl Shared {
         let name = files::safe_name(name).replace('.', " ");
         let to = dir.join(format!("{}.vrm", name.trim()));
         std::fs::rename(&at, &to).map_err(|e| no(format!("Not saved: {e}")))?;
+        if let Some(jpg) = portrait(model) {
+            let _ = std::fs::write(to.with_extension("jpg"), jpg);
+        }
         self.page.poke();
         Ok(json!({ "name": name.trim() }))
+    }
+
+    /// How one of them looks at rest.
+    fn picture(&self, v: &JsonMap) -> Result<Value, AppFailure> {
+        let name = text(v, "name");
+        let known = self.own().iter().any(|n| n == name);
+        let jpg = known
+            .then(|| std::fs::read(self.dir().join(format!("{name}.jpg"))).ok())
+            .flatten()
+            .ok_or_else(|| AppFailure::of(FailureCode::NotFound))?;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(jpg);
+        Ok(json!({ "b64": b64 }))
     }
 
     fn remove(&self, v: &JsonMap) -> Result<Value, AppFailure> {
@@ -215,9 +231,34 @@ impl Shared {
         }
         std::fs::remove_file(self.dir().join(format!("{name}.vrm")))
             .map_err(|e| failed(FailureCode::NotFound, format!("Not removed: {e}")))?;
+        let _ = std::fs::remove_file(self.dir().join(format!("{name}.jpg")));
         self.page.poke();
         Ok(json!({}))
     }
+}
+
+/// A picture of an avatar for the page of the phone.
+fn portrait(m: vrm::Model) -> Option<Vec<u8>> {
+    let (w, h) = (700, 760);
+    let back = toon::stage(w, h, false)?;
+    let c = Stage::new(m).draw(&Pose::default(), w as usize, h as usize);
+    let rgb: Vec<u8> = (0..c.dots.len())
+        .flat_map(|i| over(&c.dots, back.data(), i))
+        .collect();
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)
+        .encode(&rgb, w, h, image::ExtendedColorType::Rgb8)
+        .ok()?;
+    Some(out)
+}
+
+/// One point of an avatar in front of its stage.
+fn over(dots: &[[u8; 4]], back: &[u8], i: usize) -> [u8; 3] {
+    let (d, left) = (dots[i], 255 - u32::from(dots[i][3]));
+    std::array::from_fn(|k| {
+        let b = u32::from(back[i * 4 + k]) * left / 255;
+        (u32::from(d[k]) + b).min(255) as u8
+    })
 }
 
 /// Starts the drawing for every phone that wears an avatar.
@@ -366,13 +407,7 @@ fn paint(who: &Dressed, p: &Pose, shot: Option<&Shot>) -> Option<Frame> {
         Dressed::Own(s, stage) => {
             let c = s.draw(p, w as usize, h as usize);
             let back = stage.data();
-            Some(Frame::painted(w, h, |i| {
-                let (d, left) = (c.dots[i], 255 - u32::from(c.dots[i][3]));
-                std::array::from_fn(|k| {
-                    let b = u32::from(back[i * 4 + k]) * left / 255;
-                    (u32::from(d[k]) + b).min(255) as u8
-                })
-            }))
+            Some(Frame::painted(w, h, |i| over(&c.dots, back, i)))
         }
     }
 }
@@ -463,6 +498,7 @@ impl Feature for Avatars {
         match topic {
             "avatar" => self.0.page.on(from, &v),
             "avatar.import" => in_background(talk, from, topic, v, move |v| me.import(v)),
+            "avatar.picture" => in_background(talk, from, topic, v, move |v| me.picture(v)),
             "avatar.remove" => in_background(talk, from, topic, v, move |v| me.remove(v)),
             _ => {
                 let no = Err(AppFailure::of(FailureCode::NotSupported));
@@ -479,6 +515,41 @@ impl Feature for Avatars {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_avatar_comes_and_goes() {
+        let (talk, mut events, dir) = crate::features::pads::tests::talk("avatars").await;
+        let me = Shared {
+            page: Watched::new(&talk, "avatar", Duration::from_secs(5), || Value::Null),
+            talk: talk.clone(),
+            host: Weak::new(),
+            inner: Mutex::default(),
+        };
+        let put = |bytes: &[u8]| {
+            std::fs::create_dir_all(dir.join("incoming")).unwrap();
+            std::fs::write(dir.join("incoming").join("up1"), bytes).unwrap();
+            json!({"upload": "up1", "name": "Mine.vrm"})
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let why = me.import(&put(b"no avatar")).unwrap_err();
+        assert!(why.message.contains("VRM"), "{}", why.message);
+        assert!(me.own().is_empty());
+        let good = include_bytes!("../../tests/pictures/small.vrm");
+        let name = me.import(&put(good)).unwrap();
+        assert_eq!(name["name"], "Small");
+        assert_eq!(me.own(), ["Small"]);
+        let v = json!({"name": "Small"}).as_object().unwrap().clone();
+        assert!(me.picture(&v).unwrap()["b64"].as_str().unwrap().len() > 1_000);
+        assert!(matches!(dress(&me, "file:Small"), Ok(Dressed::Own(..))));
+        let odd = json!({"name": "../Small"}).as_object().unwrap().clone();
+        assert!(me.remove(&odd).is_err());
+        me.remove(&v).unwrap();
+        assert!(me.own().is_empty() && dress(&me, "file:Small").is_err());
+        let _ = events.try_recv();
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_wish_of_an_empty_role_is_the_fox() {

@@ -44,6 +44,10 @@ Device? trayPhone(CoreState s, RoleId role) {
       there.firstOrNull;
 }
 
+/// What the switch "Webcam" is about: the desk and an avatar are webcams too.
+RoleId webcamRole(CoreState s) =>
+    s.roles.keys.map((id) => s.webcam(id)?.$1).nonNulls.firstOrNull ?? RoleId.camera;
+
 bool isLive(RoleStatus? r) => r?.run == RoleRun.on || r?.run == RoleRun.starting;
 
 /// The menu of the tray for this moment.
@@ -81,7 +85,7 @@ List<TrayLine> trayMenu(CoreState s) {
         on: muted,
         act: TrayRun(ChangeRole(mic.id, RoleId.mic, {'muted': !muted})),
       ),
-    job(RoleId.camera, 'Webcam'),
+    job(webcamRole(s), 'Webcam'),
     if (s.presets.isNotEmpty)
       TrayLine(
         'Presets',

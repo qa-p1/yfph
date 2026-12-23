@@ -41,7 +41,7 @@ class _PcCamerasScreenState extends ConsumerState<PcCamerasScreen> {
   Future<void> _off(CamSource s) => tryIt(context, () async {
     s.id == screenSource
         ? await _core.ask('director', {'with_screen': false})
-        : await _core.run(StopRole(s.id, RoleId.camera));
+        : await _core.run(StopRole(s.id, _core.now.webcam(s.id)?.$1 ?? RoleId.camera));
   });
 
   Future<void> _prompter(Device phone, bool on) async {
@@ -81,9 +81,11 @@ class _PcCamerasScreenState extends ConsumerState<PcCamerasScreen> {
         if (c.on) c,
     ];
     final active = on.where((c) => c.id == director.str('active')).firstOrNull ?? on.firstOrNull;
-    final camera = s.roles[active?.id]?[RoleId.camera];
+    final camera = s.webcam(active?.id)?.$2;
+    // How a picture looks is only chosen for a person in front of the camera.
+    final looks = s.webcam(active?.id)?.$1 == RoleId.camera;
     final setup = s.setup.where((x) => x.id == 'camera').firstOrNull;
-    final usedBy = s.roles.values.map((r) => r[RoleId.camera]?.usedBy).nonNulls.firstOrNull;
+    final usedBy = s.roles.keys.map((id) => s.webcam(id)?.$2.usedBy).nonNulls.firstOrNull;
     final ready = ref.watch(topicProvider('shoot'))?.maps('phones') ?? const [];
 
     final left = <Widget>[
@@ -164,9 +166,9 @@ class _PcCamerasScreenState extends ConsumerState<PcCamerasScreen> {
           );
 
     final right = <Widget>[
-      if (camera != null && phone != null) ..._look(context, phone, camera.settings),
+      if (camera != null && phone != null && looks) ..._look(context, phone, camera.settings),
       YfCard.rows([
-        if (camera != null && phone != null)
+        if (camera != null && phone != null && looks)
           YfSwitchRow(
             icon: Ph.userFocus,
             title: 'Follow my face',

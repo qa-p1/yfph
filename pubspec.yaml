@@ -56,6 +56,7 @@ flutter:
   assets:
     - assets/
     - assets/icon/
+    - assets/avatars/
     - assets/backgrounds/
     - assets/sounds/
     - assets/layouts/

@@ -61,6 +61,19 @@ fn samples_are_drawn() {
 fn our_own_are_drawn() {
     use yfph_engine::avatar::toon::{draw, stage, Toon};
     let dir = PathBuf::from(std::env::var("YFPH_VRM").expect("YFPH_VRM"));
+    std::fs::write(dir.join("small"), small(serde_json::json!({}))).unwrap();
+    // The pictures of the app, in `assets/avatars`.
+    for (n, who) in [("fox", Toon::Fox), ("robot", Toon::Robot)] {
+        let mut m = stage(700, 760, who == Toon::Robot).unwrap();
+        draw(&mut m, who, &Pose::default());
+        let rgb: Vec<u8> = m
+            .data()
+            .chunks_exact(4)
+            .flat_map(|c| [c[0], c[1], c[2]])
+            .collect();
+        let out = dir.join(format!("app-{n}.png"));
+        image::save_buffer(out, &rgb, 700, 760, image::ColorType::Rgb8).unwrap();
+    }
     let mut poses = vec![Pose::default()];
     let mut p = Pose::default();
     p.set(Bone::Head, Quat::around(Y, 0.45) * Quat::around(Z, 0.15));

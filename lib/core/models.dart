@@ -2054,3 +2054,18 @@ int _deepHash(Object? v) {
   if (v is List) return Object.hashAll([for (final x in v) _deepHash(x)]);
   return v.hashCode;
 }
+
+/// The ways a phone's camera can be the webcam of the computer.
+extension Webcams on CoreState {
+  static const _ways = [RoleId.camera, RoleId.scan, RoleId.avatar];
+
+  /// Which of them the phone [id] does now, if any. An avatar can also be only data.
+  (RoleId, RoleStatus)? webcam(String? id) {
+    for (final r in _ways) {
+      final s = roles[id]?[r];
+      if (s == null || (r == RoleId.avatar && s.settings['send_as'] == 'vtuber')) continue;
+      if (const {RoleRun.on, RoleRun.starting, RoleRun.paused}.contains(s.run)) return (r, s);
+    }
+    return null;
+  }
+}

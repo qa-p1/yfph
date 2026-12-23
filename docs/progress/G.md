@@ -16,3 +16,9 @@
 ## G4: Party mode
 - **Files:** `rust/engine/src/party/mod.rs`, `web/party/index.html`, `lib/phone/party/party_screen.dart`
 - **Summary:** Implemented local `axum` HTTP + WebSocket Party server running only while active, 16-byte session key gate (HTTP 403 on wrong/missing key), max 8 players with reload player-number persistence, arrival-ordered buzzer lock, zero-framework HTML/JS controller hiding tilt on HTTP, clean TCP listener teardown on stop, and `PartyScreen` (`Party-dark.png`).
+
+## G4 again: Party
+
+`rust/engine/src/party/`, `features/party.rs`, `web/party/index.html`, `lib/phone/party/`. Every friend gets a controller of their own; quiz buzzer, drawing and wheel work in
+the browser. Tested: joining with the code, the buzzer race, pads that let go when somebody leaves, the port closing with the role; the page
+looked at in a real browser, upright and sideways. Not tried: a phone of a friend, a game.

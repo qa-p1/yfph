@@ -17,10 +17,10 @@ const screenStreams = {
   RoleId.wall: 'wall',
 };
 
-/// A screen of the computer on this phone, for one of [screenStreams].
+/// A screen of the computer on this phone, for one of [screenStreams] or a stream of its own.
 class ScreenPlayer implements RoleDriver {
-  ScreenPlayer(RtcWire wire, this.role) {
-    _rtc = RtcReceiver(wire, screenStreams[role]!, onStream: _onStream);
+  ScreenPlayer(RtcWire wire, this.role, {String? stream}) {
+    _rtc = RtcReceiver(wire, stream ?? screenStreams[role]!, onStream: _onStream);
   }
 
   @override

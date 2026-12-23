@@ -10,6 +10,7 @@ import 'package:yfph/core/models.dart';
 import 'package:yfph/core/phone_system.dart';
 import 'package:yfph/core/real_core.dart';
 import 'package:yfph/media/access_sender.dart';
+import 'package:yfph/media/avatar_sender.dart';
 import 'package:yfph/media/background.dart';
 import 'package:yfph/media/camera_sender.dart';
 import 'package:yfph/media/care.dart';
@@ -73,8 +74,13 @@ class PhoneMedia with WidgetsBindingObserver {
       camera: CameraSender(core, role: RoleId.access, stream: 'head', onTake: _freeCamera),
       voice: DictateSender(core, audio: audio, role: RoleId.access, stream: 'order'),
     );
+    avatar = AvatarSender(
+      camera: CameraSender(core, role: RoleId.avatar, stream: 'avatar', onTake: _freeCamera),
+      mask: ScreenPlayer(core, RoleId.avatar, stream: 'mask'),
+    );
     [
       camera,
+      avatar,
       deskCamera,
       watch,
       mic,
@@ -114,7 +120,16 @@ class PhoneMedia with WidgetsBindingObserver {
   /// The same camera, looking at the face that moves the mouse, and the voice for orders.
   late final AccessSender access;
 
-  List<CameraSender> get cameras => [camera, deskCamera, watch.camera, access.camera];
+  /// The same camera, looking at the person behind an avatar.
+  late final AvatarSender avatar;
+
+  List<CameraSender> get cameras => [
+    camera,
+    deskCamera,
+    watch.camera,
+    access.camera,
+    avatar.camera,
+  ];
 
   /// What the camera sends right now, for whatever it is used.
   MediaStream? get cameraNow => cameras.map((c) => c.picture.value).nonNulls.firstOrNull;
@@ -219,7 +234,8 @@ class PhoneMedia with WidgetsBindingObserver {
     // The choice in the settings stays; only what the camera does now changes.
     for (final c in cameras) {
       // A phone that watches is as small as it gets already.
-      if (c.picture.value == null || c.role == RoleId.watch || c.role == RoleId.access) continue;
+      if (c.picture.value == null) continue;
+      if (const {RoleId.watch, RoleId.access, RoleId.avatar}.contains(c.role)) continue;
       await c.change(care.cameraOverrides ?? _settings(c.role));
     }
   }

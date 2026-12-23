@@ -76,7 +76,7 @@ when it was tried and works.
 - **Devices needed:** Windows 10 PC (build 19045), Windows 11 / macOS / Linux PC, and two paired phones + VSeeFace/Warudo/OBS.
 - **Steps:** Connect two phones on Multi-camera, test PiP, fade, and voice auto-cut; test Teleprompter voice-gated scrolling and rotation retention; register `yfph_vcam10.dll` on Windows 10 and verify in Chrome, Zoom, and Discord; run Avatar and receive VMC UDP on `127.0.0.1:39539`.
 - **Expected:** Fixed output size across cuts; auto-cut waits 1.2 s and holds 4 s; teleprompter stops within 400 ms of silence; Windows 10 shows `yfph Camera` in Chrome/Zoom/Discord; VSeeFace receives head/blendshape VMC packets.
-- **Where to look if it fails:** `rust/engine/src/media/director.rs`, `lib/core/prompter.dart`, `native/windows/vcam10/`, `rust/engine/src/vcam/windows10.rs`, `rust/engine/src/{track,avatar}/`.
+- **Where to look if it fails:** `rust/engine/src/media/director.rs`, `lib/core/prompter.dart`, `native/windows/vcam10/`, `rust/engine/src/vcam/windows10.rs`, `rust/engine/src/{features/avatar.rs,avatar/}`.
 
 ## G1–G4: Virtual gamepad, steering wheel, presentation overlay & Party mode
 - **Devices needed:** Windows PC (ViGEmBus 1.22.0), Linux PC (`uinput`), macOS Mac (keymap mode), 1 host phone + 2 guest phones/browsers.
@@ -183,3 +183,12 @@ the model and what worked in `docs/findings.md`.
 4. Drawing pad: both draw at the same time on the whiteboard of the computer.
 5. Take one player out. The same phone cannot come back with the code.
 6. Windows: the firewall does not ask, or asks once.
+
+## V4: Avatar
+- **Devices needed:** A computer, one Android phone and one iPhone, VSeeFace or Warudo, and a `.vrm` file of your own.
+- **Steps:** Open Avatar and tap Start. Blink, open the mouth, raise the brows, turn the head, show both hands. Switch to Robot and "Just me".
+  Tap Import and choose the `.vrm` file. Turn on Whole body, put the phone 2 m away and walk. In VSeeFace turn on the VMC receiver at port
+  39539. Open the camera in Zoom.
+- **Expected:** The phone shows the avatar like a mirror and it follows within a quarter of a second; Zoom shows the same avatar, not mirrored;
+  VSeeFace moves too. With "Data" Zoom loses the picture and VSeeFace goes on. A file that is no avatar gives one sentence.
+- **Where to look if it fails:** `rust/engine/src/features/avatar.rs`, `rust/engine/src/avatar/`, `lib/media/avatar_sender.dart`.

@@ -50,6 +50,15 @@ impl Own {
             .collect()
     }
 
+    /// The phones whose picture is a webcam, and what makes it one: a desk and an avatar are too.
+    fn cameras(&self) -> Vec<(String, RoleId, JsonMap)> {
+        [RoleId::Camera, RoleId::Scan, RoleId::Avatar]
+            .into_iter()
+            .flat_map(|r| self.live(r).into_iter().map(move |(id, s)| (id, r, s)))
+            .filter(|(_, r, s)| *r != RoleId::Avatar || text(s, "send_as") != "vtuber")
+            .collect()
+    }
+
     pub fn phones(&self) -> Vec<(String, bool)> {
         let s = self.state.borrow();
         s.devices
@@ -73,7 +82,7 @@ impl Own {
         let mics = self.live(RoleId::Mic);
         Now {
             muted: (!mics.is_empty()).then(|| mics.iter().all(|(_, s)| flag(s, "muted"))),
-            camera: !self.live(RoleId::Camera).is_empty(),
+            camera: !self.cameras().is_empty(),
         }
     }
 
@@ -109,7 +118,7 @@ impl Own {
                 }
             }
             "camera" | "camera_on" | "camera_off" => {
-                let cams = self.live(RoleId::Camera);
+                let cams = self.cameras();
                 if cams.is_empty() && what != "camera_off" {
                     (self.run)(Command::StartRole {
                         phone_id: self.phone()?,
@@ -117,20 +126,17 @@ impl Own {
                         settings: Map::new(),
                     });
                 } else if what != "camera_on" {
-                    for (phone_id, _) in cams {
-                        (self.run)(Command::StopRole {
-                            phone_id,
-                            role: RoleId::Camera,
-                        });
+                    for (phone_id, role, _) in cams {
+                        (self.run)(Command::StopRole { phone_id, role });
                     }
                 }
             }
             "next_camera" => {
-                let cams = self.live(RoleId::Camera);
-                let Some((_, set)) = cams.first() else {
+                let cams = self.cameras();
+                let Some((_, _, set)) = cams.first() else {
                     return Err("No camera is on.".to_owned());
                 };
-                let mut all: Vec<&str> = cams.iter().map(|(id, _)| id.as_str()).collect();
+                let mut all: Vec<&str> = cams.iter().map(|(id, ..)| id.as_str()).collect();
                 if flag(set, "with_screen") {
                     all.push("screen");
                 }

@@ -135,6 +135,16 @@ Map<String, Answer> fakeAnswers() => {
       {'id': 'better', 'have': false, 'mb': 190},
     ],
   },
+  'avatar': (_) => const {
+    'own': ['Seed'],
+    'port': 39539,
+    'now': {
+      'phone': {'here': true, 'face': true, 'hands': false, 'body': false, 'why': null},
+    },
+  },
+  'avatar.import': (_) => const {'name': 'Seed'},
+  'avatar.picture': (_) => const {'b64': ''},
+  'avatar.remove': (_) => const {},
   'access.middle': (_) => const {},
   'dictate.get': (_) => const {},
   'dictate.cancel': (_) => const {},

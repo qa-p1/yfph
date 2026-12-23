@@ -254,7 +254,7 @@ class _PhoneCard extends ConsumerWidget {
             clipBehavior: Clip.antiAlias,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(YfRadii.chip),
-              child: live.contains(RoleId.camera) || live.contains(RoleId.scan)
+              child: ref.live.webcam(phone.id) != null
                   ? LookPicture(
                       id: phone.id,
                       sample: live.contains(RoleId.scan)
