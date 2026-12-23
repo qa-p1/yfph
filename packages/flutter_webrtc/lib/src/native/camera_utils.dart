@@ -36,6 +36,14 @@ class CameraUtils {
   static Future<void> controls(MediaStreamTrack track, Map<String, Object?> want) =>
       WebRTC.invokeMethod('cameraControls', <String, dynamic>{'trackId': track.id, 'want': want});
 
+  /// Added for yfph. The next picture of a track, upright and grey, with a long side of at most
+  /// `side`: `w`, `h` and `px`. Null when the camera sends nothing.
+  static Future<Map<Object?, Object?>?> grey(MediaStreamTrack track, {int side = 320}) =>
+      WebRTC.invokeMethod<Map<Object?, Object?>, Object?>(
+        'grabGrey',
+        <String, dynamic>{'trackId': track.id, 'side': side},
+      );
+
   static Future<void> setFocusMode(
       MediaStreamTrack videoTrack, CameraFocusMode focusMode) async {
     if (WebRTC.platformIsAndroid || WebRTC.platformIsIOS) {

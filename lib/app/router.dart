@@ -25,6 +25,7 @@ import 'package:yfph/phone/devices/devices_screen.dart';
 import 'package:yfph/phone/draw/draw_screen.dart';
 import 'package:yfph/phone/gamepad/gamepad_screen.dart';
 import 'package:yfph/phone/gamepad/stream_screen.dart';
+import 'package:yfph/phone/scan/scan_screen.dart';
 import 'package:yfph/phone/screens/extended_screen.dart';
 import 'package:yfph/phone/screens/remote_screen.dart';
 import 'package:yfph/phone/screens/screens_screen.dart';
@@ -155,10 +156,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
       GoRoute(path: '/multicam', builder: (_, _) => const MulticamScreen()),
       GoRoute(path: '/prompter', builder: (_, _) => const PrompterScreen()),
-      GoRoute(
-        path: '/scan',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Document camera', alwaysDark: true),
-      ),
+      GoRoute(path: '/scan', builder: (_, _) => const ScanScreen()),
       GoRoute(path: '/avatar', builder: (_, _) => const AvatarScreen()),
       GoRoute(
         path: '/watch',

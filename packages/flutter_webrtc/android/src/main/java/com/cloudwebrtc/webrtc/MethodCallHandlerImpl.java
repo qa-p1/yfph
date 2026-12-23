@@ -998,6 +998,17 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
         String albumName = call.argument("albumName");
         getUserMediaImpl.stopRecording(recorderId, albumName, () -> result.success(null));
         break;
+      case "grabGrey": {
+        MediaStreamTrack track = getTrackForId(call.argument("trackId"), null);
+        if (track instanceof VideoTrack) {
+          Integer side = call.argument("side");
+          new com.cloudwebrtc.webrtc.record.GreyGrabber(
+              (VideoTrack) track, side == null ? 320 : side, result);
+        } else {
+          resultError("grabGrey", "It's not video track", result);
+        }
+        break;
+      }
       case "captureFrame": {
         String path = call.argument("path");
         String videoTrackId = call.argument("trackId");

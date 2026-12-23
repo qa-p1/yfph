@@ -189,4 +189,8 @@ Map<String, Answer> fakeAnswers() => {
   },
   'agenda.set': (_) => const {},
   'clip.picture': (_) => const {},
+  'clip.text': (_) => const {},
+  'scan.save': (_) => const {'path': '/scan.pdf', 'name': 'Scan.pdf', 'folder': 'yfph'},
+  'scan.open': (_) => const {},
+  'scan.link': (_) => const {},
 };

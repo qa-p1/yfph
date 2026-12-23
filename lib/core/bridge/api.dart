@@ -7,16 +7,60 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These functions are ignored because they are not marked as `pub`: `corners`, `session_slot`
+
 /// Returns the bridge version and protocol number.
 String version() => YfphBridge.instance.api.crateApiVersion();
 
-/// Starts the phone core loop. Full link lifecycle is wired in L4.
+/// Starts the phone core loop. `config` is JSON `{dir, key?, name, kind, can, port?, ask?}`.
+/// Pushes `{"state": ...}`, `{"event": ...}`, `{"levels": ...}` strings into `sink`.
 Stream<String> start({required String config}) =>
     YfphBridge.instance.api.crateApiStart(config: config);
 
-/// Sends a JSON-encoded command to the phone core.
+/// Sends a JSON-encoded command (or input/rtc/role_result envelope) to the phone core.
 Future<void> send({required String message}) =>
     YfphBridge.instance.api.crateApiSend(message: message);
 
-/// Stops the phone core loop.
+/// Stops the phone core loop and drops the active sink.
 Future<void> stop() => YfphBridge.instance.api.crateApiStop();
+
+/// Looks for a sheet of paper in a small grey picture. Eight numbers from 0 to 1, x and y of the
+/// corners from the top left with the clock, or none. Remembers the last picture.
+Future<Float32List> pageLook({required List<int> grey, required int width, required int height}) =>
+    YfphBridge.instance.api.crateApiPageLook(grey: grey, width: width, height: height);
+
+/// Forgets the page that was seen last.
+Future<void> pageForget() => YfphBridge.instance.api.crateApiPageForget();
+
+/// Makes a flat page of a photo. `at` has the corners as [page_look] gives them, or nothing.
+/// `white` cleans the paper.
+Future<PagePicture?> pageMake({
+  required List<int> photo,
+  required List<double> at,
+  required bool white,
+}) => YfphBridge.instance.api.crateApiPageMake(photo: photo, at: at, white: white);
+
+/// All pages as one PDF.
+Future<Uint8List> pagePdf({required List<PagePicture> pages}) =>
+    YfphBridge.instance.api.crateApiPagePdf(pages: pages);
+
+/// One finished page.
+class PagePicture {
+  final Uint8List jpg;
+  final int width;
+  final int height;
+
+  const PagePicture({required this.jpg, required this.width, required this.height});
+
+  @override
+  int get hashCode => jpg.hashCode ^ width.hashCode ^ height.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PagePicture &&
+          runtimeType == other.runtimeType &&
+          jpg == other.jpg &&
+          width == other.width &&
+          height == other.height;
+}

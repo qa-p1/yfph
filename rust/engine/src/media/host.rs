@@ -146,9 +146,10 @@ impl CamReport for Report {
     fn camera_state(&self, used_by: Option<String>, problem: Option<VCamError>) {
         let Some(h) = self.0.upgrade() else { return };
         let problem = problem.map(|p| cam_failure(&p));
-        for id in h.live(RoleId::Camera) {
-            self.1
-                .note(&id, RoleId::Camera, used_by.clone(), problem.clone());
+        for role in CAMERAS {
+            for id in h.live(role) {
+                self.1.note(&id, role, used_by.clone(), problem.clone());
+            }
         }
     }
 
@@ -224,8 +225,10 @@ impl MediaHost {
 
     /// Changes what all cameras share: which one is shown, the small picture, cuts and fades.
     pub fn direct(&self, patch: &JsonMap) {
-        for id in self.live(RoleId::Camera) {
-            self.out.change(&id, RoleId::Camera, patch.clone());
+        for role in CAMERAS {
+            for id in self.live(role) {
+                self.out.change(&id, role, patch.clone());
+            }
         }
     }
 
@@ -287,11 +290,16 @@ impl MediaHost {
             {
                 log::debug!("closed {stream} of {role:?}");
             }
-            if stream == "cam" {
-                self.cam.remove_source(&id);
-            }
             if stream == "phone" {
                 self.lock().screens.remove(&id);
+            }
+        }
+        // A phone has one camera for all of these, so the next one may already be there.
+        for id in before.keys() {
+            let r = roles.get(id);
+            let live = |role: &RoleId| r.and_then(|r| r.get(role)).is_some_and(|s| is_live(s.run));
+            if !CAMERAS.iter().any(live) {
+                self.cam.remove_source(id);
             }
         }
         for (id, r) in roles {
@@ -461,7 +469,7 @@ impl MediaHost {
 
     fn opened(&self, key: &Key, r: &Receiver) {
         match key.1.as_str() {
-            "cam" => self.cam.add_source(key.0.clone(), r.video()),
+            "cam" | "desk" => self.cam.add_source(key.0.clone(), r.video()),
             "phone" => {
                 self.lock().screens.insert(key.0.clone(), r.video());
                 self.show_phone(&key.0, r.video());
@@ -820,9 +828,13 @@ const SOUND_ONLY: SendPlan = SendPlan {
     most_bits: 0,
 };
 
+/// The roles whose picture other apps see as a webcam.
+const CAMERAS: [RoleId; 2] = [RoleId::Camera, RoleId::Scan];
+
 /// Which streams belong to which role.
 const STREAMS: &[(RoleId, &[&str])] = &[
     (RoleId::Camera, &["cam"]),
+    (RoleId::Scan, &["desk"]),
     (RoleId::Mic, &["mic", "me"]),
     (RoleId::PcSound, &["pcsound"]),
     (RoleId::PhoneSound, &["phonesound"]),
@@ -865,8 +877,10 @@ fn cam_plan(roles: &BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>) -> CamPlan
     let cams: Vec<(&DeviceId, &RoleStatus)> = roles
         .iter()
         .filter_map(|(id, r)| {
-            r.get(&RoleId::Camera)
-                .filter(|s| is_wanted(s.run))
+            CAMERAS
+                .iter()
+                .filter_map(|role| r.get(role))
+                .find(|s| is_wanted(s.run))
                 .map(|s| (id, s))
         })
         .collect();
@@ -890,6 +904,7 @@ fn cam_plan(roles: &BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>) -> CamPlan
                 look,
                 mirror: flag(s, "mirror", false),
                 zoom: num(s, "pc_zoom", 1.0),
+                desk: corners(s.get("desk")),
             },
         );
         if let Some(a) = text(s, "active") {
@@ -926,6 +941,19 @@ fn cam_plan(roles: &BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>) -> CamPlan
         plan.fps = (num(&st.settings, "fps", 30.0) as u32).clamp(15, 60);
     }
     plan
+}
+
+/// Eight numbers from 0 to 1: the corners from the top left with the clock.
+fn corners(v: Option<&Value>) -> Option<yfph_core::page::Quad> {
+    let n: Vec<f32> = v?
+        .as_array()?
+        .iter()
+        .filter_map(|n| n.as_f64().map(|n| n.clamp(0.0, 1.0) as f32))
+        .collect();
+    let [a, b, c, d, e, f, g, h] = n[..] else {
+        return None;
+    };
+    Some([(a, b), (c, d), (e, f), (g, h)])
 }
 
 fn mic_wish(s: &JsonMap) -> (MicSettings, Voice) {

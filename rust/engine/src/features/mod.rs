@@ -9,6 +9,7 @@ pub mod home;
 pub mod look;
 pub mod pc;
 pub mod phone;
+pub mod scan;
 pub mod screens;
 pub mod slides;
 pub mod sound;

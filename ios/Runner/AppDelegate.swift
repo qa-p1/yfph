@@ -4,6 +4,7 @@ import CoreHaptics
 import Flutter
 import MediaPlayer
 import UIKit
+import Vision
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -114,6 +115,8 @@ final class PhoneChannel: NSObject, FlutterStreamHandler, CXCallObserverDelegate
     case "volume_keys":
       volumeKeys(call.arguments as? Bool ?? false)
       result(nil)
+    case "read_text":
+      readText((call.arguments as? FlutterStandardTypedData)?.data, result)
     case "access":
       // An iPhone gives none of these to any app.
       result(["touch": false, "notes": false, "sound": false])
@@ -156,6 +159,32 @@ final class PhoneChannel: NSObject, FlutterStreamHandler, CXCallObserverDelegate
       shaking = p
     } catch {
       haptics = nil
+    }
+  }
+
+  /// The words in a photo, line by line. Runs on the phone.
+  private func readText(_ photo: Data?, _ result: @escaping FlutterResult) {
+    guard let photo else {
+      return result(FlutterError(code: "photo", message: nil, details: nil))
+    }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let request = VNRecognizeTextRequest()
+      request.recognitionLevel = .accurate
+      request.usesLanguageCorrection = true
+      if #available(iOS 16.0, *) { request.automaticallyDetectsLanguage = true }
+      do {
+        try VNImageRequestHandler(data: photo).perform([request])
+        let lines = (request.results ?? []).compactMap { line -> [String: Any]? in
+          guard let text = line.topCandidates(1).first?.string else { return nil }
+          // Apple counts from the lower left.
+          return ["text": text, "x": line.boundingBox.minX, "y": 1 - line.boundingBox.maxY]
+        }
+        DispatchQueue.main.async { result(lines) }
+      } catch {
+        DispatchQueue.main.async {
+          result(FlutterError(code: "read", message: nil, details: nil))
+        }
+      }
     }
   }
 

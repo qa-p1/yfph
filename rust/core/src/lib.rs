@@ -6,6 +6,7 @@ pub mod link;
 pub mod message;
 pub mod model;
 pub mod offer;
+pub mod page;
 pub mod reconnect;
 pub mod roles;
 pub mod trust;

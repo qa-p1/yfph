@@ -7,7 +7,10 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/media/phone_media.dart';
-import 'package:yfph/ui/sample_picture.dart';
+import 'package:yfph/ui/sample_desk.dart';
+
+/// A small grey picture, row by row.
+typedef Grey = ({Uint8List px, int w, int h});
 
 /// Takes single photos: a page, a wall of screens. Not the webcam, but it shares its camera.
 abstract class Snapper {
@@ -25,6 +28,9 @@ abstract class Snapper {
 
   /// A photo as JPEG or PNG.
   Future<Uint8List> shoot();
+
+  /// What it sees right now, upright, small and grey. Null while it is not open.
+  Future<Grey?> grey();
   Future<void> close();
 }
 
@@ -57,7 +63,7 @@ class CameraSnapper implements Snapper {
   @override
   Future<void> open({bool front = false}) async {
     await close();
-    final webcam = _media.camera.picture.value;
+    final webcam = _media.cameraNow;
     final MediaStream stream;
     if (webcam != null) {
       _shared = true;
@@ -127,6 +133,20 @@ class CameraSnapper implements Snapper {
   }
 
   @override
+  Future<Grey?> grey() async {
+    final track = _track;
+    if (track == null) return null;
+    try {
+      return switch (await CameraUtils.grey(track)) {
+        {'px': final Uint8List px, 'w': final int w, 'h': final int h} => (px: px, w: w, h: h),
+        _ => null,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
   Future<void> close() async {
     final (r, s, shared) = (_view.value, _stream, _shared);
     _view.value = null;
@@ -150,7 +170,7 @@ class CameraSnapper implements Snapper {
 /// What made-up devices see.
 class SampleSnapper implements Snapper {
   @override
-  final ValueNotifier<Size> size = ValueNotifier(const Size(1080, 1920));
+  final ValueNotifier<Size> size = ValueNotifier(const Size(1200, 1800));
   @override
   final ValueNotifier<bool> hasTorch = ValueNotifier(true);
 
@@ -160,13 +180,15 @@ class SampleSnapper implements Snapper {
   );
 
   @override
-  Widget view({BoxFit fit = BoxFit.cover}) => const SizedBox.expand(child: SamplePicture());
+  Widget view({BoxFit fit = BoxFit.cover}) => const SizedBox.expand(child: SampleDesk());
   @override
   Future<void> open({bool front = false}) async {}
   @override
   Future<void> torch(bool on) async {}
   @override
   Future<Uint8List> shoot() async => _photo;
+  @override
+  Future<Grey?> grey() async => (px: Uint8List(16), w: 4, h: 4);
   @override
   Future<void> close() async {}
 }

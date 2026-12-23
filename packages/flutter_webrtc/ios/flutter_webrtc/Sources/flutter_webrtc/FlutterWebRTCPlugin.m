@@ -1,6 +1,7 @@
 #import "FlutterWebRTCPlugin.h"
 #import "AudioUtils.h"
 #import "CameraUtils.h"
+#import "GreyGrabber.h"
 
 #import "FlutterRTCDataChannel.h"
 #import "FlutterDataPacketCryptor.h"
@@ -737,6 +738,16 @@ static BOOL FlutterWebRTCRejectClosedPeerConnection(RTCPeerConnection* peerConne
                 message:[NSString
                             stringWithFormat:@"Error: peerConnection or mediaStream not found!"]
                 details:nil]);
+    }
+  } else if ([@"grabGrey" isEqualToString:call.method]) {
+    NSDictionary* argsMap = call.arguments;
+    RTCMediaStreamTrack* track = [self trackForId:argsMap[@"trackId"] peerConnectionId:nil];
+    if ([track isKindOfClass:[RTCVideoTrack class]]) {
+      (void)[[GreyGrabber alloc] initWithTrack:(RTCVideoTrack*)track
+                                          side:[argsMap[@"side"] intValue]
+                                        result:result];
+    } else {
+      result([FlutterError errorWithCode:@"grabGrey" message:@"not a video track" details:nil]);
     }
   } else if ([@"captureFrame" isEqualToString:call.method]) {
     NSDictionary* argsMap = call.arguments;

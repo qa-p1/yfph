@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -28,6 +29,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -114,6 +118,28 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
         heat = l
     }
 
+    /** The words in a photo, line by line. Runs on the phone. */
+    private fun readText(photo: ByteArray?, result: MethodChannel.Result) {
+        val picture = photo?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            ?: return result.error("photo", null, null)
+        val reader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        reader.process(InputImage.fromBitmap(picture, 0))
+            .addOnSuccessListener { got ->
+                result.success(
+                    got.textBlocks.map { block ->
+                        val at = block.boundingBox
+                        mapOf(
+                            "text" to block.text,
+                            "x" to (at?.left ?: 0) / picture.width.toDouble(),
+                            "y" to (at?.top ?: 0) / picture.height.toDouble(),
+                        )
+                    },
+                )
+            }
+            .addOnFailureListener { result.error("read", it.message, null) }
+            .addOnCompleteListener { reader.close() }
+    }
+
     /** A call through the phone network. Other apps' calls are not told apart from yfph's own mic. */
     private var inCall = false
     private val lookForCall = object : Runnable {
@@ -197,6 +223,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
                 nudge(call.argument("title"), call.argument("text"))
                 result.success(null)
             }
+            "read_text" -> readText(call.arguments as? ByteArray, result)
             "cast.ask" -> askCast(result)
             "cast.sound" -> {
                 val grant = castGranted

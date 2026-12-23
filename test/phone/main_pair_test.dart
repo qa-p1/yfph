@@ -70,7 +70,9 @@ void main() {
       const PairScreen(),
       core: core,
       overrides: [
-        qrViewProvider.overrideWithValue(({required onCode, onRefused}) => _Refused(onRefused!)),
+        qrViewProvider.overrideWithValue(
+          ({required onCode, onRefused, torch = false}) => _Refused(onRefused!),
+        ),
       ],
     );
     await t.pumpAndSettle();
@@ -95,7 +97,7 @@ void main() {
       const PairScreen(),
       core: core,
       overrides: [
-        qrViewProvider.overrideWithValue(({required onCode, onRefused}) {
+        qrViewProvider.overrideWithValue(({required onCode, onRefused, torch = false}) {
           triggerScan = onCode;
           return const SizedBox.expand();
         }),
@@ -115,7 +117,7 @@ void main() {
       darkOnly: true,
       overrides: [
         qrViewProvider.overrideWithValue(
-          ({required onCode, onRefused}) => const Center(
+          ({required onCode, onRefused, torch = false}) => const Center(
             child: SizedBox.square(dimension: 220, child: ColoredBox(color: Colors.white)),
           ),
         ),

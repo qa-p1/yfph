@@ -39,3 +39,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Reads printed and handwritten text on the phone itself.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+}

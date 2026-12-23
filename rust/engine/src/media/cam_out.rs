@@ -13,7 +13,7 @@ use tokio::sync::{watch, Notify};
 use yfph_core::model::DeviceId;
 
 use crate::media::director::{Director, Pip};
-use crate::media::framing::{fit_i420, reconnecting_still, Size};
+use crate::media::framing::{fit_i420, reconnecting_still, rotate_i420, Size};
 use crate::media::fx::{CameraLook, Fx};
 use crate::media::preview::i420_to_preview_rgba;
 use crate::media::rtc::{Frame, Shot};
@@ -30,6 +30,8 @@ pub struct CamWish {
     pub mirror: bool,
     /// Extra zoom on the computer, 1 to 5.
     pub zoom: f32,
+    /// A desk seen from the side: its corners become the corners of the picture.
+    pub desk: Option<yfph_core::page::Quad>,
 }
 
 /// Everything the person chose, in one piece.
@@ -311,6 +313,17 @@ impl Run {
             width: plan.size.0,
             height: plan.size.1,
         };
+        let straight = wish.desk.map(|q| {
+            let up = match shot.rotation {
+                0 => None,
+                by => Some(rotate_i420(&shot.frame, by)),
+            };
+            straighten(up.as_ref().unwrap_or(&shot.frame), &q, plan.size)
+        });
+        let (frame, rotation) = match &straight {
+            Some(f) => (f, 0),
+            None => (&*shot.frame, shot.rotation),
+        };
         let crop = (wish.zoom > 1.01).then(|| {
             let part = 1.0 / wish.zoom.min(5.0);
             crate::media::framing::Rect {
@@ -320,7 +333,7 @@ impl Run {
                 h: part,
             }
         });
-        let mut f = fit_i420(&shot.frame, shot.rotation, size, crop);
+        let mut f = fit_i420(frame, rotation, size, crop);
         if wish.mirror {
             mirror(&mut f);
         }
@@ -449,10 +462,74 @@ impl Run {
     }
 }
 
+/// The part of the picture between four corners, as if seen from straight above.
+fn straighten(f: &Frame, q: &yfph_core::page::Quad, most: (u32, u32)) -> Frame {
+    let warp = yfph_core::page::Warp::new(q);
+    let shape = yfph_core::page::page_shape(q, f.width as f32, f.height as f32);
+    let (mw, mh) = (most.0 as f32, most.1 as f32);
+    let (w, h) = if shape > mw / mh {
+        (mw, mw / shape)
+    } else {
+        (mh * shape, mh)
+    };
+    let even = |v: f32| ((v as u32) & !1).max(16);
+    let mut out = Frame::new_blank(even(w), even(h), f.seq);
+    let plane = |from: &[u8], (fw, fh): (usize, usize), to: &mut [u8], (tw, th): (usize, usize)| {
+        for (y, row) in to.chunks_exact_mut(tw).take(th).enumerate() {
+            let v = (y as f32 + 0.5) / th as f32;
+            for (x, p) in row.iter_mut().enumerate() {
+                let (sx, sy) = warp.at((x as f32 + 0.5) / tw as f32, v);
+                let sx = (sx * fw as f32 - 0.5).clamp(0.0, (fw - 1) as f32);
+                let sy = (sy * fh as f32 - 0.5).clamp(0.0, (fh - 1) as f32);
+                let (x0, y0) = (sx as usize, sy as usize);
+                let (x1, y1) = ((x0 + 1).min(fw - 1), (y0 + 1).min(fh - 1));
+                let (ax, ay) = (sx - x0 as f32, sy - y0 as f32);
+                let at = |x: usize, y: usize| f32::from(from[y * fw + x]);
+                let top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * ax;
+                let low = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * ax;
+                *p = (top + (low - top) * ay) as u8;
+            }
+        }
+    };
+    let (fw, fh) = (f.width as usize, f.height as usize);
+    let (tw, th) = (out.width as usize, out.height as usize);
+    let half = |a: usize| a.div_ceil(2);
+    let (from, to) = ((half(fw), half(fh)), (half(tw), half(th)));
+    plane(&f.y, (fw, fh), &mut out.y, (tw, th));
+    plane(&f.u, from, &mut out.u, to);
+    plane(&f.v, from, &mut out.v, to);
+    out
+}
+
 fn mirror(f: &mut Frame) {
     let w = f.width as usize;
     let cw = w.div_ceil(2);
     f.y.chunks_mut(w).for_each(<[u8]>::reverse);
     f.u.chunks_mut(cw).for_each(<[u8]>::reverse);
     f.v.chunks_mut(cw).for_each(<[u8]>::reverse);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_desk_is_straightened() {
+        let mut f = Frame::new_blank(320, 240, 1);
+        let q = [(0.25, 0.25), (0.75, 0.25), (0.95, 0.9), (0.05, 0.9)];
+        // White between the corners, black outside.
+        for y in 0..240 {
+            for x in 0..320 {
+                let (u, v) = (x as f32 / 320.0, y as f32 / 240.0);
+                let t = (v - 0.25) / 0.65;
+                let left = 0.25 - 0.2 * t;
+                let on = (0.0..=1.0).contains(&t) && u >= left && u <= 1.0 - left;
+                f.y[y * 320 + x] = if on { 255 } else { 0 };
+            }
+        }
+        let s = straighten(&f, &q, (640, 360));
+        assert!(s.width <= 640 && s.height <= 360);
+        let white = s.y.iter().filter(|&&p| p > 200).count() as f32 / s.y.len() as f32;
+        assert!(white > 0.97, "{white}");
+    }
 }

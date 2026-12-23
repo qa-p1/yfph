@@ -18,10 +18,17 @@ const _needsDriver = {
   RoleId.phoneSound,
   RoleId.phoneScreen,
   RoleId.gamepad,
+  RoleId.scan,
 };
 
 /// Roles that Android and iPhone only let an app start while it is on the screen.
-const _needsForeground = {RoleId.camera, RoleId.mic, RoleId.phoneSound, RoleId.phoneScreen};
+const _needsForeground = {
+  RoleId.camera,
+  RoleId.scan,
+  RoleId.mic,
+  RoleId.phoneSound,
+  RoleId.phoneScreen,
+};
 
 /// Manages local [RoleDriver] lifecycles with L5 state-machine guarantees:
 /// `off -> starting -> on | paused | failed | off`, 10-second start timeout, and stop during

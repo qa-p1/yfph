@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStream;
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/bluetooth_keyboard.dart';
 import 'package:yfph/core/models.dart';
@@ -39,12 +40,19 @@ class PhoneMedia with WidgetsBindingObserver {
     : system = system ?? PhoneSystem.instance,
       bluetooth = bluetooth ?? BluetoothKeyboard.instance {
     final audio = PhoneAudio();
-    camera = CameraSender(core);
+    camera = CameraSender(core, onTake: _freeCamera);
+    deskCamera = CameraSender(
+      core,
+      role: RoleId.scan,
+      stream: 'desk',
+      lens: 'back',
+      onTake: _freeCamera,
+    );
     mic = MicSender(core, audio: audio, headphones: this.system.headphones);
     sound = SoundPlayer(core, audio: audio);
     pad = PadSender(core);
     screens = {for (final r in screenStreams.keys) r: ScreenPlayer(core, r)};
-    [camera, mic, sound, pad, ...screens.values].forEach(core.addDriver);
+    [camera, deskCamera, mic, sound, pad, ...screens.values].forEach(core.addDriver);
     if (core.deviceKind == DeviceKind.android) {
       Future<void> stop(RoleId r) => core.run(StopRole(core.now.me.id, r));
       core
@@ -64,6 +72,23 @@ class PhoneMedia with WidgetsBindingObserver {
   final RealCore core;
   final PhoneSystem system;
   late final CameraSender camera;
+
+  /// The same camera, but looking at the desk.
+  late final CameraSender deskCamera;
+
+  List<CameraSender> get cameras => [camera, deskCamera];
+
+  /// What the camera sends right now, for whatever it is used.
+  MediaStream? get cameraNow => cameras.map((c) => c.picture.value).nonNulls.firstOrNull;
+
+  Future<void> _freeCamera(RoleId next) async {
+    for (final c in cameras) {
+      if (c.role == next || c.picture.value == null) continue;
+      await c.stop();
+      await core.run(StopRole(core.now.me.id, c.role));
+    }
+  }
+
   late final MicSender mic;
   late final SoundPlayer sound;
   late final PadSender pad;
@@ -88,7 +113,7 @@ class PhoneMedia with WidgetsBindingObserver {
   StreamSubscription<CoreState>? _states;
   Set<RoleId> _live = const {};
   (int, bool, bool)? _told;
-  bool _pausedByLeaving = false;
+  RoleId? _pausedByLeaving;
 
   Map<String, Object?> _settings(RoleId r) =>
       core.now.roles[core.now.me.id]?[r]?.settings ?? const {};
@@ -142,7 +167,9 @@ class PhoneMedia with WidgetsBindingObserver {
     if (care == before) return;
     careNotice.value = care.notice;
     // The choice in the settings stays; only what the camera does now changes.
-    await camera.change(care.cameraOverrides ?? _settings(RoleId.camera));
+    for (final c in cameras) {
+      if (c.picture.value != null) await c.change(care.cameraOverrides ?? _settings(c.role));
+    }
   }
 
   /// A computer wants the camera while another app is open. A notification brings the person back.
@@ -176,13 +203,15 @@ class PhoneMedia with WidgetsBindingObserver {
       }
       return;
     }
-    final on = core.now.roles[core.now.me.id]?[RoleId.camera]?.run == RoleRun.on;
-    if (state == AppLifecycleState.paused && on) {
-      _pausedByLeaving = true;
-      unawaited(core.pauseRole(RoleId.camera, 'Open yfph on your iPhone to continue'));
-    } else if (state == AppLifecycleState.resumed && _pausedByLeaving) {
-      _pausedByLeaving = false;
-      unawaited(core.resumeRole(RoleId.camera));
+    final mine = core.now.roles[core.now.me.id];
+    final on = cameras.map((c) => c.role).where((r) => mine?[r]?.run == RoleRun.on).firstOrNull;
+    if (state == AppLifecycleState.paused && on != null) {
+      _pausedByLeaving = on;
+      unawaited(core.pauseRole(on, 'Open yfph on your iPhone to continue'));
+    } else if (state == AppLifecycleState.resumed) {
+      final back = _pausedByLeaving;
+      _pausedByLeaving = null;
+      if (back != null) unawaited(core.resumeRole(back));
     }
   }
 

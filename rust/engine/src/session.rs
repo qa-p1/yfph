@@ -25,8 +25,8 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    clip, files, home, look, pc, phone, screens, slides, sound, wall, Feature, Features, Press,
-    Run, Talk,
+    clip, files, home, look, pc, phone, scan, screens, slides, sound, wall, Feature, Features,
+    Press, Run, Talk,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -361,6 +361,11 @@ impl Session {
             Arc::new(pc::Power::new(&talk, pc::real_power())),
             Arc::new(pc::Apps(talk.clone())),
             Arc::new(pc::AskSetup(talk.clone())),
+            Arc::new(scan::Scans::new(
+                &talk,
+                scan::folder(&talk),
+                Arc::new(crate::apps::system::open),
+            )),
             Arc::new(screens::ScreenList::new(&talk, inner.media.as_ref())),
             Arc::new(screens::Rest::new(&talk)),
         ];

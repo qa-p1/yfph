@@ -86,12 +86,28 @@ List<Lens> nameLenses(List<({String id, String label, String? facing})> cams) {
   return out;
 }
 
-/// The phone's camera, sent to the computer as the stream `cam`.
+/// The phone's camera, sent to the computer: as the webcam in the stream `cam`, or as the desk in
+/// front of it in the stream `desk`.
 ///
 /// Lens, size, zoom, torch, focus and exposure happen here. Everything about how the picture looks
 /// happens on the computer.
 class CameraSender implements RoleDriver {
-  CameraSender(RtcWire wire) : _rtc = RtcSender(wire, 'cam');
+  CameraSender(
+    RtcWire wire, {
+    this.role = RoleId.camera,
+    String stream = 'cam',
+    this.lens = 'front',
+    this.onTake,
+  }) : _rtc = RtcSender(wire, stream);
+
+  @override
+  final RoleId role;
+
+  /// The lens when none was chosen.
+  final String lens;
+
+  /// Makes the others let go of the camera: a phone can only use it for one thing at a time.
+  final Future<void> Function(RoleId role)? onTake;
 
   final RtcSender _rtc;
   MediaStream? _stream;
@@ -110,9 +126,6 @@ class CameraSender implements RoleDriver {
 
   final ValueNotifier<CameraAbilities> abilities = ValueNotifier(const CameraAbilities());
 
-  @override
-  RoleId get role => RoleId.camera;
-
   static int _res(Map<String, Object?> s) => (s['res'] as num?)?.toInt() ?? 1080;
   static int _fps(Map<String, Object?> s) => (s['fps'] as num?)?.toInt() ?? 30;
 
@@ -123,7 +136,7 @@ class CameraSender implements RoleDriver {
   };
 
   Future<void> _openCamera(Map<String, Object?> s) async {
-    final lens = s['lens'] as String? ?? 'front';
+    final lens = s['lens'] as String? ?? this.lens;
     final (w, h) = sizeFor(_res(s));
     final known = abilities.value.lenses.where((l) => l.id == lens).firstOrNull;
     final back = lens == 'back' || (known != null && !known.front);
@@ -205,6 +218,7 @@ class CameraSender implements RoleDriver {
   @override
   Future<void> start(Map<String, Object?> settings) async {
     await stop();
+    await onTake?.call(role);
     _now = Map.of(settings);
     await _openCamera(_now);
     await _rtc.start(

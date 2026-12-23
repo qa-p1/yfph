@@ -5287,6 +5287,7 @@ dependencies = [
  "base64 0.23.1",
  "blake3",
  "if-addrs 0.16.0",
+ "image",
  "log",
  "rand 0.8.8",
  "serde",
