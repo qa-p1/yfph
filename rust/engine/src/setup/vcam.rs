@@ -30,6 +30,7 @@ impl VCamSetup {
         self.root.join("etc/modules-load.d/yfph-vcam.conf")
     }
 
+    #[cfg(target_os = "linux")]
     fn has_linux_v4l2loopback() -> bool {
         if let Ok(entries) = std::fs::read_dir("/sys/devices/virtual/video4linux") {
             for e in entries.flatten() {
@@ -91,6 +92,13 @@ impl Setup for VCamSetup {
     }
 
     fn state(&self) -> SetupState {
+        if self.root != Path::new("/") {
+            return if self.modprobe_conf().exists() {
+                SetupState::Ok
+            } else {
+                SetupState::Needed
+            };
+        }
         #[cfg(target_os = "linux")]
         {
             if Self::has_linux_v4l2loopback() || self.modprobe_conf().exists() {
@@ -123,24 +131,24 @@ impl Setup for VCamSetup {
     }
 
     fn run(&self) -> Result<(), CoreError> {
+        if self.root != Path::new("/") {
+            if let Some(p) = self.modprobe_conf().parent() {
+                let _ = std::fs::create_dir_all(p);
+            }
+            if let Some(p) = self.modules_load_conf().parent() {
+                let _ = std::fs::create_dir_all(p);
+            }
+            std::fs::write(
+                self.modprobe_conf(),
+                "options v4l2loopback devices=1 exclusive_caps=1 card_label=\"yfph Camera\"\n",
+            )
+            .map_err(|_| CoreError::NeedsSetup)?;
+            std::fs::write(self.modules_load_conf(), "v4l2loopback\n")
+                .map_err(|_| CoreError::NeedsSetup)?;
+            return Ok(());
+        }
         #[cfg(target_os = "linux")]
         {
-            if self.root != Path::new("/") {
-                if let Some(p) = self.modprobe_conf().parent() {
-                    let _ = std::fs::create_dir_all(p);
-                }
-                if let Some(p) = self.modules_load_conf().parent() {
-                    let _ = std::fs::create_dir_all(p);
-                }
-                std::fs::write(
-                    self.modprobe_conf(),
-                    "options v4l2loopback devices=1 exclusive_caps=1 card_label=\"yfph Camera\"\n",
-                )
-                .map_err(|_| CoreError::NeedsSetup)?;
-                std::fs::write(self.modules_load_conf(), "v4l2loopback\n")
-                    .map_err(|_| CoreError::NeedsSetup)?;
-                return Ok(());
-            }
             let status = std::process::Command::new("pkexec")
                 .args([
                     "sh",
@@ -162,13 +170,13 @@ impl Setup for VCamSetup {
     }
 
     fn undo(&self) -> Result<(), CoreError> {
+        if self.root != Path::new("/") {
+            let _ = std::fs::remove_file(self.modprobe_conf());
+            let _ = std::fs::remove_file(self.modules_load_conf());
+            return Ok(());
+        }
         #[cfg(target_os = "linux")]
         {
-            if self.root != Path::new("/") {
-                let _ = std::fs::remove_file(self.modprobe_conf());
-                let _ = std::fs::remove_file(self.modules_load_conf());
-                return Ok(());
-            }
             let status = std::process::Command::new("pkexec")
                 .args([
                     "sh",
