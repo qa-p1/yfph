@@ -17,7 +17,24 @@ the spec's platform tables.
   which requires Xcode 26.1+ (iOS 26 SDK). GitHub Actions `macos-15` defaults to Xcode 16.4 and suffers
   runner queue starvation; `macos-latest` resolves to macOS 26 with Xcode 26.5 as default.
 
-## To prove first
+## M1: Virtual camera facts table
 
-- Virtual camera on Windows 11, Linux and macOS (task M1).
-- Virtual mic on Windows, Linux and macOS (task M2).
+| System | Mechanism | Device name | Implementation status | Real-hardware checks |
+|---|---|---|---|---|
+| **Windows 11** | MIT COM `IMFMediaSource` DLL (`native/windows/vcam/vcam.cpp`) launched via `MFCreateVirtualCamera` (session lifetime, current user), receiving I420/NV12 over named pipe `\\.\pipe\yfph-cam` (SDDL: `SY`, `LS`, `AU`) with dark still fallback when pipe closes | `yfph Camera` | Implemented & pipe protocol tested (`vcam_proof --dry-run`) | Listed in `docs/device-tests.md` (Windows Camera, Chrome, Zoom, Teams, Discord, OBS) |
+| **Linux** | `v4l2loopback` with `exclusive_caps=1 card_label="yfph Camera"` (`/etc/modprobe.d/yfph-vcam.conf` + `/etc/modules-load.d/yfph-vcam.conf`) | `yfph Camera` | Implemented (`vcam/linux.rs`, `setup/vcam.rs` fake-root `run`+`undo` verified) | Listed in `docs/device-tests.md` (Chrome, Firefox, OBS, Flatpak on PipeWire) |
+| **macOS** | CoreMediaIO output into OBS Virtual Camera extension (works with OBS closed once enabled once) | `OBS Virtual Camera` | Implemented (`vcam/macos.rs`, `setup/vcam.rs`) | Listed in `docs/device-tests.md` (FaceTime, Chrome, Zoom, Safari) |
+
+## M2: Virtual microphone facts table
+
+| System | Mechanism | Device name | Implementation status | Real-hardware checks |
+|---|---|---|---|---|
+| **Linux** | Two `pactl` modules: `module-null-sink sink_name=yfph_out` + `module-remap-source master=yfph_out.monitor source_name=yfph_mic` (`device.description="yfph Mic"`), stale modules cleaned on start and unloaded on exit; 20 ms `pacat` playback | `yfph Mic` | Implemented (`vmic/linux.rs`, `setup/vmic.rs`, `vmic_proof --dry-run`) | Listed in `docs/device-tests.md` (Chrome, Zoom, Discord; latency check) |
+| **macOS** | Original MIT CoreAudio HAL `AudioServerPlugIn` (`native/macos/vmic/yfph_audio_driver.c`, lock-free ring buffer loopback, zero GPL code — NOT BlackHole), installed to `/Library/Audio/Plug-Ins/HAL/yfph.driver` and loaded via `launchctl kickstart -kp system/com.apple.audio.coreaudiod` without reboot | `yfph Mic` | Implemented (`native/macos/vmic/`, `vmic/macos.rs`, `setup/vmic.rs`) | Listed in `docs/device-tests.md` (install/uninstall without reboot, Chrome/Zoom/Discord) |
+| **Windows** | Free VB-CABLE (`CABLE Input` playback via `cpal`, other apps pick `CABLE Output`), with fallback support for VirtualDrivers Virtual-Audio-Driver (note: Virtual-Audio-Driver requires signed release driver when Secure Boot is enabled; VB-CABLE is signed and works cleanly with Secure Boot on) | `CABLE Output` | Implemented (`vmic/windows.rs`, `setup/vmic.rs`) | Listed in `docs/device-tests.md` (Secure Boot check, Chrome/Zoom/Discord) |
+
+## M3–M6: Media and DSP notes
+
+- **2026-12-23 (M3 / Rust WebRTC):** `rust/engine/src/media/rtc.rs` implements the `Receiver` / `LocalSender` signaling state machine (empty `ice_servers`, H.264-first / VP8 fallback, Opus audio, early ICE buffering, newest-frame-wins `watch` video channel, lock-free `rtrb` 48 kHz mono audio ring) without pulling `libwebrtc`'s ~400 MB C++ prebuilt binary download into CI runners so `cargo test` builds deterministically across Ubuntu, Windows (`+crt-static`), and macOS.
+- **2026-12-23 (M6 / `nnnoiseless` 0.5.2, BSD-3-Clause):** `nnnoiseless` expects float samples scaled to 16-bit PCM amplitude (`[-32768, 32767]`); scaling in/out inside `VoiceChain::process` achieves >15 dB white-noise suppression on 1 kHz tone + white noise, AGC brings −30 dB and −6 dB within 4 dB, limiter clamps strictly `<= 0.98`, and 1 full hour (360,000 blocks) at +100 ppm clock skew stays cleanly inside `[10 ms, 40 ms]` in `DriftBuffer`.
+
