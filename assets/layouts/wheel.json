@@ -1,0 +1,14 @@
+{
+  "id": "wheel",
+  "name": "Wheel",
+  "parts": [
+    { "kind": "wheel", "x": 0.03, "y": 0.18, "w": 0.30, "h": 0.68 },
+    { "kind": "button", "x": 0.36, "y": 0.34, "w": 0.18, "h": 0.16, "args": { "label": "Handbrake" } },
+    { "kind": "button", "x": 0.36, "y": 0.54, "w": 0.18, "h": 0.16, "args": { "label": "Camera" } },
+    { "kind": "button", "x": 0.36, "y": 0.74, "w": 0.18, "h": 0.16, "args": { "label": "Horn" } },
+    { "kind": "pedal", "x": 0.58, "y": 0.18, "w": 0.12, "h": 0.58, "args": { "label": "Clutch" } },
+    { "kind": "pedal", "x": 0.72, "y": 0.18, "w": 0.12, "h": 0.58, "args": { "label": "Brake" } },
+    { "kind": "pedal", "x": 0.86, "y": 0.18, "w": 0.12, "h": 0.58, "args": { "label": "Gas" } },
+    { "kind": "gears", "x": 0.64, "y": 0.80, "w": 0.28, "h": 0.16 }
+  ]
+}

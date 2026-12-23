@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>yfph Party</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0B1020; color: #F2F4FB; display: flex; flex-direction: column; min-height: 100dvh; }
+    header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: #141B30; }
+    .badge { padding: 4px 10px; border-radius: 10px; background: #263462; color: #A8B8FF; font-weight: 700; font-size: 13px; }
+    main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 14px; }
+    .row { display: flex; gap: 12px; width: 100%; max-width: 520px; justify-content: center; }
+    button { border: 0; border-radius: 18px; min-height: 54px; min-width: 54px; padding: 14px 18px; font-size: 16px; font-weight: 700; cursor: pointer; background: #1E2744; color: #F2F4FB; }
+    button.accent { background: #8FA3FF; color: #0B1020; }
+    button.warn { background: #E35D3E; color: #FFF; }
+    button.big { flex: 1; min-height: 140px; font-size: 24px; border-radius: 26px; }
+    .buzzer { width: 220px; height: 220px; border-radius: 50%; background: #E35D3E; color: #FFF; font-size: 28px; }
+    .buzzer.locked { background: #26304E; color: #8B95B2; }
+    canvas { width: 100%; max-width: 480px; height: 260px; background: #141B30; border-radius: 22px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong id="playerLabel">Joining yfph Party…</strong>
+    <span class="badge" id="modeBadge">Gamepad</span>
+  </header>
+  <main>
+    <div id="status">Connecting…</div>
+    <div id="mode-gamepad" class="row hidden">
+      <button data-btn="left">◀</button>
+      <button data-btn="up">▲</button>
+      <button data-btn="down">▼</button>
+      <button data-btn="right">▶</button>
+      <button class="accent" data-btn="a">A</button>
+      <button class="warn" data-btn="b">B</button>
+    </div>
+    <div id="mode-two_buttons" class="row hidden">
+      <button class="big accent" data-btn="left">Left</button>
+      <button class="big warn" data-btn="right">Right</button>
+    </div>
+    <div id="mode-buzzer" class="hidden">
+      <button id="buzzBtn" class="buzzer">BUZZ</button>
+    </div>
+    <div id="mode-draw" class="hidden">
+      <canvas id="drawCanvas" width="480" height="260"></canvas>
+    </div>
+    <div id="tiltRow" class="row hidden">
+      <button id="tiltBtn">Tilt steer</button>
+    </div>
+  </main>
+  <script>
+    (function () {
+      const qs = new URLSearchParams(location.search);
+      const key = qs.get('k') || '';
+      let token = sessionStorage.getItem('yfph_party_token') || '';
+      if (!token) {
+        token = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        sessionStorage.setItem('yfph_party_token', token);
+      }
+      // Browsers on plain HTTP block DeviceMotion/Orientation; hide tilt option there.
+      if (location.protocol === 'https:') {
+        document.getElementById('tiltRow').classList.remove('hidden');
+      }
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${proto}//${location.host}/play?k=${encodeURIComponent(key)}&t=${encodeURIComponent(token)}`);
+      const status = document.getElementById('status');
+      const playerLabel = document.getElementById('playerLabel');
+      const modeBadge = document.getElementById('modeBadge');
+      const buzzBtn = document.getElementById('buzzBtn');
+      const modes = ['gamepad', 'two_buttons', 'buzzer', 'draw'];
+      function showMode(m) {
+        modeBadge.textContent = m.replace('_', ' ');
+        for (const id of modes) {
+          document.getElementById('mode-' + id).classList.toggle('hidden', id !== m);
+        }
+      }
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'welcome') {
+          playerLabel.textContent = 'Player ' + msg.player;
+          status.textContent = 'Connected';
+          showMode(msg.mode || 'gamepad');
+        } else if (msg.type === 'mode') {
+          showMode(msg.mode);
+        } else if (msg.type === 'buzz_result') {
+          buzzBtn.classList.add('locked');
+          status.textContent = 'Player ' + msg.winner + ' buzzed first!';
+        } else if (msg.type === 'buzz_reset') {
+          buzzBtn.classList.remove('locked');
+          status.textContent = 'Ready';
+        } else if (msg.type === 'kicked') {
+          status.textContent = 'Removed by host';
+        }
+      };
+      ws.onclose = () => { status.textContent = 'Disconnected'; };
+      document.querySelectorAll('button[data-btn]').forEach((el) => {
+        const btn = el.dataset.btn;
+        const send = (down) => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'btn', btn, down }));
+        el.addEventListener('pointerdown', () => send(true));
+        el.addEventListener('pointerup', () => send(false));
+        el.addEventListener('pointercancel', () => send(false));
+      });
+      buzzBtn.addEventListener('pointerdown', () => {
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'buzz' }));
+      });
+      const canvas = document.getElementById('drawCanvas');
+      const ctx = canvas.getContext('2d');
+      let drawing = false;
+      canvas.addEventListener('pointerdown', (e) => { drawing = true; ctx.beginPath(); });
+      canvas.addEventListener('pointerup', () => { drawing = false; });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!drawing) return;
+        const r = canvas.getBoundingClientRect();
+        const x = (e.clientX - r.left) / r.width;
+        const y = (e.clientY - r.top) / r.height;
+        ctx.fillStyle = '#8FA3FF';
+        ctx.fillRect(x * canvas.width, y * canvas.height, 4, 4);
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'draw', x, y }));
+      });
+    })();
+  </script>
+</body>
+</html>

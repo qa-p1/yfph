@@ -1,0 +1,15 @@
+{
+  "id": "arcade",
+  "name": "Arcade stick",
+  "parts": [
+    { "kind": "stick", "x": 0.04, "y": 0.22, "w": 0.30, "h": 0.60, "args": { "side": "arcade" } },
+    { "kind": "button", "x": 0.40, "y": 0.24, "w": 0.13, "h": 0.24, "args": { "label": "LP" } },
+    { "kind": "button", "x": 0.55, "y": 0.24, "w": 0.13, "h": 0.24, "args": { "label": "MP" } },
+    { "kind": "button", "x": 0.70, "y": 0.24, "w": 0.13, "h": 0.24, "args": { "label": "HP" } },
+    { "kind": "button", "x": 0.85, "y": 0.24, "w": 0.13, "h": 0.24, "args": { "label": "LB" } },
+    { "kind": "button", "x": 0.40, "y": 0.56, "w": 0.13, "h": 0.24, "args": { "label": "LK" } },
+    { "kind": "button", "x": 0.55, "y": 0.56, "w": 0.13, "h": 0.24, "args": { "label": "MK" } },
+    { "kind": "button", "x": 0.70, "y": 0.56, "w": 0.13, "h": 0.24, "args": { "label": "HK" } },
+    { "kind": "button", "x": 0.85, "y": 0.56, "w": 0.13, "h": 0.24, "args": { "label": "RB" } }
+  ]
+}
