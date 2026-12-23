@@ -15,6 +15,7 @@ import 'package:yfph/ui/class_code.dart';
 import 'package:yfph/ui/desk_map.dart';
 import 'package:yfph/ui/parts.dart';
 import 'package:yfph/ui/screen_parts.dart';
+import 'package:yfph/ui/tv_parts.dart';
 import 'package:yfph/ui/wall_parts.dart';
 
 const _live = {RoleRun.on, RoleRun.starting, RoleRun.paused};
@@ -373,6 +374,12 @@ class _SendCard extends ConsumerWidget {
         detail: sharing ? classWatching(lesson!) : 'Up to 30 browsers, view only',
         onTap: () => showYfSheet<void>(context, builder: (_) => const _ClassSheet()),
       ),
+      YfRow(
+        icon: Ph.screencast,
+        title: 'Send to a TV',
+        detail: 'Any screen or window of this computer',
+        onTap: () => showYfSheet<void>(context, builder: (_) => const _TvSheet()),
+      ),
     ]);
   }
 }
@@ -487,6 +494,71 @@ class _ClassSheet extends ConsumerWidget {
             },
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _TvSheet extends ConsumerStatefulWidget {
+  const _TvSheet();
+
+  @override
+  ConsumerState<_TvSheet> createState() => _TvSheetState();
+}
+
+class _TvSheetState extends ConsumerState<_TvSheet> {
+  bool _busy = false;
+
+  Future<void> _send() async {
+    final s = await pickSource(context, title: 'Show on the TV');
+    if (s == null || !mounted) return;
+    setState(() => _busy = true);
+    await tryIt(
+      context,
+      () => ref
+          .read(coreProvider)
+          .ask('tv.show', {'screen': 'pc', 'source': s}, '', const Duration(seconds: 40)),
+    );
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.yf;
+    final tv = ref.watch(topicProvider('tv')) ?? const <String, Object?>{};
+    final shown = tv.inner('showing');
+    final on = tv.str('state') == 'on';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: YfSpace.m,
+      children: [
+        Text('Send to a TV', style: YfType.heading.copyWith(color: p.ink)),
+        const TvList(),
+        if (tv.str('state') != 'none') TvDoor(tv: tv),
+        if (shown != null) ...[
+          Text(
+            'On the TV: ${shown.str('title')}. It is one or two seconds late.',
+            style: YfType.body.copyWith(color: p.inkSoft),
+          ),
+          YfQuietButton(
+            label: 'Take it off the TV',
+            icon: Ph.stop,
+            danger: true,
+            onTap: () => tryIt(context, () => ref.read(coreProvider).ask('tv.stop')),
+          ),
+        ] else if (on && tv.yes('can_show'))
+          YfPrimaryButton(
+            label: 'Choose what to show',
+            icon: Ph.screencast,
+            busy: _busy,
+            onTap: _busy ? null : _send,
+          )
+        else if (on)
+          Text(
+            'This TV has a remote, but it does not show things from other devices.',
+            style: YfType.body.copyWith(color: p.inkSoft),
+          ),
       ],
     );
   }

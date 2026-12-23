@@ -144,3 +144,20 @@ the spec's platform tables.
 - **The decks play files of the Music folder or of the phone.** Songs of streaming apps are protected and cannot be mixed.
   The tempo is found by comparing how the loudness rises, with a comb over the first three minutes.
 - **Force**: iPhones with 3D Touch and pens tell it; most Android phones only tell how large the finger is, so that range is learned.
+
+## TV remote
+
+- **No kind was tried on a real TV yet.** Every kind is tested against a made-up TV that answers as the real ones are documented to,
+  with real TLS and web sockets. Which real ones work is written down after `docs/device-tests.md`.
+- **How each one talks:** Roku by its open "External Control Protocol" (port 8060). Android TV and Google TV by the
+  protocol of Google's own remote (6467 to pair, 6466 for keys), read from `androidtvremote2` (Apache 2.0). Samsung from 2016 by a web socket (8002), read
+  from `samsungtvws` (LGPL, so nothing was copied, only which messages exist). LG webOS by a web socket (3001), read from
+  `aiowebostv` (Apache 2.0). Chromecast by Cast v2 (8009) with Google's own player. Everything else by DLNA.
+- **Their certificates are made by themselves**, so they cannot be checked against anybody. The connection is only used for keys and
+  addresses of files, never for anything private.
+- **Fire TV and Apple TV** let no other app control them over Wi-Fi without a developer mode or keys of the maker. Both take a
+  Bluetooth keyboard, which an Android phone can be, so the page points there.
+- **What a TV plays it fetches itself** from the computer, by an address with a random key that ends when the page does.
+  Screens go as H.264 with AAC in an MPEG transport stream: one long file for DLNA and Roku, parts of a second for Cast.
+- **`rustls` 0.23** (Apache 2.0, MIT or ISC), **`rcgen` 0.14** (MIT or Apache 2.0) and **`x509-parser` 0.18** (MIT or Apache 2.0): TLS to a TV, and
+  the certificate by which an Android TV knows this computer again. All three were already part of other libraries here.

@@ -1,10 +1,10 @@
 //! Files on their way from a phone or from the window: own sounds, pictures, scans.
 //!
-//! They come in parts: `file.part {id, name, b64, last}`. Another feature then takes the file by
+//! They come in parts: `file.part {id, at, b64}`. Another feature then takes the file by
 //! its id.
 
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -13,9 +13,9 @@ use serde_json::{json, Value};
 
 use yfph_core::model::{AppFailure, FailureCode, JsonMap};
 
-use super::{failed, flag, in_background, text, Feature, Talk, Who};
+use super::{failed, in_background, number, text, Feature, Talk, Who};
 
-const MAX: u64 = 512 * 1024 * 1024;
+const MAX: u64 = 4 * 1024 * 1024 * 1024;
 
 pub struct Files {
     talk: Talk,
@@ -102,7 +102,7 @@ impl Feature for Files {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(text(&v, "id").to_owned(), from.clone());
-        // Every part is asked for, so they never overtake each other.
+        // Each part says where it belongs, because several are on their way at once.
         in_background(&self.talk, from, topic, v, move |v| {
             let io = |e: std::io::Error| failed(FailureCode::NotFound, format!("Not saved: {e}"));
             let bytes = base64::engine::general_purpose::STANDARD
@@ -113,11 +113,15 @@ impl Feature for Files {
             }
             let mut f = std::fs::OpenOptions::new()
                 .create(true)
-                .append(!flag(v, "first"))
                 .write(true)
-                .truncate(flag(v, "first"))
+                .truncate(false)
                 .open(&path)
                 .map_err(io)?;
+            let at = number(v, "at").unwrap_or(0.0).max(0.0) as u64;
+            if at > MAX {
+                return Err(failed(FailureCode::Refused, "That file is too big."));
+            }
+            f.seek(SeekFrom::Start(at)).map_err(io)?;
             f.write_all(&bytes).map_err(io)?;
             let size = f.metadata().map_err(io)?.len();
             if size > MAX {
@@ -156,6 +160,30 @@ pub fn send(talk: &Talk, to: &Who, topic: &str, id: &str, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::pads::tests::talk;
+    use yfph_core::model::CoreEvent;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn parts_may_overtake_each_other() {
+        let (talk, mut events, dir) = talk("files").await;
+        let f = Files::new(&talk);
+        let whole: Vec<u8> = (0..1_000u32).map(|i| i as u8).collect();
+        for at in [500usize, 0, 750, 250] {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(&whole[at..at + 250]);
+            let v = json!({ "id": "up1", "at": at, "b64": b64, "q": at });
+            f.on_tell(&Who::default(), "file.part", v.as_object().unwrap().clone());
+        }
+        let mut done = 0;
+        while done < 4 {
+            if let CoreEvent::Told { v, .. } = events.recv().await.unwrap() {
+                assert!(v.get("error").is_none());
+                done += 1;
+            }
+        }
+        let to = take(&talk, "up1", &dir.join("here"), "a.bin").unwrap();
+        assert_eq!(std::fs::read(to).unwrap(), whole);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn names_stay_in_their_folder() {

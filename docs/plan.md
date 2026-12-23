@@ -864,10 +864,10 @@ computer (a test blocks the network).
 **Tests:** an endless loop is stopped; reading a file without permission fails; a new permission asks again; removing one
 leaves nothing behind.
 
-### [ ] U3: TV remote
+### [x] U3: TV remote
 **Files:** `rust/engine/src/tv/`, `lib/phone/tv/`
 **Gives:** `trait Tv { fn find() -> Vec<TvInfo>; fn pair(..); fn key(TvKey); fn open(url) }`
-- [ ] Roku, Android TV and DLNA first, then Samsung and LG through their local interfaces. Only those tested on a real
+- [x] Roku, Android TV and DLNA first, then Samsung and LG through their local interfaces. Only those tested on a real
       device are listed.
 **Tests:** recorded answers from each kind; a TV that is off says so.
 

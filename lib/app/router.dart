@@ -55,6 +55,7 @@ import 'package:yfph/phone/sound/sound_screen.dart';
 import 'package:yfph/phone/soundboard/soundboard_screen.dart';
 import 'package:yfph/phone/stats/stats_screen.dart';
 import 'package:yfph/phone/touchpad/touchpad_screen.dart';
+import 'package:yfph/phone/tv/tv_screen.dart';
 import 'package:yfph/phone/voice/voice_screen.dart';
 import 'package:yfph/phone/wall/wall_screen.dart';
 import 'package:yfph/phone/watch/watch_screen.dart';
@@ -201,10 +202,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/remote', builder: (_, _) => const RemoteScreen()),
       GoRoute(path: '/wall', builder: (_, _) => const WallScreen()),
       GoRoute(path: '/stats', builder: (_, _) => const StatsScreen()),
-      GoRoute(
-        path: '/tv',
-        builder: (_, _) => const _PlaceholderScreen(title: 'TV remote', alwaysDark: true),
-      ),
+      GoRoute(path: '/tv', builder: (_, _) => const TvScreen()),
       GoRoute(
         path: '/access',
         builder: (_, _) => const _PlaceholderScreen(title: 'Easy control'),

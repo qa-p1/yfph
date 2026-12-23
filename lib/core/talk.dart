@@ -63,6 +63,15 @@ extension JsonReads on Map<String, Object?> {
     final bool b => b,
     _ => or,
   };
+  Map<String, Object?>? inner(String k) => switch (this[k]) {
+    final Map<Object?, Object?> m => {for (final x in m.entries) '${x.key}': x.value},
+    _ => null,
+  };
+  List<String> strings(String k) => [
+    if (this[k] case final List<Object?> l)
+      for (final e in l)
+        if (e is String) e,
+  ];
   List<Map<String, Object?>> maps(String k) => [
     if (this[k] case final List<Object?> l)
       for (final e in l)

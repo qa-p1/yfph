@@ -55,19 +55,63 @@ Future<String> sendFile(
   Uint8List bytes, {
   String to = '',
   void Function(double done)? onDone,
+}) => sendStream(core, Stream.value(bytes), bytes.length, to: to, onDone: onDone);
+
+/// The same for a film that would not fit in the memory. [goOn] is asked before every part, and
+/// ends it with [Stopped] when it says no.
+Future<String> sendStream(
+  CoreApi core,
+  Stream<List<int>> data,
+  int size, {
+  String to = '',
+  void Function(double done)? onDone,
+  bool Function()? goOn,
 }) async {
   const part = 48 * 1024;
+  // Several on their way at once, so that a far router does not make it slow.
+  const many = 8;
   final id = 'up${DateTime.now().microsecondsSinceEpoch}';
-  for (var at = 0; at < bytes.length || at == 0; at += part) {
-    final end = (at + part).clamp(0, bytes.length);
-    await core.ask('file.part', {
-      'id': id,
-      'first': at == 0,
-      'b64': base64Encode(Uint8List.sublistView(bytes, at, end)),
-    }, to);
-    onDone?.call(bytes.isEmpty ? 1 : end / bytes.length);
+  final waiting = <Future<void>>[];
+  var at = 0;
+  Future<void> send(Uint8List piece) async {
+    if (goOn?.call() == false) throw const Stopped();
+    final here = at;
+    at += piece.length;
+    waiting.add(
+      core
+          .ask('file.part', {'id': id, 'at': here, 'b64': base64Encode(piece)}, to)
+          .then((_) => onDone?.call(size == 0 ? 1 : ((here + piece.length) / size).clamp(0, 1))),
+    );
+    if (waiting.length >= many) await waiting.removeAt(0);
+  }
+
+  final rest = BytesBuilder(copy: false);
+  try {
+    await for (final chunk in data) {
+      rest.add(chunk);
+      if (rest.length < part) continue;
+      final all = rest.takeBytes();
+      var from = 0;
+      for (; all.length - from >= part; from += part) {
+        await send(Uint8List.sublistView(all, from, from + part));
+      }
+      if (from < all.length) rest.add(Uint8List.sublistView(all, from));
+    }
+    if (rest.isNotEmpty || at == 0) await send(rest.takeBytes());
+    await Future.wait(waiting);
+  } catch (_) {
+    // The others fail the same way, and nobody waits for them any more.
+    for (final w in waiting) {
+      unawaited(w.catchError((Object _) {}));
+    }
+    rethrow;
   }
   return id;
+}
+
+/// The person changed their mind.
+class Stopped implements Exception {
+  const Stopped();
 }
 
 /// Puts files together that arrive in parts from the computer.

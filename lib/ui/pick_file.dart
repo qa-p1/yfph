@@ -22,6 +22,17 @@ Future<({String name, Uint8List bytes})?> pickFile({
   return (name: f.name, bytes: await f.readAsBytes());
 }
 
+/// A photo or film, read piece by piece because it can be large.
+typedef BigFile = ({String name, int size, Stream<List<int>> Function() read});
+
+/// Photos and films that the person chose, in their order.
+Future<List<BigFile>> pickPictures() async {
+  final all = await FilePicker.pickFiles(type: FileType.media);
+  return [
+    for (final f in all) (name: f.name, size: await f.length() ?? 0, read: f.readAsByteStream),
+  ];
+}
+
 /// Hands a file over: phones share it to any app, computers ask where to save it. False when the
 /// person changed their mind.
 Future<bool> saveBytes(BuildContext context, String name, Uint8List bytes, {String? mime}) async {

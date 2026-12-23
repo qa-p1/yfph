@@ -134,3 +134,18 @@ when it was tried and works.
 3. Hold a key and turn the phone's Wi-Fi off: the note ends within a few seconds.
 4. DJ: load two songs, play the first, "Sync" the second and play it: the beats fall together. Move the crossfader.
 5. "Record as MIDI", play, turn it off, and open the file from Music, yfph.
+
+## TV remote
+
+Do 1 to 5 for each kind you have: Roku, Android TV or Google TV, Samsung (2016 or newer), LG (webOS), Chromecast, and any other TV. Write
+the model and what worked in `docs/findings.md`.
+
+1. The TV is on and in the same network as the computer. Phone: TV remote. The TV is in the list with its own name. Choose it.
+   Android TV shows a code: type it. Samsung and LG ask on the TV: choose Allow.
+2. Arrows, OK, Back, Home, volume, mute, and play in a film app. Hold an arrow: it goes on.
+3. Open the search on the TV, tap the keyboard, send a word with an accent, "Erase", "Enter".
+4. Open an app from the remote. "All": pin another one.
+5. Power: the TV goes off. Power again: it wakes (some TVs need "Turn on with Wi-Fi" in their settings) and is connected again.
+6. "Put my phone on the TV": three photos, go on with the arrows, one that was taken upright. A film: pause, 10 seconds on. "Take it off".
+7. The screen of an Android phone, turned both ways, and the screen of the computer with sound. Note how late it is.
+8. Turn the TV off at the wall while the page is open: it says so within ten seconds.
