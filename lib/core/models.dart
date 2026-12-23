@@ -1337,6 +1337,7 @@ sealed class WireMessage {
       'rtc.answer' => RtcAnswerMessage(
         s: json['s'] as String? ?? '',
         sdp: json['sdp'] as String? ?? '',
+        of: json['of'] as String?,
       ),
       'rtc.ice' => RtcIceMessage(
         s: json['s'] as String? ?? '',
@@ -1344,7 +1345,7 @@ sealed class WireMessage {
         mid: json['mid'] as String?,
         line: (json['line'] as num?)?.toInt(),
       ),
-      'rtc.close' => RtcCloseMessage(s: json['s'] as String? ?? ''),
+      'rtc.close' => RtcCloseMessage(s: json['s'] as String? ?? '', of: json['of'] as String?),
       'in.move' => InMoveMessage(
         dx: (json['dx'] as num?)?.toDouble() ?? 0,
         dy: (json['dy'] as num?)?.toDouble() ?? 0,
@@ -1596,17 +1597,21 @@ final class RtcOfferMessage extends WireMessage {
 }
 
 final class RtcAnswerMessage extends WireMessage {
-  const RtcAnswerMessage({required this.s, required this.sdp});
+  const RtcAnswerMessage({required this.s, required this.sdp, this.of});
   final String s;
   final String sdp;
+
+  /// The `ice-ufrag` of the offer that it answers.
+  final String? of;
   @override
   String get tag => 'rtc.answer';
   @override
-  Map<String, Object?> toJson() => {'t': tag, 's': s, 'sdp': sdp};
+  Map<String, Object?> toJson() => {'t': tag, 's': s, 'sdp': sdp, if (of != null) 'of': of};
   @override
-  bool operator ==(Object other) => other is RtcAnswerMessage && other.s == s && other.sdp == sdp;
+  bool operator ==(Object other) =>
+      other is RtcAnswerMessage && other.s == s && other.sdp == sdp && other.of == of;
   @override
-  int get hashCode => Object.hash(s, sdp);
+  int get hashCode => Object.hash(s, sdp, of);
 }
 
 final class RtcIceMessage extends WireMessage {
@@ -1637,16 +1642,19 @@ final class RtcIceMessage extends WireMessage {
 }
 
 final class RtcCloseMessage extends WireMessage {
-  const RtcCloseMessage({required this.s});
+  const RtcCloseMessage({required this.s, this.of});
   final String s;
+
+  /// The `ice-ufrag` of the offer that the connection began with.
+  final String? of;
   @override
   String get tag => 'rtc.close';
   @override
-  Map<String, Object?> toJson() => {'t': tag, 's': s};
+  Map<String, Object?> toJson() => {'t': tag, 's': s, if (of != null) 'of': of};
   @override
-  bool operator ==(Object other) => other is RtcCloseMessage && other.s == s;
+  bool operator ==(Object other) => other is RtcCloseMessage && other.s == s && other.of == of;
   @override
-  int get hashCode => s.hashCode;
+  int get hashCode => Object.hash(s, of);
 }
 
 final class InMoveMessage extends WireMessage {

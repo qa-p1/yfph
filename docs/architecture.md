@@ -222,9 +222,10 @@ newer one. `hello.v` is the protocol version; a different major version shows "U
 | `role.start`, `role.change` | `role, settings` | computer to phone asks; phone starts it |
 | `role.stop` | `role` | both |
 | `role.state` | `role, run, settings, used_by, problem` | both |
-| `rtc.offer`, `rtc.answer` | `s, sdp` | both |
+| `rtc.offer` | `s, sdp` | both |
+| `rtc.answer` | `s, sdp, of` | both |
 | `rtc.ice` | `s, c, mid, line` | both |
-| `rtc.close` | `s` | both |
+| `rtc.close` | `s, of` | both |
 | `in.move` | `dx, dy` | phone to computer |
 | `in.point` | `x, y` (0 to 1 on the picture), `on` (stream) | phone to computer |
 | `in.pen` | `x, y, on`, `p` pressure 0 to 1, `tx, ty` tilt in degrees, `e` eraser, `d` down, `n` near | phone to computer |

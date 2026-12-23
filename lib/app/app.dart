@@ -8,6 +8,8 @@ import 'package:yfph/app/duties.dart';
 import 'package:yfph/app/quiet_binding.dart';
 import 'package:yfph/app/router.dart';
 import 'package:yfph/core/core_api.dart';
+import 'package:yfph/desk/tray/desk_window.dart';
+import 'package:yfph/desk/tray/tray_popup.dart';
 import 'package:yfph/ui/kept.dart';
 
 class YfphApp extends ConsumerStatefulWidget {
@@ -26,9 +28,18 @@ class YfphApp extends ConsumerStatefulWidget {
 class _YfphAppState extends ConsumerState<YfphApp> {
   GoRouter? _router;
   final _messenger = GlobalKey<ScaffoldMessengerState>();
+  late final DeskWindow? _window = ref.read(deskWindowProvider);
+  StreamSubscription<String>? _pages;
+
+  @override
+  void initState() {
+    super.initState();
+    _pages = _window?.pages.stream.listen((page) => _router?.go(page));
+  }
 
   @override
   void dispose() {
+    unawaited(_pages?.cancel());
     _router?.dispose();
     super.dispose();
   }
@@ -50,8 +61,9 @@ class _YfphAppState extends ConsumerState<YfphApp> {
     return MaterialApp.router(
       scaffoldMessengerKey: _messenger,
       builder: (context, child) {
-        final page = Duties(
+        Widget page = Duties(
           messenger: _messenger,
+          seen: _window == null ? null : () => _window.seen && !_window.panel.value,
           navigator: _router?.routerDelegate.navigatorKey,
           open: (page) {
             final r = _router;
@@ -65,6 +77,20 @@ class _YfphAppState extends ConsumerState<YfphApp> {
           },
           child: child ?? const SizedBox.shrink(),
         );
+        if (_window case final window?) {
+          // The panel at the tray is the same window, small. What was open stays behind it.
+          page = ValueListenableBuilder(
+            valueListenable: window.panel,
+            child: page,
+            builder: (_, small, page) => Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(offstage: small, child: page),
+                if (small) Overlay.wrap(child: TrayPopup(onOpen: window.show)),
+              ],
+            ),
+          );
+        }
         if (bigger == 1.0) return page;
         final media = MediaQuery.of(context);
         return MediaQuery(

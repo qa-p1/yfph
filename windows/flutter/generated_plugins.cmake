@@ -6,6 +6,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   battery_plus
   bonsoir_windows
   flutter_secure_storage_windows
+  local_auth_windows
   permission_handler_windows
   screen_brightness_windows
   url_launcher_windows

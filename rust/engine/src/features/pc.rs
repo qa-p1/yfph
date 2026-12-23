@@ -125,6 +125,12 @@ impl PowerInner {
     }
 }
 
+/// The person switches it on in the window of this computer. The phone asks for a finger first.
+fn unlock_allowed(talk: &Talk) -> bool {
+    let all: JsonMap = crate::session::load_json_or_default(&talk.dir, "settings.json");
+    crate::apps::power::safe_unlock_supported() && super::flag(&all, "unlock_from_phone")
+}
+
 fn macs() -> Vec<String> {
     sysinfo::Networks::new_with_refreshed_list()
         .map(|n| {
@@ -154,6 +160,8 @@ impl Power {
             let mut v = json!({
                 "macs": macs,
                 "at": yfph_core::offer::local_addrs(),
+                "unlock": unlock_allowed(&me.talk),
+                "can_unlock": crate::apps::power::safe_unlock_supported(),
             });
             if let Some(p) = plan.pending() {
                 v["do"] = json!(p.action);
@@ -202,6 +210,18 @@ impl Feature for Power {
             "power.cancel" => {
                 self.inner.plan().cancel();
                 self.inner.talk.answer(from, topic, &v, Ok(Value::Null));
+            }
+            "power.do" if text(&v, "do") == "unlock" => {
+                let allowed = unlock_allowed(&self.inner.talk);
+                super::in_background(&self.inner.talk, from, topic, v, move |_| {
+                    if !allowed {
+                        return Err(AppFailure::of(FailureCode::Refused));
+                    }
+                    crate::apps::power::try_safe_unlock()
+                        .map(|()| Value::Null)
+                        .map_err(|e| super::failed(FailureCode::Refused, e))
+                });
+                return;
             }
             "power.do" => {
                 let got = match serde_json::from_value::<PowerAction>(json!(text(&v, "do"))) {

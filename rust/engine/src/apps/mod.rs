@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod front;
+pub mod notify;
 pub mod playing;
 pub mod power;
 pub mod privacy;

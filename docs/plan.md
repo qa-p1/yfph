@@ -775,9 +775,9 @@ the 31st viewer gets a clear message.
       The call's sound can stay on the phone if its maker does not allow moving it; write in `findings.md` which do.
 **Tests:** repeats of one notification update it; nothing is written to disk; a locked PC hides the text.
 
-### [ ] P3: One keyboard, many computers
+### [x] P3: One keyboard, many computers
 **Files:** `rust/engine/src/edge/`, `lib/desk/input/`
-- [ ] The pointer passes the chosen edge after 200 ms of pushing. Keys and mouse then go to the other computer
+- [x] The pointer passes the chosen edge after 200 ms of pushing. Keys and mouse then go to the other computer
       through its own link. Ctrl Alt Home, or a lost link, always brings them back at once. Computers pair with
       each other the way phones do.
 **Tests:** no key stays held on either side; the pointer comes back when the other computer sleeps.

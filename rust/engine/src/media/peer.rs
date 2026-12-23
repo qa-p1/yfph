@@ -106,6 +106,8 @@ pub struct PeerOptions {
 /// Handle to a running connection. Dropping it closes the connection.
 pub struct Peer {
     stream: String,
+    /// Which offer this connection came from.
+    of: String,
     cmd: mpsc::UnboundedSender<Cmd>,
 }
 
@@ -117,6 +119,7 @@ impl Peer {
         out: mpsc::Sender<Message>,
         opts: PeerOptions,
     ) -> Result<(Self, mpsc::Receiver<PeerEvent>), MediaError> {
+        let of = id_of(offer);
         let offer =
             SdpOffer::from_sdp_string(offer).map_err(|e| MediaError::Negotiation(e.to_string()))?;
         let mut rtc = build_rtc(None);
@@ -129,9 +132,18 @@ impl Peer {
             .send(Message::RtcAnswer {
                 s: stream.to_owned(),
                 sdp: start_fast(&answer.to_sdp_string()),
+                of: Some(of.clone()),
             })
             .await;
-        Ok(Self::spawn(stream, rtc, net, out, None, Lines::default()))
+        Ok(Self::spawn(
+            stream,
+            of,
+            rtc,
+            net,
+            out,
+            None,
+            Lines::default(),
+        ))
     }
 
     /// Makes an offer and starts sending once the phone has answered.
@@ -174,17 +186,20 @@ impl Peer {
         let (offer, pending) = api
             .apply()
             .ok_or_else(|| MediaError::InvalidConfig("nothing to send".to_owned()))?;
+        let sdp = offer.to_sdp_string();
+        let of = id_of(&sdp);
         let _ = out
             .send(Message::RtcOffer {
                 s: stream.to_owned(),
-                sdp: offer.to_sdp_string(),
+                sdp,
             })
             .await;
-        Ok(Self::spawn(stream, rtc, net, out, Some(pending), lines))
+        Ok(Self::spawn(stream, of, rtc, net, out, Some(pending), lines))
     }
 
     fn spawn(
         stream: &str,
+        of: String,
         rtc: Rtc,
         net: Net,
         out: mpsc::Sender<Message>,
@@ -195,6 +210,7 @@ impl Peer {
         let (events, events_rx) = mpsc::channel(512);
         let task = Task {
             stream: stream.to_owned(),
+            of: of.clone(),
             rtc,
             net,
             out,
@@ -208,6 +224,7 @@ impl Peer {
         (
             Self {
                 stream: stream.to_owned(),
+                of,
                 cmd,
             },
             events_rx,
@@ -220,7 +237,19 @@ impl Peer {
 
     /// Hands over `rtc.answer`, `rtc.ice` or `rtc.close` for this stream.
     pub fn on_message(&self, m: Message) {
-        let _ = self.cmd.send(Cmd::Remote(m));
+        if self.is_mine(&m) {
+            let _ = self.cmd.send(Cmd::Remote(m));
+        }
+    }
+
+    /// Whether a message is about this connection and not about an older one of the same stream.
+    pub fn is_mine(&self, m: &Message) -> bool {
+        match m {
+            Message::RtcAnswer { of: Some(of), .. } | Message::RtcClose { of: Some(of), .. } => {
+                *of == self.of
+            }
+            _ => true,
+        }
     }
 
     pub fn send_video(&self, data: Vec<u8>, at: Duration, taken: Instant) {
@@ -250,6 +279,15 @@ impl Drop for Peer {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// The name of an offer: its first `ice-ufrag`, which is new every time.
+fn id_of(offer: &str) -> String {
+    let mut lines = offer.lines();
+    lines
+        .find_map(|l| l.trim().strip_prefix("a=ice-ufrag:"))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 fn build_rtc(send_up_to: Option<u64>) -> Rtc {
@@ -548,6 +586,7 @@ struct Lines {
 
 struct Task {
     stream: String,
+    of: String,
     rtc: Rtc,
     net: Net,
     out: mpsc::Sender<Message>,
@@ -696,6 +735,7 @@ impl Task {
                     .out
                     .send(Message::RtcClose {
                         s: self.stream.clone(),
+                        of: Some(self.of.clone()),
                     })
                     .await;
                 return false;

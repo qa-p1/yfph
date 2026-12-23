@@ -114,6 +114,52 @@ Map<String, Answer> fakeAnswers() => {
   'director': (_) => const {},
   'setup': (_) => const {},
   'power': (_) => const {'macs': <Object?>[]},
+  'hotkeys': (_) => const {
+    'keys': [
+      {
+        'id': 'mute',
+        'name': 'Mute yfph Mic',
+        'keys': [224, 226, 16],
+      },
+      {
+        'id': 'camera',
+        'name': 'Camera on or off',
+        'keys': [224, 226, 25],
+      },
+      {
+        'id': 'next_camera',
+        'name': 'Next camera',
+        'keys': [224, 226, 6],
+      },
+      {
+        'id': 'ring',
+        'name': 'Ring my phone',
+        'keys': [224, 226, 21],
+      },
+      {
+        'id': 'stop_all',
+        'name': 'Stop all',
+        'keys': [224, 226, 27],
+      },
+    ],
+  },
+  'hotkeys.set': (_) => const {},
+  'edge': (_) => const {
+    'order': ['me', 'phone-main'],
+    'can': {'phone-main': true},
+    'near': [
+      {
+        'id': 'mac',
+        'name': 'MacBook',
+        'kind': 'macos',
+        'addresses': ['192.168.1.30'],
+        'port': 47110,
+        'session': 'abc',
+      },
+    ],
+    'allow': true,
+  },
+  'touchpad.feel': (_) => const {'speed': 1.375, 'scroll': 1, 'natural': true},
   'power.do': (_) => const {},
   'file.part': (_) => const {},
   'look.photo': (_) => const {'background': 'my_photo.jpg'},

@@ -65,6 +65,9 @@ String wantStereo(String sdp) {
   );
 }
 
+/// The name of an offer: its first `ice-ufrag`, which is new every time.
+String offerId(String sdp) => RegExp(r'a=ice-ufrag:(\S+)').firstMatch(sdp)?.group(1) ?? '';
+
 const _config = <String, Object?>{
   // Everything stays between the two devices, so no server helps to connect.
   'iceServers': <Object?>[],
@@ -83,6 +86,11 @@ abstract class _Link {
   StreamSubscription<WireMessage>? _sub;
   final List<RTCIceCandidate> _early = [];
   bool _ready = false;
+
+  /// The offer that this connection began with. What is about an older one is not for us.
+  String _of = '';
+
+  bool _mine(String? of) => of == null || of == _of;
   bool _closed = true;
   Timer? _again;
 
@@ -174,7 +182,7 @@ abstract class _Link {
   Future<void> stop() async {
     if (_closed) return;
     _closed = true;
-    _wire.sendSignal(RtcCloseMessage(s: name));
+    _wire.sendSignal(RtcCloseMessage(s: name, of: _of));
     await _sub?.cancel();
     _sub = null;
     await _drop();
@@ -239,6 +247,7 @@ class RtcSender extends _Link {
     final sdp = preferH264ThenVp8(offer.sdp ?? '');
     await pc.setLocalDescription(RTCSessionDescription(sdp, offer.type));
     await _limit();
+    _of = offerId(sdp);
     _wire.sendSignal(RtcOfferMessage(s: name, sdp: sdp));
     // An offer that got lost with the link is made again.
     _again?.cancel();
@@ -281,7 +290,7 @@ class RtcSender extends _Link {
   Future<void> _onSignal(WireMessage m) async {
     try {
       switch (m) {
-        case RtcAnswerMessage(:final s, :final sdp) when s == name:
+        case RtcAnswerMessage(:final s, :final sdp, :final of) when s == name && _mine(of):
           if (_ready) return;
           await _pc?.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
           await _remoteSet();
@@ -329,6 +338,7 @@ class RtcReceiver extends _Link {
     try {
       switch (m) {
         case RtcOfferMessage(:final s, :final sdp) when s == name:
+          _of = offerId(sdp);
           final early = List.of(_early);
           await _drop();
           if (_closed) return;
@@ -343,10 +353,10 @@ class RtcReceiver extends _Link {
           final answer = await pc.createAnswer(const {});
           final own = wantStereo(answer.sdp ?? '');
           await pc.setLocalDescription(RTCSessionDescription(own, answer.type));
-          if (_pc == pc && !_closed) _wire.sendSignal(RtcAnswerMessage(s: name, sdp: own));
+          if (_pc == pc && !_closed) _wire.sendSignal(RtcAnswerMessage(s: name, sdp: own, of: _of));
         case RtcIceMessage(:final s) when s == name:
           await _candidate(m);
-        case RtcCloseMessage(:final s) when s == name:
+        case RtcCloseMessage(:final s, :final of) when s == name && _mine(of):
           onStream?.call(null);
           await _drop();
         default:

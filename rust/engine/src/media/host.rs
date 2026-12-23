@@ -403,7 +403,7 @@ impl MediaHost {
             Message::RtcOffer { s, .. }
             | Message::RtcAnswer { s, .. }
             | Message::RtcIce { s, .. }
-            | Message::RtcClose { s } => s.clone(),
+            | Message::RtcClose { s, .. } => s.clone(),
             _ => return,
         };
         let key = (from.clone(), stream.clone());
@@ -413,13 +413,25 @@ impl MediaHost {
         }
         let mut g = self.lock();
         let close = matches!(msg, Message::RtcClose { .. });
-        match g.slots.get_mut(&key) {
-            Some(Slot::Opening(_, wait)) => wait.push(msg),
-            Some(Slot::In(_, r)) => r.on_message(msg),
-            Some(Slot::Out(_, s)) => s.on_message(msg),
-            None => {}
-        }
-        if close {
+        // The goodbye of an older connection can come late.
+        let mine = match g.slots.get_mut(&key) {
+            Some(Slot::Opening(_, wait)) => {
+                wait.push(msg);
+                false
+            }
+            Some(Slot::In(_, r)) => {
+                let mine = r.peer().is_mine(&msg);
+                r.on_message(msg);
+                mine
+            }
+            Some(Slot::Out(_, s)) => {
+                let mine = s.peer.is_mine(&msg);
+                s.on_message(msg);
+                mine
+            }
+            None => false,
+        };
+        if close && mine {
             g.slots.remove(&key);
         }
     }
@@ -478,6 +490,13 @@ impl MediaHost {
                     if let Some(Slot::Opening(_, wait)) =
                         g.slots.insert(key.clone(), Slot::In(turn, Arc::clone(&r)))
                     {
+                        let bye = |m: &Message| {
+                            matches!(m, Message::RtcClose { .. }) && r.peer().is_mine(m)
+                        };
+                        if wait.iter().any(bye) {
+                            g.slots.remove(&key);
+                            return;
+                        }
                         for m in wait {
                             r.on_message(m);
                         }

@@ -57,24 +57,22 @@ pub fn system_parts() -> Parts {
 /// The game controller games see on this computer.
 pub fn system_pad() -> Result<Box<dyn Pad>, AppFailure> {
     let setup = |why: String| AppFailure::new(FailureCode::NeedsSetup, why, None);
-    #[cfg(target_os = "windows")]
-    {
-        crate::gamepad::windows::WindowsPad::open()
-            .map(|p| Box::new(p) as Box<dyn Pad>)
-            .map_err(setup)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        crate::gamepad::linux::LinuxPad::open()
-            .map(|p| Box::new(p) as Box<dyn Pad>)
-            .map_err(setup)
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    {
-        // macOS has no way for apps to add a controller, so it plays as keys and mouse.
-        let _ = &setup;
-        crate::input::system_input()
+    // macOS has no way for apps to add a controller, so it plays as keys and mouse there.
+    let keys = cfg!(not(any(target_os = "windows", target_os = "linux")))
+        || crate::gamepad::AS_KEYS.load(std::sync::atomic::Ordering::Relaxed);
+    if keys {
+        return crate::input::system_input()
             .map(|i| Box::new(crate::gamepad::keys::KeyMapPad::new(i)) as Box<dyn Pad>)
-            .map_err(|_| AppFailure::of(FailureCode::NoPermission))
+            .map_err(|_| AppFailure::of(FailureCode::NoPermission));
     }
+    #[cfg(target_os = "windows")]
+    return crate::gamepad::windows::WindowsPad::open()
+        .map(|p| Box::new(p) as Box<dyn Pad>)
+        .map_err(setup);
+    #[cfg(target_os = "linux")]
+    return crate::gamepad::linux::LinuxPad::open()
+        .map(|p| Box::new(p) as Box<dyn Pad>)
+        .map_err(setup);
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    Err(setup(String::new()))
 }

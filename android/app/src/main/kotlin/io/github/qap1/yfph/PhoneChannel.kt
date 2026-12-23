@@ -274,6 +274,14 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
                 result.success(null)
             }
             "touch" -> result.success(TouchService.running?.touch(call) ?: false)
+            "pointer" -> {
+                TouchService.running?.pointer(
+                    call.argument<Boolean>("on") == true,
+                    call.argument<Double>("x") ?: 0.0,
+                    call.argument<Double>("y") ?: 0.0,
+                )
+                result.success(null)
+            }
             "key" -> result.success(TouchService.running?.key(call.arguments as? String ?: "") ?: false)
             "text" -> result.success(TouchService.running?.type(call.arguments as? String ?: "") ?: false)
             "notes" -> result.success(NoteService.running?.all() ?: emptyList<Any>())

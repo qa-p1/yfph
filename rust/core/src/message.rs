@@ -221,9 +221,13 @@ tagged_wire_enum! {
             s: String,
             sdp: String,
         },
+        // `of` is the `ice-ufrag` of the offer: a late answer or goodbye must not reach the connection
+        // that came after it.
         "rtc.answer" => RtcAnswer {
             s: String,
             sdp: String,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            of: Option<String>,
         },
         "rtc.ice" => RtcIce {
             s: String,
@@ -235,6 +239,8 @@ tagged_wire_enum! {
         },
         "rtc.close" => RtcClose {
             s: String,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            of: Option<String>,
         },
         "in.move" => InMove {
             dx: f64,

@@ -4,8 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/core_api.dart';
+import 'package:yfph/core/models.dart';
 import 'package:yfph/core/talk.dart';
 import 'package:yfph/core/wake.dart';
+import 'package:yfph/phone/stats/is_it_you.dart';
 import 'package:yfph/ui/parts.dart';
 
 /// How the computer is doing, and its power (`Stats.png`, always dark).
@@ -58,6 +60,17 @@ class StatsScreen extends ConsumerWidget {
     if (minutes != null && context.mounted) {
       await _power(context, ref, 'shut_down', after: minutes * 60);
     }
+  }
+
+  /// Only after a fingerprint or a face, so that a phone somebody finds opens nothing.
+  Future<void> _unlock(BuildContext context, WidgetRef ref) async {
+    final mine = ref.read(isItYouProvider);
+    await tryIt(context, () async {
+      if (!await mine('Unlock your computer')) {
+        throw AppFailure(FailureCode.refused, 'This needs your fingerprint or face.');
+      }
+      await ref.read(coreProvider).ask('power.do', {'do': 'unlock'});
+    });
   }
 
   @override
@@ -195,6 +208,8 @@ class StatsScreen extends ConsumerWidget {
                 children: [
                   for (final (icon, label, act) in <(IconData, String, VoidCallback)>[
                     if (reachable) ...[
+                      if (power?.yes('unlock') ?? false)
+                        (Ph.lockOpen, 'Unlock', () => unawaited(_unlock(context, ref))),
                       (Ph.lock, 'Lock', () => unawaited(_power(context, ref, 'lock'))),
                       (Ph.moon, 'Sleep', () => unawaited(_power(context, ref, 'sleep'))),
                     ],

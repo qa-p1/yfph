@@ -26,7 +26,11 @@ class Duties extends ConsumerStatefulWidget {
     this.motion,
     this.open,
     this.navigator,
+    this.seen,
   });
+
+  /// Whether somebody can see the window of this computer. Null: always.
+  final bool Function()? seen;
 
   final GlobalKey<ScaffoldMessengerState> messenger;
   final Widget child;
@@ -38,7 +42,22 @@ class Duties extends ConsumerStatefulWidget {
   final void Function(String page)? open;
 
   /// The pages a computer may open here. All of them only show something or wait for a finger.
-  static const mayOpen = {'extended', 'wall', 'remote', 'stream', 'draw', 'prompter'};
+  static const mayOpen = {
+    'extended',
+    'wall',
+    'remote',
+    'stream',
+    'draw',
+    'prompter',
+    'touchpad',
+    'keyboard',
+    'deck',
+    'slides',
+    'gamepad',
+    'wheel',
+    'jog',
+    'scan',
+  };
 
   /// How hard the phone moves, without gravity. Tests give their own.
   final Stream<double>? motion;
@@ -91,6 +110,18 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
           final s = e.v.str('s');
           _say(s);
           unawaited(PhoneSystem.instance.call<void>('nudge', {'title': 'yfph', 'text': s}));
+        }),
+        // The computer has a page for these, too.
+        _core.told('touchpad.feel').listen((e) {
+          final patch = {...e.v}..remove('q');
+          if (patch.isNotEmpty) ref.setRole(RoleId.touchpad, patch);
+          final now = ref.roleNow(RoleId.touchpad);
+          _core.hint('touchpad.feel', {
+            'q': e.v['q'],
+            'speed': now.num0('speed', 1),
+            'scroll': now.num0('scroll', 1),
+            'natural': now.yes('natural', or: true),
+          }, e.from);
         }),
         _core.told('quiet').listen((e) => unawaited(_quiet(e.v['on'] == true))),
         PhoneSystem.instance.on('tag').listen((id) {
@@ -241,6 +272,7 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
       );
       HapticFeedback.heavyImpact().ignore();
     }
+    _outside(e.v.str('name'), e.v.str('what'));
     widget.messenger.currentState
       ?..hideCurrentSnackBar()
       ..showSnackBar(
@@ -254,9 +286,18 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
       );
   }
 
-  void _say(String text) => widget.messenger.currentState
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text)));
+  void _say(String text) {
+    _outside('yfph', text);
+    widget.messenger.currentState
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// A notification of the computer, while its window is closed.
+  void _outside(String title, String text) {
+    if (_core.now.me.kind.isPhone || (widget.seen?.call() ?? true)) return;
+    _core.hint('notify', {'title': title, 'text': text});
+  }
 
   void _onState(CoreState s) {
     if (!s.me.kind.isPhone) return;

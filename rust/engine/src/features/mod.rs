@@ -6,9 +6,11 @@
 pub mod auto;
 pub mod clip;
 pub mod deck;
+pub mod edge;
 pub mod files;
 pub mod guard;
 pub mod home;
+pub mod keys;
 pub mod look;
 pub mod pc;
 pub mod phone;

@@ -23,6 +23,7 @@ export 'role_card.dart';
 export 'roles.dart';
 export 'sample_desktop.dart';
 export 'sample_picture.dart';
+export 'settings_parts.dart';
 export 'setup_card.dart';
 export 'shortcut_parts.dart';
 export 'swatch_picker.dart';

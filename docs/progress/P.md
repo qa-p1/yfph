@@ -19,3 +19,14 @@
 - Build and wire `lib/desk/phone/pc_phone_screen.dart` (`/desk/phone`, hiding notification text when PC is locked, without file drag-and-drop or chat).
 - Wire edge-handoff controls into `lib/desk/input/pc_input_screen.dart`.
 - Add tests, real-device entries in `docs/device-tests.md`, call-audio notes in `docs/findings.md`, and tick P1–P3 in `docs/plan.md`.
+
+## P3: One keyboard, many computers
+
+`rust/engine/src/edge/` (line, push, visitor, one capture per system), `features/edge.rs`, `hotkeys/`, `features/keys.rs`,
+`lib/desk/input/`, `lib/media/phone_edge.dart`. Tested: `rust/engine/tests/edge.rs` leads a session over a real link and cuts it
+with a key held, and hears hotkeys, a push at the side and a typed capital letter on a real X server; the unit tests of the
+line; `test/media/phone_edge_test.dart`. Not tried: Windows hooks, the event tap of a Mac, the portal of Wayland, an Android
+phone. The steps are in `docs/device-tests.md`.
+
+The window, the tray, one running copy and the hidden start were run on Linux (X11 with a test tray): the place and size
+come back, closing hides and says so once, a second start shows the window, and Quit ends the engine.

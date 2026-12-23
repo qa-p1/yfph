@@ -120,3 +120,18 @@ the spec's platform tables.
 - **Do not disturb** can be turned on by an app on Android after the person allows it, never on an iPhone.
 - **`mlua` 0.12** with Lua 5.4 built in (MIT) and **`zip` 8** (MIT): plugins. Lua has no `io`, `os`, `require`, `load` or
   coroutines, and `pcall` cannot catch the end of its time.
+
+## The computer's window, keys and mouse
+
+- **`nativeapi` 0.6** (MIT) is what `window_manager`, `tray_manager` and `launch_at_startup` are made of. A window on
+  Linux that is not shown yet grows by its least size, so that is set once it is there, and its place too.
+- **Hotkeys**: `RegisterHotKey` on Windows, `XGrabKey` on X11, the portal `GlobalShortcuts` on Wayland, and Carbon on
+  a Mac. Carbon needs the first thread of an app, so the engine starts itself once more as `yfph-engine hotkeys`.
+- **One keyboard for more devices**: low level hooks on Windows, an event tap on a Mac, raw events of XInput 2 on X11. The
+  X server does not tell raw events to the one who grabs, so the grab has a connection of its own. Wayland keeps the
+  mouse from apps, so a computer on Wayland can be led but does not lead, and the page says so.
+- **`xkeysym` 0.2** (MIT, Apache 2.0 or Zlib): what a key of X11 writes.
+- **`local_auth` 3** (BSD): the fingerprint before a phone unlocks a computer. Only Linux lets an app unlock it
+  (`loginctl unlock-session`). Windows and macOS would need the password, which yfph never keeps, so it is not shown there.
+- **The small panel at the tray** is yfph's own window made small, on Windows and macOS. Panels of Linux do not tell
+  where an icon is, so there the menu does the same.

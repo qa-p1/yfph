@@ -5377,6 +5377,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "xkeysym"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
+
+[[package]]
 name = "yasna"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5473,6 +5479,7 @@ dependencies = [
  "windows",
  "windows-core",
  "x11rb",
+ "xkeysym",
  "yfph_bridge",
  "yfph_core",
  "zbus 5.19.0",

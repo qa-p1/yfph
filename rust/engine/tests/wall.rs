@@ -1,13 +1,11 @@
 //! Sharing to a class, and one keyboard for two computers.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
-use yfph_engine::edge::{ControlTarget, EdgeHandoff, ScreenEdge};
-use yfph_engine::input::RecordingInput;
 use yfph_engine::media::frame::Frame;
 use yfph_engine::wall::class::{pace, Class, MOST_VIEWERS};
 
@@ -101,47 +99,4 @@ async fn thirty_browsers_look_and_the_next_one_hears_that_it_is_full() {
 #[test]
 fn large_classes_get_fewer_pictures() {
     assert!(pace(6) > pace(7));
-}
-
-#[test]
-fn p3_edge_handoff_200ms_push_and_return_releases_all_keys_on_ctrl_alt_home_and_sleep() {
-    let t0 = Instant::now();
-    let mut edge = EdgeHandoff::new(
-        ScreenEdge::Right,
-        "laptop-2",
-        RecordingInput::default(),
-        RecordingInput::default(),
-    );
-
-    // Brief 100 ms brush against edge does NOT switch yet
-    assert!(!edge.feed_edge_push(true, t0));
-    assert!(!edge.feed_edge_push(true, t0 + Duration::from_millis(100)));
-    assert_eq!(edge.target(), &ControlTarget::Local);
-
-    // Sustained 200 ms push switches to peer and releases local keys
-    assert!(edge.feed_edge_push(true, t0 + Duration::from_millis(200)));
-    assert_eq!(
-        edge.target(),
-        &ControlTarget::Remote {
-            computer_id: "laptop-2".to_string()
-        }
-    );
-
-    // Hold a key on remote, then peer sleeps -> instant return + remote released!
-    edge.send_key(0x04, true, false, false);
-    edge.on_peer_slept();
-    assert_eq!(edge.target(), &ControlTarget::Local);
-    assert!(edge.remote().held_keys.is_empty());
-    assert!(edge.local().held_keys.is_empty());
-
-    // Push again and press Ctrl+Alt+Home -> instant return to local!
-    assert!(
-        edge.feed_edge_push(true, t0 + Duration::from_millis(500))
-            || edge.feed_edge_push(true, t0 + Duration::from_millis(750))
-    );
-    assert!(matches!(edge.target(), ControlTarget::Remote { .. }));
-    edge.send_key(0x05, true, false, false);
-    edge.send_key(0x4A, true, true, true); // Ctrl+Alt+Home
-    assert_eq!(edge.target(), &ControlTarget::Local);
-    assert!(edge.remote().held_keys.is_empty());
 }

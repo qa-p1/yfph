@@ -3,10 +3,17 @@ package io.github.qap1.yfph
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.GestureDescription.StrokeDescription
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.Point
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -26,6 +33,7 @@ class TouchService : AccessibilityService() {
 
     override fun onDestroy() {
         if (running === this) running = null
+        pointer(false, 0.0, 0.0)
         super.onDestroy()
     }
 
@@ -127,6 +135,17 @@ class TouchService : AccessibilityService() {
         "notes" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
         "lock" -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
         "enter" -> enter()
+        "delete_next" -> edit { text, from, to ->
+            text.removeRange(from, if (from == to) minOf(text.length, to + 1) else to) to from
+        }
+        "left" -> cursor { from, to, _ -> if (from == to) maxOf(0, from - 1) else from }
+        "right" -> cursor { from, to, end -> if (from == to) minOf(end, to + 1) else to }
+        "all" -> field()?.let { f ->
+            select(f, 0, f.text?.length ?: 0)
+        } ?: false
+        "copy" -> field()?.performAction(AccessibilityNodeInfo.ACTION_COPY) ?: false
+        "cut" -> field()?.performAction(AccessibilityNodeInfo.ACTION_CUT) ?: false
+        "paste" -> field()?.performAction(AccessibilityNodeInfo.ACTION_PASTE) ?: false
         "delete" -> edit { text, from, to ->
             val start = if (from == to) maxOf(0, from - 1) else from
             text.removeRange(start, to) to start
@@ -167,6 +186,81 @@ class TouchService : AccessibilityService() {
         }
         f.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
         return true
+    }
+
+    private fun select(f: AccessibilityNodeInfo, from: Int, to: Int): Boolean = f.performAction(
+        AccessibilityNodeInfo.ACTION_SET_SELECTION,
+        Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, from)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, to)
+        },
+    )
+
+    private fun cursor(go: (from: Int, to: Int, end: Int) -> Int): Boolean {
+        val f = field() ?: return false
+        val end = f.text?.length ?: 0
+        val a = f.textSelectionStart.coerceIn(0, end)
+        val b = f.textSelectionEnd.coerceIn(0, end)
+        val at = go(minOf(a, b), maxOf(a, b), end)
+        return select(f, at, at)
+    }
+
+    private var arrow: Arrow? = null
+
+    /** The pointer of the computer that leads this phone, drawn above everything. Touches go through it. */
+    fun pointer(on: Boolean, x: Double, y: Double) {
+        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        if (!on) {
+            arrow?.let { runCatching { wm.removeView(it) } }
+            arrow = null
+            return
+        }
+        val s = size
+        val side = (28 * resources.displayMetrics.density).toInt()
+        val at = WindowManager.LayoutParams(
+            side,
+            side,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            this.x = (x.coerceIn(0.0, 1.0) * (s.x - 1)).toInt()
+            this.y = (y.coerceIn(0.0, 1.0) * (s.y - 1)).toInt()
+        }
+        val now = arrow
+        if (now == null) {
+            arrow = Arrow(this).also { v -> runCatching { wm.addView(v, at) }.onFailure { arrow = null } }
+        } else {
+            wm.updateViewLayout(now, at)
+        }
+    }
+
+    /** An arrow like the one of a computer, with an edge that shows on every ground. */
+    private class Arrow(context: Context) : View(context) {
+        private val way = Path()
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 2 * resources.displayMetrics.density
+        }
+
+        override fun onDraw(c: Canvas) {
+            val u = width / 28f
+            way.rewind()
+            way.moveTo(2 * u, 2 * u)
+            for ((x, y) in listOf(2f to 20f, 7f to 16f, 10f to 23f, 14f to 21f, 11f to 14f, 17f to 14f)) {
+                way.lineTo(x * u, y * u)
+            }
+            way.close()
+            c.drawPath(way, edge)
+            c.drawPath(way, fill)
+        }
     }
 
     companion object {

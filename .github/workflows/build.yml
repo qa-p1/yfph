@@ -53,6 +53,8 @@ jobs:
     runs-on: ${{ inputs.mac || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
+      - name: The newest Xcode here # device_info_plus needs the kits of iOS 26.1 and macOS 26.1
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.97.0'
@@ -106,6 +108,8 @@ jobs:
     runs-on: ${{ inputs.mac || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
+      - name: The newest Xcode here # device_info_plus needs the kits of iOS 26.1 and macOS 26.1
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.97.0'

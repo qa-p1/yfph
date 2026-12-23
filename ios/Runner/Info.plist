@@ -32,6 +32,8 @@
 	<array>
 		<string>_yfph._tcp</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>yfph makes sure that it is you before it unlocks your computer.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>yfph uses your camera to scan pairing codes and stream your webcam to your paired computer.</string>
 	<key>NSMicrophoneUsageDescription</key>

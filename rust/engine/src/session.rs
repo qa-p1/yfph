@@ -25,8 +25,8 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    auto, clip, deck, files, guard, home, look, pc, phone, scan, screens, shoot, slides, sound,
-    wall, Feature, Features, Press, Run, Talk,
+    auto, clip, deck, edge, files, guard, home, keys, look, pc, phone, scan, screens, shoot,
+    slides, sound, wall, Feature, Features, Press, Run, Talk,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -220,6 +220,7 @@ impl Session {
             load_json_or_default(&cfg.dir, PRESETS_FILE)
         };
         let settings: JsonMap = load_json_or_default(&cfg.dir, SETTINGS_FILE);
+        follow_settings(&settings);
 
         let me_info = hub.identity().me();
         let me_device = Device {
@@ -398,6 +399,37 @@ impl Session {
             .as_ref()
             .zip(sounds_dir)
             .map(|(m, dir)| sound::Sounds::new(&talk, dir, m.microphone()));
+        // Tests must not take keys of the computer they run on.
+        if is_computer && cfg.announce {
+            all.push(Arc::new(keys::HotkeysFeature::new(
+                &talk,
+                &own,
+                sounds.as_ref(),
+                |fired| crate::hotkeys::system(fired, std::env::current_exe().ok()),
+            )));
+        }
+        if is_computer {
+            let found = cfg.announce.then(crate::discovery::Finder::start).flatten();
+            let real = cfg.announce;
+            let edge = edge::Edge::new(
+                &talk,
+                inner.state_tx.subscribe(),
+                Arc::clone(&inner.input),
+                Box::new(move |got| {
+                    if real {
+                        crate::edge::system(got)
+                    } else {
+                        Err("Not in a test.")
+                    }
+                }),
+                Box::new(edge::desktop),
+                found,
+            );
+            if real {
+                edge.keep_near(&inner.hub);
+            }
+            all.push(Arc::new(edge::EdgeFeature(edge)));
+        }
         let autos = is_computer.then(|| {
             auto::Autos::new(
                 &talk,
@@ -412,6 +444,7 @@ impl Session {
             let plugins = Arc::clone(a.plugins());
             system_host.set_plugins(Box::new(move |id, step, args| plugins.step(id, step, args)));
             all.push(Arc::new(auto::PluginsFeature(Arc::clone(a))));
+            all.push(Arc::new(keys::Notify));
             all.push(Arc::new(auto::AutoFeature(Arc::clone(a))));
         }
         if let (Some(media), Some(sounds)) = (&inner.media, sounds) {
@@ -893,6 +926,7 @@ impl Session {
                     self.inner.state_tx.send_replace(guard.core.clone());
                     guard.core.settings.clone()
                 };
+                follow_settings(&merged);
                 write_json_atomic(&self.inner.dir, SETTINGS_FILE, &merged)
                     .map_err(AppFailure::from)?;
                 Ok(())
@@ -1062,7 +1096,7 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.connected.insert(dev_id.clone());
                 let mut actions = Vec::new();
-                if guard.roles.active_device().is_none() {
+                if guard.roles.active_device().is_none() && !peer_is_computer(inner, &dev_id) {
                     actions.extend(guard.roles.use_device(&dev_id));
                 }
                 sync_devices_and_roles(inner, &mut guard);
@@ -1111,7 +1145,9 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
                 broadcast_core(inner, &guard.core);
 
                 // Kick or start a per-device Reconnector if this peer is still trusted and reachable.
-                if let Some(trusted) = inner.hub.trust_store().get(&dev_id) {
+                // Computers find each other again in another way.
+                let phone = !peer_is_computer(inner, &dev_id);
+                if let Some(trusted) = inner.hub.trust_store().get(&dev_id).filter(|_| phone) {
                     if !trusted.last_addresses.is_empty() {
                         if let Some(reconn) = guard.reconnectors.get(&dev_id) {
                             reconn.kick();
@@ -1241,6 +1277,8 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
                 broadcast_core(inner, &guard.core);
             }
         }
+        // It tells about itself, and this computer knows itself best.
+        Message::Computer { .. } if is_computer(inner) => {}
         Message::Computer { info } => {
             let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
             guard.core.computer = Some(info);
@@ -1555,7 +1593,7 @@ fn stop_bg_tasks(inner: &SessionInner) {
 fn on_local_paired(inner: &Arc<SessionInner>, peer_id: &DeviceId) {
     let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
     guard.connected.insert(peer_id.clone());
-    if guard.roles.active_device().is_none() {
+    if guard.roles.active_device().is_none() && !peer_is_computer(inner, peer_id) {
         let _ = guard.roles.use_device(peer_id);
     }
     sync_devices_and_roles(inner, &mut guard);
@@ -1624,7 +1662,14 @@ fn active_connected_peer(st: &SessionState) -> Option<DeviceId> {
             return Some(active.clone());
         }
     }
-    st.connected.iter().next().cloned()
+    // Another computer is no phone.
+    st.core
+        .devices
+        .iter()
+        .find(|d| {
+            st.connected.contains(&d.id) && !(st.core.me.kind.is_computer() && d.kind.is_computer())
+        })
+        .map(|d| d.id.clone())
 }
 
 fn spawn_media_loops(
@@ -1784,6 +1829,21 @@ fn spawn_front_app_loop(inner: Arc<SessionInner>) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(handle);
+}
+
+fn follow_settings(all: &JsonMap) {
+    let keys = all.get("gamepad_keys").and_then(serde_json::Value::as_bool);
+    crate::gamepad::AS_KEYS.store(keys.unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Two computers: they share a keyboard, but neither is a phone of the other.
+fn peer_is_computer(inner: &SessionInner, id: &DeviceId) -> bool {
+    is_computer(inner)
+        && inner
+            .hub
+            .trust_store()
+            .get(id)
+            .is_some_and(|t| t.kind.is_computer())
 }
 
 fn is_computer(inner: &SessionInner) -> bool {

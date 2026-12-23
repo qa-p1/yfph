@@ -64,6 +64,7 @@ pub struct Sounds {
     page: Mutex<Option<Arc<Watched>>>,
     /// Sounds that plugins bring, with their files.
     more: Mutex<Vec<(Pad, PathBuf)>>,
+    changed: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Sounds {
@@ -80,6 +81,7 @@ impl Sounds {
             mic: Arc::downgrade(mic),
             page: Mutex::new(None),
             more: Mutex::default(),
+            changed: std::sync::OnceLock::new(),
         });
         let weak = Arc::downgrade(&me);
         let page = Watched::new(talk, "sounds", Duration::from_millis(250), move || {
@@ -95,6 +97,11 @@ impl Sounds {
 
     fn page(&self) -> Option<Arc<Watched>> {
         self.page.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Called when a sound was changed, added or taken away.
+    pub fn on_change(&self, f: Box<dyn Fn() + Send + Sync>) {
+        let _ = self.changed.set(f);
     }
 
     /// The sounds of all plugins that run now.
@@ -183,7 +190,11 @@ impl Sounds {
     }
 
     fn save(&self, g: &Saved) -> Result<(), AppFailure> {
-        write_json_atomic(&self.talk.dir, FILE, g).map_err(AppFailure::from)
+        write_json_atomic(&self.talk.dir, FILE, g).map_err(AppFailure::from)?;
+        if let Some(f) = self.changed.get() {
+            f();
+        }
+        Ok(())
     }
 
     fn put(&self, v: &JsonMap) -> Result<Value, AppFailure> {

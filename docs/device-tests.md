@@ -108,3 +108,21 @@ when it was tried and works.
 5. Plugins: add "Smart lights", allow it on the computer, type the address of a WLED, Tasmota or Shelly light, and put
    "Light on or off" on a deck button.
 6. Preset "Meeting" while the touchpad is on: end the preset. The touchpad stays on.
+
+## The computer's window, keys and mouse
+
+1. Close the window: it says once that yfph keeps running, and the icon stays in the tray (Mac: menu bar). Windows and
+   Mac: a click on the icon opens the small panel beside it, a click elsewhere closes it. Right click: the menu.
+2. Start a webcam: the icon changes, and the menu says "In use: Webcam". "Quit" ends the camera and the engine.
+3. Settings, "Start with the computer": sign out and in. yfph is in the tray without a window, and the phone finds it.
+4. In any other program press Ctrl Alt M: the mic of the phone is muted. Under Keys and mouse give a hotkey keys that
+   another program has: it says so and keeps the old ones.
+5. Two computers: on both open yfph. On the first: Keys and mouse, "Add a device to the line", the second one, and type
+   the code from its "Add a device" page. Push the pointer past the side for a moment: it goes over with the keyboard.
+   Hold Shift and pull the network cable: the pointer is back at once, and Shift is not stuck on either.
+   Ctrl Alt Home brings it back, too. Try it with Windows, a Mac and Linux (X11) as the first one.
+6. The same with an Android phone: "Allow it on the phone", then point, click, scroll and type in a text field.
+7. Linux: "Unlock this PC from my phone", lock the computer, and on the phone: Computer, Unlock. It wants a fingerprint.
+8. Turn "Show as an Xbox-style controller" off and open the gamepad: a text editor gets W A S D.
+9. A Watch alert while the window is closed shows a notification of the system.
+

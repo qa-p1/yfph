@@ -8,6 +8,7 @@ import 'package:yfph/core/models.dart';
 class TouchpadSettings {
   const TouchpadSettings({
     this.speed = 1.0,
+    this.scroll = 1.0,
     this.natural = true,
     this.tap = true,
     this.target = DeviceKind.windows,
@@ -16,6 +17,9 @@ class TouchpadSettings {
   });
 
   final double speed;
+
+  /// How far two fingers scroll, on top of [speed].
+  final double scroll;
   final bool natural;
   final bool tap;
   final DeviceKind target;
@@ -252,8 +256,8 @@ class Gestures {
       if (cDelta.distance > 0.5) {
         _mode = _Mode.scroll;
         final sign = settings.natural ? 1.0 : -1.0;
-        final sx = cDelta.dx * sign * settings.speed;
-        final sy = cDelta.dy * sign * settings.speed;
+        final sx = cDelta.dx * sign * settings.speed * settings.scroll;
+        final sy = cDelta.dy * sign * settings.speed * settings.scroll;
         _send(ScrollInput(sx, sy));
         final scrollDt = _lastScrollTime == null
             ? dtSec

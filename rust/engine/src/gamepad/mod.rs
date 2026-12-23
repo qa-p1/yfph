@@ -124,6 +124,9 @@ pub fn apply_radial_dead_zone(x: i16, y: i16, dead_zone: f32) -> (i16, i16) {
     (ox, oy)
 }
 
+/// Set when the person wants keys instead of a controller, for games that know no gamepads.
+pub static AS_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Virtual gamepad output sink.
 pub trait Pad: Send {
     fn set(&mut self, s: &PadState);

@@ -122,14 +122,14 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
   }
 
   Gestures _ensureGestures(CoreApi core, CoreState state, double padHeight) {
-    final roleSettings =
-        state.roles[state.me.id]?[RoleId.touchpad]?.settings ?? const <String, Object?>{};
+    final roleSettings = ref.roleNow(RoleId.touchpad);
     final speed = (roleSettings['speed'] as num?)?.toDouble() ?? 1.0;
     final natural = roleSettings['natural'] as bool? ?? true;
     final tap = roleSettings['tap'] as bool? ?? true;
     final activePc = state.devices.where((d) => d.kind.isComputer && d.active).firstOrNull;
     final cfg = TouchpadSettings(
       speed: speed,
+      scroll: roleSettings.num0('scroll', 1).toDouble(),
       natural: natural,
       tap: tap,
       target: activePc?.kind ?? DeviceKind.windows,
@@ -154,9 +154,9 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
   }
 
   Future<void> _openSettings(BuildContext context, CoreApi core, CoreState state) async {
-    final roleSettings =
-        state.roles[state.me.id]?[RoleId.touchpad]?.settings ?? const <String, Object?>{};
+    final roleSettings = ref.roleNow(RoleId.touchpad);
     var speed = ((roleSettings['speed'] as num?)?.toDouble() ?? 1.0).clamp(0.4, 2.5);
+    var scroll = roleSettings.num0('scroll', 1).toDouble().clamp(0.4, 2.5);
     var natural = roleSettings['natural'] as bool? ?? true;
     var tap = roleSettings['tap'] as bool? ?? true;
 
@@ -177,7 +177,18 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
               max: 100,
               onChanged: (v) {
                 setModal(() => speed = v / 40);
-                core.run(ChangeRole(state.me.id, RoleId.touchpad, {'speed': speed}));
+                ref.setRole(RoleId.touchpad, {'speed': speed});
+              },
+            ),
+            YfSliderRow(
+              label: 'Scrolling',
+              icon: Ph.arrowsDownUp,
+              value: scroll * 40,
+              min: 16,
+              max: 100,
+              onChanged: (v) {
+                setModal(() => scroll = v / 40);
+                ref.setRole(RoleId.touchpad, {'scroll': scroll});
               },
             ),
             YfSwitchRow(
@@ -186,7 +197,7 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
               value: natural,
               onChanged: (v) {
                 setModal(() => natural = v);
-                core.run(ChangeRole(state.me.id, RoleId.touchpad, {'natural': v}));
+                ref.setRole(RoleId.touchpad, {'natural': v});
               },
             ),
             YfSwitchRow(
@@ -195,7 +206,7 @@ class _TouchpadScreenState extends ConsumerState<TouchpadScreen> {
               value: tap,
               onChanged: (v) {
                 setModal(() => tap = v);
-                core.run(ChangeRole(state.me.id, RoleId.touchpad, {'tap': v}));
+                ref.setRole(RoleId.touchpad, {'tap': v});
               },
             ),
             YfSwitchRow(

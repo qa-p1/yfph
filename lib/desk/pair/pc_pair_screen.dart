@@ -17,10 +17,17 @@ class PcPairScreen extends ConsumerStatefulWidget {
 
 class _PcPairScreenState extends ConsumerState<PcPairScreen> {
   CoreApi? _core;
+  Set<String> _before = const {};
+
+  static Set<String> _connected(CoreState s) => {
+    for (final d in s.devices)
+      if (d.link == LinkStatus.connected) d.id,
+  };
 
   @override
   void initState() {
     super.initState();
+    _before = _connected(ref.read(coreProvider).now);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _core = ref.read(coreProvider);
@@ -37,7 +44,7 @@ class _PcPairScreenState extends ConsumerState<PcPairScreen> {
   String _formatCode(String raw) {
     final digits = raw.replaceAll(RegExp(r'\D'), '');
     if (digits.length == 6) return '${digits.substring(0, 3)} ${digits.substring(3)}';
-    return digits.isEmpty ? '482 917' : digits;
+    return digits;
   }
 
   @override
@@ -45,13 +52,14 @@ class _PcPairScreenState extends ConsumerState<PcPairScreen> {
     final core = ref.watch(coreProvider);
     final state = ref.watch(stateProvider).value ?? core.now;
     final p = context.yf;
-    final offer =
-        state.offer ??
-        PairOffer(
-          link: 'https://qa-p1.github.io/yfph/#p=demo',
-          code: '482917',
-          expires: DateTime.now().add(const Duration(minutes: 5)),
-        );
+    final offer = state.offer;
+    // Somebody scanned it.
+    ref.listen(stateProvider, (_, now) {
+      final there = _connected(now.value ?? core.now);
+      final came = there.any((id) => !_before.contains(id));
+      _before = there;
+      if (came) context.go('/desk/home');
+    });
 
     final leftColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -78,16 +86,23 @@ class _PcPairScreenState extends ConsumerState<PcPairScreen> {
           YfRow(
             icon: Ph.password,
             title: 'Camera broken?',
-            detail: 'Type ${_formatCode(offer.code)} in the app',
+            detail: offer == null
+                ? 'You can type a code instead'
+                : 'Type ${_formatCode(offer.code)} in the app',
           ),
           const YfRow(
             icon: Ph.deviceMobile,
             title: 'No app yet?',
             detail: 'Scan once to get it, again to connect',
           ),
+          const YfRow(
+            icon: Ph.desktop,
+            title: 'Another computer?',
+            detail: 'Type this code there, under Keys and mouse',
+          ),
         ]),
         YfPrimaryButton(
-          label: 'Continue',
+          label: state.devices.isEmpty ? 'Look around first' : 'Done',
           icon: Ph.arrowRight,
           onTap: () => context.go('/desk/home'),
         ),
@@ -97,7 +112,12 @@ class _PcPairScreenState extends ConsumerState<PcPairScreen> {
     final qrBox = Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
-        child: QrCard(offer: offer, size: 280),
+        child: offer == null
+            ? const SizedBox.square(
+                dimension: 312,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            : QrCard(offer: offer, size: 280),
       ),
     );
 

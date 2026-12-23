@@ -8,6 +8,7 @@ import 'package:yfph/core/backup.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/phone/settings/settings_screen.dart';
+import 'package:yfph/ui/parts.dart';
 
 import '../support/pump.dart';
 import '../support/shots.dart';

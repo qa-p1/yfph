@@ -50,7 +50,8 @@ chrono-tz = "0.10.4"
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"
 libc = "0.2"
-x11rb = { version = "0.13", features = ["composite", "damage", "randr", "shape", "shm", "xfixes"] }
+x11rb = { version = "0.13", features = ["composite", "damage", "randr", "shape", "shm", "xfixes", "xinput"] }
+xkeysym = "0.2"
 zbus = { version = "5", default-features = false, features = ["tokio", "blocking-api"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -108,6 +109,9 @@ windows = { version = "0.62", features = [
     "Win32_System_WinRT_Graphics_Capture",
     "Win32_UI_Controls",
     "Win32_UI_HiDpi",
+    "Data_Xml_Dom",
+    "UI_Notifications",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Input_Pointer",
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",

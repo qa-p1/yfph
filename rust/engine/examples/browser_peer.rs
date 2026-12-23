@@ -121,6 +121,7 @@ async fn answered(State(app): State<Arc<App>>, sdp: String) {
     if let Some(s) = app.sender.lock().unwrap().as_ref() {
         s.on_message(Message::RtcAnswer {
             s: "screen".to_owned(),
+            of: None,
             sdp,
         });
     }

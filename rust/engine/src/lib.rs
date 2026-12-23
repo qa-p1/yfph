@@ -8,6 +8,7 @@ pub mod discovery;
 pub mod edge;
 pub mod features;
 pub mod gamepad;
+pub mod hotkeys;
 pub mod input;
 pub mod ipc;
 pub mod media;

@@ -36,6 +36,9 @@ enum Sub {
     /// The see-through window for pointing at slides. Started by the engine.
     #[command(hide = true)]
     Overlay,
+    /// Hears the hotkeys on a Mac. Started by the engine.
+    #[command(hide = true)]
+    Hotkeys,
     /// Check local system abilities and print one line per ability.
     Check,
     /// Start a role on the active paired phone.
@@ -84,6 +87,10 @@ fn main() -> ExitCode {
 
     match cli.command.unwrap_or(Sub::Serve) {
         Sub::Overlay => ExitCode::from(yfph_engine::overlay::run() as u8),
+        #[cfg(target_os = "macos")]
+        Sub::Hotkeys => ExitCode::from(yfph_engine::hotkeys::macos::run() as u8),
+        #[cfg(not(target_os = "macos"))]
+        Sub::Hotkeys => ExitCode::from(2),
         Sub::Check => {
             run_check();
             ExitCode::SUCCESS
@@ -122,7 +129,7 @@ fn main() -> ExitCode {
                         vec!["status".to_string()]
                     }
                 }
-                Sub::Serve | Sub::Check | Sub::Overlay => unreachable!(),
+                Sub::Serve | Sub::Check | Sub::Overlay | Sub::Hotkeys => unreachable!(),
             };
             let Ok(rt) = tokio::runtime::Builder::new_current_thread()
                 .enable_all()

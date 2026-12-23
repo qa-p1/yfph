@@ -17,6 +17,7 @@ import 'package:yfph/media/pad_sender.dart';
 import 'package:yfph/media/phone_audio.dart';
 import 'package:yfph/media/phone_cast.dart';
 import 'package:yfph/media/phone_desk.dart';
+import 'package:yfph/media/phone_edge.dart';
 import 'package:yfph/media/screen_player.dart';
 import 'package:yfph/media/sound_player.dart';
 import 'package:yfph/media/watch_sender.dart';
@@ -73,6 +74,7 @@ class PhoneMedia with WidgetsBindingObserver {
         ..addDriver(PhoneSoundSender(core, allow: background.allowCast, onEnded: stop));
     }
     desk = PhoneDesk(core, this.system);
+    edge = PhoneEdge(core, this.system);
     this.bluetooth.addListener(_onBluetooth);
     core.watchForeground(
       () =>
@@ -111,6 +113,7 @@ class PhoneMedia with WidgetsBindingObserver {
 
   /// This phone on the screen of the computer.
   late final PhoneDesk desk;
+  late final PhoneEdge edge;
 
   /// The screens of the computer, by the role that shows them.
   late final Map<RoleId, ScreenPlayer> screens;
@@ -238,6 +241,7 @@ class PhoneMedia with WidgetsBindingObserver {
     _look?.cancel();
     unawaited(_states?.cancel());
     desk.dispose();
+    edge.dispose();
     watch.dispose();
     bluetooth.removeListener(_onBluetooth);
   }

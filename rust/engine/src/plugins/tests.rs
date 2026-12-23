@@ -114,8 +114,8 @@ fn nothing_is_there_without_permission() {
         assert(coroutine == nil and package == nil)
         yfph.on('go', function()
             for name, try in pairs({
-                read = function() yfph.read('/etc/hostname') end,
-                write = function() yfph.write('/tmp/yfph-never', 'x') end,
+                read = function() yfph.read('DIR/a.txt') end,
+                write = function() yfph.write('DIR/never', 'x') end,
                 get = function() yfph.get('http://192.168.1.4/') end,
                 run = function() yfph.run('sh', '-c', 'true') end,
                 keys = function() yfph.keys('ctrl+c') end,
@@ -129,16 +129,21 @@ fn nothing_is_there_without_permission() {
             end
         end)
     "#;
-    let (_at, all, notes) = with("none", &[], code);
+    let other = place("none-files");
+    std::fs::write(other.0.join("a.txt"), "secret").unwrap();
+    let dir = other.0.to_string_lossy().replace('\\', "/");
+    let code = code.replace("DIR", &dir);
+    let (_at, all, notes) = with("none", &[], &code);
     go(&all).unwrap();
     assert!(notes.all().is_empty());
-    assert!(!Path::new("/tmp/yfph-never").exists());
+    assert!(!other.0.join("never").exists());
 }
 
 #[test]
 fn it_does_what_it_may() {
     let at = place("may-files");
-    let dir = at.0.to_string_lossy().into_owned();
+    // Lua reads `\\` as the start of something else, and Windows takes `/` as well.
+    let dir = at.0.to_string_lossy().replace('\\', "/");
     std::fs::write(at.0.join("a.txt"), "hello").unwrap();
     std::fs::write(at.0.with_extension("txt"), "secret").unwrap();
     let code = format!(

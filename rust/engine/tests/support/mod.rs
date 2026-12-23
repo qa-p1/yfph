@@ -150,7 +150,7 @@ impl FakePhone {
                     let s = match &m {
                         Message::RtcAnswer { s, .. }
                         | Message::RtcIce { s, .. }
-                        | Message::RtcClose { s } => s.clone(),
+                        | Message::RtcClose { s, .. } => s.clone(),
                         _ => continue,
                     };
                     if let Some(to) = streams.lock().unwrap().get(&s) {
