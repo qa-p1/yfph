@@ -11,6 +11,7 @@ use windows::Graphics::Capture::{
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
+use windows::Win32::Foundation::POINTL;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::Direct3D11::{
@@ -27,7 +28,8 @@ use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GdiFlush, GetDC,
     GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT,
     CDS_UPDATEREGISTRY, DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, DM_PELSHEIGHT, DM_PELSWIDTH,
-    ENUM_DISPLAY_SETTINGS_MODE, HBITMAP, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, SRCCOPY,
+    DM_POSITION, ENUM_DISPLAY_SETTINGS_MODE, HBITMAP, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    SRCCOPY,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -144,6 +146,27 @@ pub fn set_size(id: &str, width: u32, height: u32) {
             )
         };
     }
+}
+
+/// Moves a screen on the desktop. Windows closes gaps by itself.
+pub fn set_place(id: &str, x: i32, y: i32) {
+    let name: Vec<u16> = id.encode_utf16().chain([0]).collect();
+    let mut m = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        dmFields: DM_POSITION,
+        ..Default::default()
+    };
+    m.Anonymous1.Anonymous2.dmPosition = POINTL { x, y };
+    // SAFETY: only the position is marked as set, and it is.
+    unsafe {
+        ChangeDisplaySettingsExW(
+            PCWSTR(name.as_ptr()),
+            Some(&m),
+            None,
+            CDS_UPDATEREGISTRY,
+            None,
+        )
+    };
 }
 
 fn frame_of(w: HWND) -> Option<RECT> {

@@ -9,12 +9,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
-use yfph_core::error::CoreError;
 use yfph_core::hub::{Hub, HubConfig, HubEvent};
 use yfph_core::message::Message;
 use yfph_core::model::{
     Deck, DeckButton, DeckFace, DeckPage, DeckStep, DeviceKind, JsonMap, Me, MouseButton, RoleId,
-    RoleRun, SetupState,
+    RoleRun,
 };
 use yfph_engine::apps::{FrontApp, Shortcuts};
 use yfph_engine::deck::{
@@ -25,9 +24,6 @@ use yfph_engine::input::{
     keymap, text, InputSink, RecordedInputEvent, RecordingInput, SharedInput,
 };
 use yfph_engine::session::{Session, SessionConfig};
-use yfph_engine::setup::input::{InputSetup, PrivilegedRunner};
-use yfph_engine::setup::vcam::VCamSetup;
-use yfph_engine::setup::Setup;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -59,32 +55,6 @@ fn repo_root() -> PathBuf {
         .parent()
         .expect("repo root")
         .to_path_buf()
-}
-
-struct FakePrivilegedRunner {
-    allow: bool,
-}
-
-impl PrivilegedRunner for FakePrivilegedRunner {
-    fn install_rule(&self, dest: &Path, content: &str) -> Result<(), CoreError> {
-        if !self.allow {
-            return Err(CoreError::NeedsSetup);
-        }
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(|_| CoreError::NeedsSetup)?;
-        }
-        fs::write(dest, content).map_err(|_| CoreError::NeedsSetup)
-    }
-
-    fn remove_rule(&self, dest: &Path) -> Result<(), CoreError> {
-        if !self.allow {
-            return Err(CoreError::NeedsSetup);
-        }
-        if dest.exists() {
-            fs::remove_file(dest).map_err(|_| CoreError::NeedsSetup)?;
-        }
-        Ok(())
-    }
 }
 
 #[derive(Default)]
@@ -412,41 +382,48 @@ fn c4_shortcuts_json_matches_schema_and_every_key_exists_in_keymap() {
     assert_eq!(resolved.id, "meet");
 }
 
+/// Each step leaves its files where the system looks for them, and undoing it takes them all away.
+#[cfg(target_os = "linux")]
 #[test]
-fn c4_refused_setup_reports_needed_and_undo_leaves_no_files_in_fake_root() {
-    let fake_root = TempDir::new("fake_root_refused");
-    let refused = InputSetup::with_fake_root(
-        fake_root.0.clone(),
-        Box::new(FakePrivilegedRunner { allow: false }),
-    );
-    assert!(matches!(refused.run(), Err(CoreError::NeedsSetup)));
-    assert!(!refused.rule_path().exists());
-
-    let fake_root2 = TempDir::new("fake_root_ok");
-    let allowed = InputSetup::with_fake_root(
-        fake_root2.0.clone(),
-        Box::new(FakePrivilegedRunner { allow: true }),
-    );
-    allowed.run().expect("install udev rule in fake root");
-    assert!(allowed.rule_path().exists());
-    allowed.undo().expect("undo udev rule in fake root");
-    assert!(
-        !allowed.rule_path().exists(),
-        "undo must remove the udev rule file completely"
-    );
-
-    // Also test VCamSetup fake root run + undo leaves zero files behind.
-    let vcam_root = TempDir::new("vcam_fake_root");
-    let vcam = VCamSetup::with_fake_root(vcam_root.0.clone());
-    assert_eq!(vcam.state(), SetupState::Needed);
-    vcam.run().expect("vcam run in fake root");
-    assert_eq!(vcam.state(), SetupState::Ok);
-    vcam.undo().expect("vcam undo in fake root");
-    assert!(!vcam_root.0.join("etc/modprobe.d/yfph-vcam.conf").exists());
-    assert!(!vcam_root
-        .0
-        .join("etc/modules-load.d/yfph-vcam.conf")
-        .exists());
+fn setup_scripts_write_and_remove_their_files() {
+    use yfph_engine::setup::linux::{CAMERA_OFF, CAMERA_ON, INPUT_OFF, INPUT_ON};
+    let run = |root: &Path, script: &str| {
+        let done = std::process::Command::new("sh")
+            .args(["-c", script])
+            .env("R", root)
+            .status()
+            .expect("run the script");
+        assert!(done.success(), "{script}");
+    };
+    let files = |root: &Path| -> Vec<String> {
+        ["etc/udev/rules.d", "etc/modules-load.d", "etc/modprobe.d"]
+            .iter()
+            .filter_map(|d| fs::read_dir(root.join(d)).ok())
+            .flatten()
+            .flatten()
+            .map(|e| fs::read_to_string(e.path()).expect("read a rule"))
+            .collect()
+    };
+    for (on, off, says) in [
+        (
+            INPUT_ON,
+            INPUT_OFF,
+            r#"KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess""#,
+        ),
+        (
+            CAMERA_ON,
+            CAMERA_OFF,
+            r#"exclusive_caps=1 card_label="yfph Camera""#,
+        ),
+    ] {
+        let root = TempDir::new("setup_root");
+        run(&root.0, on);
+        let made = files(&root.0);
+        assert_eq!(made.len(), 2);
+        assert!(made.iter().any(|t| t.contains(says)), "{made:?}");
+        run(&root.0, off);
+        assert_eq!(files(&root.0), Vec::<String>::new());
+    }
 }
 
 fn make_deck_button(id: &str, tap: Vec<DeckStep>, script_allowed: bool) -> DeckButton {

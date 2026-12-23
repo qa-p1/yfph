@@ -10,9 +10,10 @@ use objc2::runtime::{AnyClass, AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, DefinedClass};
 use objc2_core_foundation::{CFRetained, CGPoint, CGSize};
 use objc2_core_graphics::{
-    CGDirectDisplayID, CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayIsBuiltin,
-    CGDisplayMode, CGError, CGGetActiveDisplayList, CGMainDisplayID,
-    CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
+    CGBeginDisplayConfiguration, CGCompleteDisplayConfiguration, CGConfigureDisplayOrigin,
+    CGConfigureOption, CGDirectDisplayID, CGDisplayBounds, CGDisplayConfigRef,
+    CGDisplayCopyDisplayMode, CGDisplayIsBuiltin, CGDisplayMode, CGError, CGGetActiveDisplayList,
+    CGMainDisplayID, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
 };
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_core_video::{
@@ -418,6 +419,18 @@ struct Virtual(#[allow(dead_code)] Retained<AnyObject>);
 // SAFETY: the object is only kept and released, which any thread may do.
 unsafe impl Send for Virtual {}
 
+/// Moves a screen on the desktop, until it goes away.
+fn set_place(id: CGDirectDisplayID, x: i32, y: i32) {
+    let mut c: CGDisplayConfigRef = std::ptr::null_mut();
+    // SAFETY: `c` is only used when the first call made it, and the last one ends it.
+    unsafe {
+        if CGBeginDisplayConfiguration(&mut c) == CGError::Success {
+            CGConfigureDisplayOrigin(c, id, x, y);
+            CGCompleteDisplayConfiguration(c, CGConfigureOption::ForSession);
+        }
+    }
+}
+
 /// Adds a screen. macOS has no official way, so every step looks whether it is there.
 pub fn extra(width: u32, height: u32) -> Option<Extra> {
     let class = |n: &std::ffi::CStr| AnyClass::get(n);
@@ -431,6 +444,7 @@ pub fn extra(width: u32, height: u32) -> Option<Extra> {
     let fine = width.max(height) > 1_600;
     let part = if fine { 2 } else { 1 };
     let before = active();
+    let others = displays();
     // SAFETY: these classes and methods are the ones that browsers and streaming programs use;
     // the arguments have the sizes that the methods declare, and results are checked.
     let (made, id) = unsafe {
@@ -476,6 +490,9 @@ pub fn extra(width: u32, height: u32) -> Option<Extra> {
         if active().contains(&id) && !before.contains(&id) {
             return Some(Extra {
                 source: ScreenSource::Display(id.to_string()),
+                others,
+                size: (width / part, height / part),
+                put: Arc::new(move |x, y| set_place(id, x, y)),
                 keep: Box::new(Virtual(made)),
             });
         }

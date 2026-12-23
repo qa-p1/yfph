@@ -1,7 +1,6 @@
 //! Screens of this computer that phones look at: second screen, remote control, games, drawing and
 //! the video wall. Also the screen as one more camera.
 
-use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,9 +9,10 @@ use yfph_core::model::{AppFailure, DeviceId, JsonMap, RoleId, RoleRun, RoleStatu
 
 use super::{flag, is_wanted, num, text, Handlers, Key, MediaHost, SendPlan, Slot, State};
 use crate::media::codec::VideoContent;
-use crate::media::frame::Shot;
+use crate::media::frame::{Frame, Shot};
 use crate::media::framing::Rect;
 use crate::media::rtc::StreamState;
+use crate::media::screen::extra::{Extra, Spot};
 use crate::media::screen::shared::{Shown, View, Wish};
 use crate::media::screen::{Place, ScreenSource};
 
@@ -33,6 +33,8 @@ struct Ask {
     /// `None`: a screen of its own, this big.
     source: Option<ScreenSource>,
     size: (u32, u32),
+    /// Where that screen stands on the desk.
+    spot: Spot,
     wish: Wish,
     bits: u64,
 }
@@ -52,6 +54,7 @@ impl Ask {
             } else {
                 (0, 0)
             },
+            spot: Spot::of(text(s, "side"), text(s, "beside")),
             wish: Wish {
                 fps: (num(s, "fps", 60.0) as u32).clamp(5, 60),
                 most: num(s, "max_side", 0.0).max(0.0) as u32,
@@ -80,8 +83,8 @@ struct Show {
     /// Known once the extra screen is there.
     source: Option<ScreenSource>,
     view: Option<View>,
-    /// Takes the extra screen away when the show ends.
-    _extra: Option<Box<dyn Any + Send>>,
+    /// The extra screen goes away when the show ends.
+    extra: Option<Extra>,
 }
 
 struct CamScreen {
@@ -188,6 +191,13 @@ impl MediaHost {
                 if let Some(v) = &s.view {
                     v.set(ask.wish);
                 }
+                if old.spot != ask.spot {
+                    if let Some(x) = &s.extra {
+                        let (put, (x, y)) =
+                            (Arc::clone(&x.put), ask.spot.corner(&x.others, x.size));
+                        self.rt.spawn_blocking(move || put(x, y));
+                    }
+                }
                 let moved = old.source != ask.source;
                 if moved {
                     s.source = ask.source.clone();
@@ -207,7 +217,7 @@ impl MediaHost {
                 ask: ask.clone(),
                 source: ask.source.clone(),
                 view: None,
-                _extra: None,
+                extra: None,
             };
             g.shows.open.insert(key.clone(), show);
             turn
@@ -227,9 +237,12 @@ impl MediaHost {
                         drop(g);
                         return;
                     };
-                    s.source = Some(x.source);
-                    s._extra = Some(x.keep);
+                    let (put, (left, top)) =
+                        (Arc::clone(&x.put), s.ask.spot.corner(&x.others, x.size));
+                    s.source = Some(x.source.clone());
+                    s.extra = Some(x);
                     drop(g);
+                    put(left, top);
                     me.out.note(&key.0, role, None, None);
                     me.open_show(key, turn);
                 }
@@ -316,6 +329,18 @@ impl MediaHost {
         if let Some(s) = self.lock().shows.open.get_mut(key) {
             s.view = Some(view);
         }
+    }
+
+    /// Looks at a screen of this computer until the view is dropped.
+    pub fn watch_screen(
+        &self,
+        source: &ScreenSource,
+        wish: Wish,
+        to: impl Fn(Arc<Frame>) + Send + 'static,
+    ) -> View {
+        let tap = self.screens.tap(source);
+        self.rt
+            .block_in(|| View::start(tap, source.clone(), wish, to, |_| {}))
     }
 
     /// Where on the whole desktop the things are that this phone sees and touches.

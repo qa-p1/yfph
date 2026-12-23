@@ -239,6 +239,22 @@ pub fn place_of(s: &ScreenSource) -> Option<Place> {
     }
 }
 
+/// How many points the source has across and down, as far as the system tells.
+pub fn size_of(s: &ScreenSource) -> Option<(u32, u32)> {
+    #[cfg(target_os = "linux")]
+    if let Some((_, _, w, h)) = wayland::place(s) {
+        return Some((w, h));
+    }
+    match s {
+        ScreenSource::Display(id) => pick(&displays(), id).map(|d| (d.width, d.height)),
+        ScreenSource::Window(id) => windows()
+            .into_iter()
+            .find(|w| w.id == *id)
+            .map(|w| (w.width, w.height)),
+    }
+    .filter(|(w, h)| *w > 0 && *h > 0)
+}
+
 /// The screen with this id, or the main one when the id is empty.
 fn pick<'a>(all: &'a [Display], id: &str) -> Option<&'a Display> {
     if id.is_empty() {

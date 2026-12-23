@@ -1,37 +1,115 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>yfph Class View</title>
-  <style>
-    body { margin: 0; background: #090D1A; color: #E8ECFA; font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; min-height: 100dvh; }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; background: #131930; font-size: 14px; }
-    main { flex: 1; display: grid; place-items: center; padding: 12px; }
-    img { max-width: 100%; max-height: 85dvh; border-radius: 16px; background: #131930; }
-    .pill { padding: 4px 10px; border-radius: 10px; background: #232F68; color: #B9C5FF; font-weight: 600; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>yfph</title>
+<style>
+:root { --bg: #090D1A; --surface: #131930; --ink: #E8ECFA; --soft: #A9B2D0; --accent: #8FA2FF; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; height: 100dvh; overflow: hidden; background: var(--bg); color: var(--ink);
+  font: 500 16px/1.4 "Bricolage Grotesque", ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.top {
+  position: fixed; left: 0; right: 0; top: 0; display: flex; gap: 12px; align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) 16px 12px; transition: opacity .25s;
+}
+.logo { font-size: 24px; font-weight: 700; letter-spacing: -.04em; }
+.logo i { color: var(--accent); font-style: normal; }
+.live { padding: 6px 12px; border-radius: 12px; background: var(--surface); font-weight: 600; font-size: 14px; }
+button {
+  margin-left: auto; min-height: 48px; padding: 0 18px; border: 0; border-radius: 16px;
+  background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.say { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; gap: 6px; }
+.say h1 { margin: 0; font-size: 28px; letter-spacing: -.02em; text-wrap: balance; }
+.say p { margin: 0; color: var(--soft); }
+.shown .say { display: none; }
+.calm .top { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .top { transition: none; } }
+</style>
 </head>
 <body>
-  <header>
-    <strong>yfph — View only</strong>
-    <span class="pill" id="cadence">Waiting…</span>
-  </header>
-  <main>
-    <img id="screen" alt="Shared screen" />
-  </main>
-  <script>
-    (function () {
-      const k = new URLSearchParams(location.search).get('k') || '';
-      const img = document.getElementById('screen');
-      const badge = document.getElementById('cadence');
-      function refresh() {
-        img.src = '/frame.jpg?k=' + encodeURIComponent(k) + '&t=' + Date.now();
-        badge.textContent = 'Live';
+<canvas id="picture" role="img" aria-label="The shared screen"></canvas>
+<div class="say" role="status"><h1 id="title">Connecting</h1><p id="more">The screen comes in a moment.</p></div>
+<div class="top">
+  <span class="logo">yfph<i>.</i></span>
+  <span class="live">View only</span>
+  <button id="big" type="button">Full screen</button>
+</div>
+<script>
+(() => {
+  const key = new URLSearchParams(location.search).get('k') || '';
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('picture');
+  const pen = canvas.getContext('2d', { alpha: false });
+  let wait = 500, over = false, quiet;
+
+  function say(title, more) {
+    $('title').textContent = title;
+    $('more').textContent = more;
+    document.body.classList.remove('shown');
+  }
+
+  async function draw(data) {
+    const url = URL.createObjectURL(new Blob([data], { type: 'image/jpeg' }));
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } finally { URL.revokeObjectURL(url); }
+    if (canvas.width !== img.naturalWidth || canvas.height !== img.naturalHeight) {
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+    }
+    pen.drawImage(img, 0, 0);
+    document.body.classList.add('shown');
+  }
+
+  function open() {
+    const ws = new WebSocket(`ws://${location.host}/look?k=${encodeURIComponent(key)}`);
+    ws.binaryType = 'arraybuffer';
+    ws.onmessage = async (e) => {
+      wait = 500;
+      try { await draw(e.data); } catch { /* the next one is better */ }
+      // Only now the next picture is sent.
+      if (ws.readyState === 1) ws.send('next');
+    };
+    ws.onclose = (e) => {
+      if (e.code === 4001) { over = true; return say('This link is old', 'Scan the code on the screen again.'); }
+      if (e.code === 4002) {
+        say('The class is full', 'Up to 30 can look. It tries again by itself.');
+        return setTimeout(open, 10000);
       }
-      refresh();
-      setInterval(refresh, 200);
-    })();
-  </script>
+      if (over) return;
+      say('Waiting for the screen', 'It comes back by itself when it is shared again.');
+      setTimeout(open, wait);
+      wait = Math.min(wait * 2, 8000);
+    };
+  }
+
+  function stir() {
+    document.body.classList.remove('calm');
+    clearTimeout(quiet);
+    quiet = setTimeout(() => {
+      if (document.body.classList.contains('shown')) document.body.classList.add('calm');
+    }, 3000);
+  }
+  addEventListener('pointermove', stir);
+  addEventListener('pointerdown', stir);
+  addEventListener('focusin', stir);
+  stir();
+
+  const root = document.documentElement;
+  if (!root.requestFullscreen) $('big').hidden = true;
+  $('big').onclick = () => document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen();
+  document.onfullscreenchange = () => {
+    $('big').textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen';
+  };
+  open();
+})();
+</script>
 </body>
 </html>

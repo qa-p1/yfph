@@ -101,6 +101,7 @@ mod cg {
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {
         pub fn AXIsProcessTrusted() -> bool;
+        pub fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
     }
 }
 
@@ -115,6 +116,16 @@ pub fn is_accessibility_trusted() -> bool {
     {
         true
     }
+}
+
+/// Lets the Mac ask the person for it, which also puts yfph into the list in its settings.
+#[cfg(target_os = "macos")]
+pub fn ask_accessibility() {
+    use objc2_foundation::{NSDictionary, NSNumber, NSString};
+    let key = NSString::from_str("AXTrustedCheckOptionPrompt");
+    let ask = NSDictionary::from_slices(&[&*key], &[&*NSNumber::new_bool(true)]);
+    // SAFETY: a dictionary of Foundation is one of CoreFoundation too, and lives through the call.
+    unsafe { cg::AXIsProcessTrustedWithOptions(objc2::rc::Retained::as_ptr(&ask).cast()) };
 }
 
 #[cfg(target_os = "macos")]

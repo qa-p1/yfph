@@ -15,7 +15,7 @@ use yfph_core::message::{Command, Message};
 use yfph_core::model::{
     AppFailure, ByeReason, ComputerInfo, CoreEvent, CoreState, Deck, Device, DeviceId, DeviceKind,
     FailureCode, JsonMap, LinkStatus, Me, PairOffer, Preset, RoleId, RoleRun, RoleStatus,
-    SetupItem,
+    SetupItem, SetupState,
 };
 use yfph_core::offer::{Offer, OFFER_TTL_SECS};
 use yfph_core::reconnect::Reconnector;
@@ -24,7 +24,9 @@ use yfph_core::roles::{RoleAction, RoleManager};
 use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
-use crate::features::{files, look, pc, screens, sound, Feature, Features, Talk};
+use crate::features::{
+    clip, files, home, look, pc, screens, sound, wall, Feature, Features, Press, Run, Talk,
+};
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
 use crate::media::screen::Place;
@@ -322,7 +324,35 @@ impl Session {
             inner.event_tx.clone(),
             inner.dir.clone(),
         );
+        let run: Run = {
+            let weak = Arc::downgrade(&session);
+            let rt = talk.rt.clone();
+            Arc::new(move |cmd| {
+                let Some(me) = weak.upgrade() else { return };
+                rt.spawn(async move {
+                    if let Err(f) = me.run_command(cmd).await {
+                        log::debug!("feature: {}", f.message);
+                    }
+                });
+            })
+        };
+        let press: Press = {
+            let input = Arc::clone(&inner.input);
+            Arc::new(move |codes| {
+                let mut sink = input.lock().unwrap_or_else(|e| e.into_inner());
+                for &c in codes {
+                    sink.key(c, true);
+                }
+                for &c in codes.iter().rev() {
+                    sink.key(c, false);
+                }
+            })
+        };
         let mut all: Vec<Arc<dyn Feature>> = vec![
+            Arc::new(clip::Clip::new(&talk, press)),
+            Arc::new(home::Photos::new(&talk, dirs::picture_dir())),
+            Arc::new(home::Agenda::new(&talk)),
+            Arc::new(wall::Wall::new(&talk, Arc::clone(&run))),
             Arc::new(files::Files::new(&talk)),
             Arc::new(sound::Mixer::new(&talk)),
             Arc::new(sound::NowPlaying::new(&talk)),
@@ -340,6 +370,7 @@ impl Session {
             all.push(look::Look::new(&talk, media, inner.preview_tx.subscribe()));
             all.push(Arc::new(sound::Speakers::new(&talk, media)));
             all.push(Arc::new(look::Director::new(&talk, media)));
+            all.push(Arc::new(wall::ClassShare::new(&talk, media)));
             all.push(Arc::new(sound::HearFirst::new(&talk, media.microphone())));
         }
         inner.features.set(all);
@@ -741,7 +772,13 @@ impl Session {
                 dispatch_actions(&self.inner.hub, actions);
                 Ok(())
             }
-            Command::RunSetup { id } => self.do_setup(id, |s| s.run()).await,
+            Command::RunSetup { id } => {
+                let done = self.do_setup(id.clone(), |s| s.run()).await;
+                if done.is_ok() {
+                    self.watch_setup(id);
+                }
+                done
+            }
             Command::UndoSetup { id } => self.do_setup(id, |s| s.undo()).await,
             Command::TestSetup { id } => self.do_setup(id, |s| s.test()).await,
             Command::SetVolume { v } => {
@@ -813,7 +850,7 @@ impl Session {
     async fn do_setup(
         &self,
         id: String,
-        work: fn(&dyn Setup) -> Result<(), CoreError>,
+        work: fn(&dyn Setup) -> Result<(), AppFailure>,
     ) -> Result<(), AppFailure> {
         let inner = Arc::clone(&self.inner);
         tokio::task::spawn_blocking(move || {
@@ -822,12 +859,31 @@ impl Session {
                 .iter()
                 .find(|s| s.id() == id)
                 .ok_or_else(|| AppFailure::of(FailureCode::NotFound))?;
-            let res = work(setup.as_ref()).map_err(AppFailure::from);
+            let res = work(setup.as_ref());
             refresh_setup_items(&inner);
             res
         })
         .await
         .unwrap_or_else(|_| Err(AppFailure::of(FailureCode::Refused)))
+    }
+
+    /// Some setups go on in the settings of the system, so the list looks again until it is done.
+    fn watch_setup(&self, id: String) {
+        let inner = Arc::downgrade(&self.inner);
+        tokio::task::spawn_blocking(move || {
+            for _ in 0..60 {
+                let Some(inner) = inner.upgrade() else { return };
+                let ready = |s: &SetupItem| s.id == id && s.state == SetupState::Ok;
+                refresh_setup_items(&inner);
+                let guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.core.setup.iter().any(ready) || *inner.quit_tx.borrow() {
+                    return;
+                }
+                drop(guard);
+                drop(inner);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
     }
 
     /// Gracefully stops roles, releases any held input, notifies connected peers with `Bye(Closing)`,
@@ -1580,6 +1636,9 @@ fn release_input(inner: &SessionInner) {
 fn refresh_setup_items(inner: &SessionInner) {
     let items: Vec<SetupItem> = inner.setups.iter().map(|s| s.to_item()).collect();
     let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.core.setup == items {
+        return;
+    }
     guard.core.setup = items;
     broadcast_core(inner, &guard.core);
 }

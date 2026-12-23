@@ -3,11 +3,14 @@
 //! A message has a topic and a small map. It comes from a phone, or from the yfph window on this
 //! computer. A question carries `q`; its answer has the same topic and the same `q`.
 
+pub mod clip;
 pub mod files;
+pub mod home;
 pub mod look;
 pub mod pc;
 pub mod screens;
 pub mod sound;
+pub mod wall;
 pub mod watch;
 
 use std::collections::HashMap;
@@ -18,8 +21,13 @@ use serde_json::{Map, Value};
 use tokio::sync::broadcast;
 
 use yfph_core::hub::Hub;
-use yfph_core::message::Message;
+use yfph_core::message::{Command, Message};
 use yfph_core::model::{AppFailure, CoreEvent, DeviceId, FailureCode, JsonMap};
+
+/// Runs a command as if the person had given it in the window.
+pub type Run = Arc<dyn Fn(Command) + Send + Sync>;
+/// Presses keys together, as USB codes.
+pub type Press = Arc<dyn Fn(&[u16]) + Send + Sync>;
 
 /// Who a message is from or for. Empty: the yfph window on this computer.
 pub type Who = DeviceId;

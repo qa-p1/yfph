@@ -1,90 +1,146 @@
 import 'dart:io';
 
-/// Builds `yfph-engine` with Cargo and copies it next to built desktop app bundles.
+/// Builds the programs and drivers that the desktop app needs beside it, and copies them there.
 ///
-/// Usage:
-///   dart run tool/engine.dart build [--release] [--out <dir>]
+///   dart run tool/engine.dart build [--release] [--universal] [--out folder]
+///
+/// - everywhere: `yfph-engine`. `--universal` makes it for both kinds of Mac.
+/// - Linux: `yfph-screen`, which gets pictures from Wayland.
+/// - Windows: `yfph_vcam.dll`, the camera, also for old 32-bit apps.
+/// - macOS: `yfph.driver`, the microphone.
 Future<void> main(List<String> args) async {
   if (args.isEmpty || args.first != 'build') {
-    stderr.writeln('Usage: dart run tool/engine.dart build [--release] [--out <dir>]');
+    stderr.writeln(
+      'Usage: dart run tool/engine.dart build [--release] [--universal] [--out <folder>]',
+    );
     exitCode = 64;
     return;
   }
-
   final release = args.contains('--release');
-  String? explicitOut;
-  for (var i = 1; i < args.length; i++) {
-    if (args[i] == '--out' && i + 1 < args.length) {
-      explicitOut = args[i + 1];
+  final at = args.indexOf('--out');
+  final out = at > 0 && at + 1 < args.length ? args[at + 1] : null;
+
+  final made = <FileSystemEntity>[
+    await _engine(release, universal: args.contains('--universal') && Platform.isMacOS),
+    if (Platform.isLinux) await _screen(release),
+    if (Platform.isWindows) ...await _camera(),
+    if (Platform.isMacOS) await _microphone(),
+  ];
+  final to = out == null ? _bundles(release) : [Directory(out)..createSync(recursive: true)];
+  if (to.isEmpty) stdout.writeln('Built. There is no app to copy to yet: run flutter build first.');
+  for (final dir in to) {
+    for (final part in made) {
+      final name = part.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+      if (part is Directory) {
+        // A driver is a folder, which belongs with the resources of the app.
+        final res = Directory('${dir.parent.path}/Resources');
+        final into = out == null && res.existsSync() ? res : dir;
+        final old = Directory('${into.path}/$name');
+        if (old.existsSync()) old.deleteSync(recursive: true);
+        await _run('cp', ['-R', part.path, into.path]);
+      } else {
+        File(part.path).copySync('${dir.path}/$name');
+      }
+      stdout.writeln('Copied $name to ${dir.path}');
     }
   }
+}
 
-  final cargoArgs = [
+Future<void> _run(String program, List<String> args) async {
+  stdout.writeln('$program ${args.join(' ')}');
+  final p = await Process.start(
+    program,
+    args,
+    mode: ProcessStartMode.inheritStdio,
+    runInShell: Platform.isWindows,
+  );
+  final code = await p.exitCode;
+  if (code != 0) {
+    stderr.writeln('$program ended with $code');
+    exit(code);
+  }
+}
+
+Future<File> _engine(bool release, {required bool universal}) async {
+  final exe = Platform.isWindows ? 'yfph-engine.exe' : 'yfph-engine';
+  final profile = release ? 'release' : 'debug';
+  final cargo = [
     'build',
     '--manifest-path',
     'rust/Cargo.toml',
+    '-p',
+    'yfph_engine',
     '--bin',
     'yfph-engine',
     if (release) '--release',
   ];
-
-  stdout.writeln('Running: cargo ${cargoArgs.join(' ')}');
-  final proc = await Process.start('cargo', cargoArgs, mode: ProcessStartMode.inheritStdio);
-  final code = await proc.exitCode;
-  if (code != 0) {
-    exitCode = code;
-    return;
+  if (!universal) {
+    await _run('cargo', cargo);
+    return File('rust/target/$profile/$exe');
   }
-
-  final profile = release ? 'release' : 'debug';
-  final exeName = Platform.isWindows ? 'yfph-engine.exe' : 'yfph-engine';
-  final built = File('rust/target/$profile/$exeName');
-  if (!built.existsSync()) {
-    stderr.writeln('Expected engine binary at ${built.path}, but it was not found.');
-    exitCode = 1;
-    return;
+  const both = ['aarch64-apple-darwin', 'x86_64-apple-darwin'];
+  for (final t in both) {
+    await _run('cargo', [...cargo, '--target', t]);
   }
-
-  final targets = <Directory>[];
-  if (explicitOut != null) {
-    targets.add(Directory(explicitOut)..createSync(recursive: true));
-  } else {
-    targets.addAll(_bundleDirectories(release));
-  }
-
-  if (targets.isEmpty) {
-    stdout.writeln('Built ${built.path} (no Flutter desktop bundle directory found yet).');
-    return;
-  }
-
-  for (final dir in targets) {
-    final dest = File('${dir.path}/$exeName');
-    built.copySync(dest.path);
-    if (!Platform.isWindows) {
-      await Process.run('chmod', ['+x', dest.path]);
-    }
-    stdout.writeln('Copied engine to ${dest.path}');
-  }
+  await _run('lipo', [
+    '-create',
+    for (final t in both) 'rust/target/$t/$profile/$exe',
+    '-output',
+    'rust/target/$exe',
+  ]);
+  return File('rust/target/$exe');
 }
 
-List<Directory> _bundleDirectories(bool release) {
-  final results = <Directory>[];
-  if (Platform.isLinux) {
-    final mode = release ? 'release' : 'debug';
-    for (final arch in ['x64', 'arm64']) {
-      final d = Directory('build/linux/$arch/$mode/bundle');
-      if (d.existsSync()) results.add(d);
-    }
-  } else if (Platform.isWindows) {
-    final mode = release ? 'Release' : 'Debug';
-    for (final arch in ['x64', 'arm64']) {
-      final d = Directory('build/windows/$arch/runner/$mode');
-      if (d.existsSync()) results.add(d);
-    }
-  } else if (Platform.isMacOS) {
-    final mode = release ? 'Release' : 'Debug';
-    final d = Directory('build/macos/Build/Products/$mode/yfph.app/Contents/MacOS');
-    if (d.existsSync()) results.add(d);
+Future<File> _screen(bool release) async {
+  await _run('cargo', [
+    'build',
+    '--manifest-path',
+    'rust/Cargo.toml',
+    '-p',
+    'yfph_screen',
+    if (release) '--release',
+  ]);
+  return File('rust/target/${release ? 'release' : 'debug'}/yfph-screen');
+}
+
+Future<List<File>> _camera() async {
+  const from = 'native/windows/vcam';
+  final made = <File>[];
+  for (final (arch, name) in [('x64', 'yfph_vcam.dll'), ('Win32', 'yfph_vcam32.dll')]) {
+    final dir = 'build/vcam/$arch';
+    await _run('cmake', ['-S', from, '-B', dir, '-A', arch]);
+    await _run('cmake', ['--build', dir, '--config', 'Release']);
+    made.add(File('$dir/Release/yfph_vcam.dll').copySync('build/vcam/$name'));
   }
-  return results;
+  return made;
+}
+
+Future<Directory> _microphone() async {
+  const dir = 'build/vmic';
+  await _run('cmake', [
+    '-S',
+    'native/macos/vmic',
+    '-B',
+    dir,
+    '-DCMAKE_BUILD_TYPE=Release',
+    '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64',
+    '-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0',
+  ]);
+  await _run('cmake', ['--build', dir, '--config', 'Release']);
+  final made = Directory('$dir/yfph.driver');
+  await _run('codesign', ['--force', '--sign', '-', made.path]);
+  return made;
+}
+
+/// The folders of built apps where the engine is looked for.
+List<Directory> _bundles(bool release) {
+  final mode = release ? 'release' : 'debug';
+  final big = release ? 'Release' : 'Debug';
+  return [
+    if (Platform.isLinux)
+      for (final a in ['x64', 'arm64']) Directory('build/linux/$a/$mode/bundle'),
+    if (Platform.isWindows)
+      for (final a in ['x64', 'arm64']) Directory('build/windows/$a/runner/$big'),
+    if (Platform.isMacOS) Directory('build/macos/Build/Products/$big/yfph.app/Contents/MacOS'),
+  ].where((d) => d.existsSync()).toList();
 }

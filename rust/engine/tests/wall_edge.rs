@@ -1,76 +1,106 @@
-//! Finding the screens of a video wall in a photo, sharing to a class, and one keyboard for two
-//! computers.
+//! Sharing to a class, and one keyboard for two computers.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
 
 use yfph_engine::edge::{ControlTarget, EdgeHandoff, ScreenEdge};
 use yfph_engine::input::RecordingInput;
-use yfph_engine::wall::{find_tiles, ClassShare, WallPhoto};
+use yfph_engine::media::frame::Frame;
+use yfph_engine::wall::class::{pace, Class, MOST_VIEWERS};
+
+/// The first line of the answer to a page or a socket.
+async fn ask(port: u16, path: &str) -> TcpStream {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let head = format!(
+        "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    );
+    s.write_all(head.as_bytes()).await.unwrap();
+    s
+}
+
+/// Reads the head of the answer and then one message: its kind and its bytes.
+async fn message(s: &mut BufReader<TcpStream>) -> (u8, Vec<u8>) {
+    let head = [s.read_u8().await.unwrap(), s.read_u8().await.unwrap()];
+    let len = match head[1] {
+        126 => u64::from(s.read_u16().await.unwrap()),
+        127 => s.read_u64().await.unwrap(),
+        n => u64::from(n),
+    };
+    let mut body = vec![0; len as usize];
+    s.read_exact(&mut body).await.unwrap();
+    (head[0] & 15, body)
+}
+
+async fn look(port: u16, key: &str) -> BufReader<TcpStream> {
+    let mut s = BufReader::new(ask(port, &format!("/look?k={key}")).await);
+    let mut line = String::new();
+    s.read_line(&mut line).await.unwrap();
+    assert!(line.contains("101"), "{line}");
+    while line != "\r\n" {
+        line.clear();
+        s.read_line(&mut line).await.unwrap();
+    }
+    s
+}
+
+fn grey(shade: u8) -> Arc<Frame> {
+    let mut f = Frame::new_blank(320, 180, 0);
+    f.y.fill(shade);
+    Arc::new(f)
+}
+
+#[tokio::test]
+async fn thirty_browsers_look_and_the_next_one_hears_that_it_is_full() {
+    let class = Class::open(|_| {}).await.unwrap();
+    // Nothing moves, and still the first one sees something.
+    class.push(grey(200));
+
+    let mut first = look(class.port, &class.key).await;
+    let (kind, jpg) = message(&mut first).await;
+    assert_eq!(kind, 2);
+    let img = image::load_from_memory(&jpg).unwrap().into_rgb8();
+    assert_eq!((img.width(), img.height()), (320, 180));
+    // 200 in the video range is this grey on a screen.
+    assert!(img.get_pixel(9, 9).0.iter().all(|c| c.abs_diff(214) < 4));
+
+    // A wrong key is told so.
+    let (kind, why) = message(&mut look(class.port, "no").await).await;
+    assert_eq!((kind, u16::from_be_bytes([why[0], why[1]])), (8, 4001));
+
+    let mut all = vec![first];
+    for _ in 1..MOST_VIEWERS {
+        let mut s = look(class.port, &class.key).await;
+        assert_eq!(message(&mut s).await.0, 2);
+        all.push(s);
+    }
+    assert_eq!(class.viewers(), MOST_VIEWERS);
+    let (kind, why) = message(&mut look(class.port, &class.key).await).await;
+    assert_eq!((kind, u16::from_be_bytes([why[0], why[1]])), (8, 4002));
+
+    // One leaves, so there is a seat again.
+    drop(all.pop());
+    for _ in 0..100 {
+        if class.viewers() < MOST_VIEWERS {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(message(&mut look(class.port, &class.key).await).await.0, 2);
+
+    // When the class ends, nobody can look any more.
+    let port = class.port;
+    drop(class);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+}
 
 #[test]
-fn d6_wall_finds_five_slanted_markers_within_2_percent_and_class_share_30_viewer_limit() {
-    // Render 5 synthetic slanted white screen markers into a 400x300 dark photo
-    let w = 400usize;
-    let h = 300usize;
-    let mut luma = vec![15u8; w * h];
-    let expected_centers = [
-        (80.0f32, 70.0f32),
-        (200.0, 75.0),
-        (320.0, 80.0),
-        (130.0, 210.0),
-        (270.0, 215.0),
-    ];
-    let slant = 8.0f32.to_radians();
-    let (c, s) = (slant.cos(), slant.sin());
-    for &(cx, cy) in &expected_centers {
-        for py in 0..h {
-            for px in 0..w {
-                let dx = px as f32 - cx;
-                let dy = py as f32 - cy;
-                let rx = dx * c + dy * s;
-                let ry = -dx * s + dy * c;
-                if rx.abs() <= 24.0 && ry.abs() <= 16.0 {
-                    luma[py * w + px] = 245;
-                }
-            }
-        }
-    }
-
-    let tiles = find_tiles(&WallPhoto {
-        width: w as u32,
-        height: h as u32,
-        luma,
-    });
-    assert_eq!(tiles.len(), 5);
-    for &(ecx, ecy) in &expected_centers {
-        let nx = ecx / w as f32;
-        let ny = ecy / h as f32;
-        let best_dist = tiles
-            .iter()
-            .map(|t| {
-                let tx = t.src.x + t.src.w * 0.5;
-                let ty = t.src.y + t.src.h * 0.5;
-                ((tx - nx).powi(2) + (ty - ny).powi(2)).sqrt()
-            })
-            .fold(f32::INFINITY, f32::min);
-        assert!(best_dist < 0.02, "marker center error {best_dist} >= 2%");
-    }
-
-    // Class share: up to 30 viewers, 5 fps above 6, 31st gets clear error message
-    let mut share = ClassShare::new();
-    let key = share.key().to_string();
-    assert!(share.join("bad-key", "v0").is_err());
-    for i in 1..=30 {
-        let count = share.join(&key, &format!("v{i}")).expect("join <= 30");
-        assert_eq!(count, i);
-        if i <= 6 {
-            assert_eq!(share.target_fps(), 30);
-        } else {
-            assert_eq!(share.target_fps(), 5);
-        }
-    }
-    let err31 = share.join(&key, "v31").expect_err("31st viewer rejected");
-    assert!(err31.contains("30"));
+fn large_classes_get_fewer_pictures() {
+    assert!(pace(6) > pace(7));
 }
 
 #[test]

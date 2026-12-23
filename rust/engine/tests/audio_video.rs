@@ -14,7 +14,6 @@ use yfph_engine::media::rtc::Frame;
 use yfph_engine::media::voice::{BLOCK_LEN, SAMPLE_RATE};
 use yfph_engine::media::voicefx::{Voice, VoiceFx};
 use yfph_engine::track::{HeadPose, Pose, Tracker};
-use yfph_engine::vcam::windows10::{select_windows_vcam_kind, WindowsVCamKind};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -260,22 +259,6 @@ fn v1_director_fixed_size_vanishing_source_and_autocut_rules() {
     assert_eq!(dir.active_source(), Some("cam1"));
     let f2 = dir.frame(t1 + Duration::from_secs(2));
     assert_eq!((f2.width, f2.height), (1280, 720));
-}
-
-#[test]
-fn v3_windows_build_selector_chooses_directshow_for_win10_and_mf_for_win11() {
-    assert_eq!(
-        select_windows_vcam_kind(19045),
-        WindowsVCamKind::Win10DirectShow
-    );
-    assert_eq!(
-        select_windows_vcam_kind(22000),
-        WindowsVCamKind::Win11MediaFoundation
-    );
-    assert_eq!(
-        select_windows_vcam_kind(26100),
-        WindowsVCamKind::Win11MediaFoundation
-    );
 }
 
 #[test]

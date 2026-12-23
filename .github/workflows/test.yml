@@ -26,7 +26,7 @@ jobs:
       - name: Install Linux dev libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libasound2-dev libpulse-dev libudev-dev libclang-dev libxtst-dev libxkbcommon-dev libpipewire-0.3-dev libspa-0.2-dev libv4l-dev libsecret-1-dev libayatana-appindicator3-dev
+          sudo apt-get install -y libgtk-3-dev libasound2-dev libpulse-dev libudev-dev libclang-dev libxtst-dev libxkbcommon-dev libpipewire-0.3-dev libspa-0.2-dev libv4l-dev libsecret-1-dev libayatana-appindicator3-dev xvfb xdotool pulseaudio
       - name: Flutter pub get
         run: flutter pub get
       - name: Dart format
@@ -59,6 +59,28 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libpulse-dev libudev-dev libclang-dev libxtst-dev libxkbcommon-dev libpipewire-0.3-dev libspa-0.2-dev libv4l-dev
+          sudo apt-get install -y libasound2-dev libpulse-dev libudev-dev libclang-dev libxtst-dev libxkbcommon-dev libpipewire-0.3-dev libspa-0.2-dev libv4l-dev xvfb xdotool pulseaudio
       - name: Test engine
         run: cargo test --manifest-path rust/Cargo.toml -p yfph_engine
+      - name: Camera for Windows
+        if: runner.os == 'Windows'
+        run: |
+          foreach ($arch in 'x64', 'Win32') {
+            cmake -S native/windows/vcam -B build/vcam/$arch -A $arch
+            cmake --build build/vcam/$arch --config Release
+            if ($LASTEXITCODE) { exit 1 }
+            & "build/vcam/$arch/Release/yfph_vcam_test.exe" "$pwd/build/vcam/$arch/Release/yfph_vcam.dll"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: Microphone for macOS
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S native/macos/vmic -B build/vmic -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/vmic
+          build/vmic/yfph_vmic_test
+          codesign --force --sign - build/vmic/yfph.driver
+          sudo cp -R build/vmic/yfph.driver /Library/Audio/Plug-Ins/HAL/
+          sudo chown -R root:wheel /Library/Audio/Plug-Ins/HAL/yfph.driver
+          sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod || sudo killall coreaudiod
+          sleep 8
+          system_profiler SPAudioDataType | tee /dev/stderr | grep -q "yfph Mic"

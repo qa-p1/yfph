@@ -1,3 +1,4 @@
+pub mod agenda;
 pub mod apps;
 pub mod avatar;
 pub mod cli;

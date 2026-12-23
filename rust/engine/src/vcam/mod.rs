@@ -1,9 +1,11 @@
-//! Cross-platform virtual camera output (`VCam` trait, `RecordingCam`, and OS backends) (M4).
+//! The camera that other apps can choose, and one for tests that only remembers.
 
+#[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "macos")]
 pub mod macos;
+#[cfg(target_os = "windows")]
 pub mod windows;
-pub mod windows10;
 
 use thiserror::Error;
 
@@ -29,6 +31,30 @@ pub trait VCam: Send {
     fn push(&mut self, p: &I420View<'_>) -> Result<(), VCamError>;
     fn used_by(&self) -> Option<String>;
     fn size(&self) -> (u32, u32);
+}
+
+fn check_size(expected: (u32, u32), p: &I420View<'_>) -> Result<(), VCamError> {
+    let got = (p.width, p.height);
+    if got == expected {
+        Ok(())
+    } else {
+        Err(VCamError::SizeMismatch { expected, got })
+    }
+}
+
+/// Adds a picture without the gaps at the ends of its rows.
+fn pack(p: &I420View<'_>, to: &mut Vec<u8>) {
+    let (w, h) = (p.width as usize, p.height as usize);
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    for (from, stride, w, h) in [
+        (p.y, p.y_stride, w, h),
+        (p.u, p.u_stride, cw, ch),
+        (p.v, p.v_stride, cw, ch),
+    ] {
+        from.chunks(stride)
+            .take(h)
+            .for_each(|row| to.extend_from_slice(&row[..w]));
+    }
 }
 
 /// Opens the native virtual camera backend for this operating system at fixed `(width, height)` & `fps`.
@@ -76,12 +102,7 @@ impl RecordingCam {
 
 impl VCam for RecordingCam {
     fn push(&mut self, p: &I420View<'_>) -> Result<(), VCamError> {
-        if (p.width, p.height) != self.size {
-            return Err(VCamError::SizeMismatch {
-                expected: self.size,
-                got: (p.width, p.height),
-            });
-        }
+        check_size(self.size, p)?;
         self.pushed_frames += 1;
         self.observed_sizes.push((p.width, p.height));
         self.last_luma_checksum = p.y.iter().fold(0u64, |acc, &b| acc.wrapping_add(b as u64));

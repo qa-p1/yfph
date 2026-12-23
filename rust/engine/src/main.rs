@@ -196,10 +196,11 @@ fn run_check() {
             "mic" => "vmic",
             other => other,
         };
-        let status = match item.state() {
+        let (state, why) = item.look();
+        let status = match state {
             yfph_core::model::SetupState::Ok => "ok".to_owned(),
-            yfph_core::model::SetupState::Needed => format!("needs setup ({})", item.why()),
-            yfph_core::model::SetupState::Broken => format!("broken ({})", item.why()),
+            yfph_core::model::SetupState::Needed => format!("needs setup ({why})"),
+            yfph_core::model::SetupState::Broken => format!("broken ({why})"),
         };
         println!("{key}: {status}");
     }

@@ -197,6 +197,9 @@ fn parts(got: &Shared) -> Parts {
             drop(g);
             Ok(Extra {
                 source: ScreenSource::Display("extra".into()),
+                others: Vec::new(),
+                size: (1_000, 600),
+                put: Arc::new(|_, _| {}),
                 keep: Box::new(OneExtra(Arc::clone(&f))),
             })
         }),

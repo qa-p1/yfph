@@ -35,6 +35,11 @@ tokio = { version = "1", features = ["full"] }
 yfph_core = { path = "../core" }
 rten = "0.28"
 rten-tensor = "0.28"
+ureq = "3"
+arboard = { version = "3.7", features = ["wayland-data-control"] }
+dirs = "7.0.0"
+chrono = "0.4.46"
+chrono-tz = "0.10.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"
@@ -74,11 +79,16 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
     "Win32_Media_Audio_Endpoints",
+    "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
     "Win32_System_Performance",
+    "Win32_System_Pipes",
     "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_Shutdown",

@@ -41,7 +41,7 @@ when it was tried and works.
 - **Devices needed:** Windows PC (Secure Boot on + VB-CABLE), macOS 13+ Mac, and Linux PC with PulseAudio/PipeWire.
 - **Steps:**
   - Linux: Run `cargo run --example vmic_proof` and record `yfph Mic` in Chrome, Zoom, and Discord.
-  - macOS: Build `native/macos/vmic` (`yfph.driver`), run `install.sh` (without rebooting), run `vmic_proof`, record `yfph Mic`, then run `uninstall.sh` and verify removal without rebooting.
+  - macOS: Set up yfph Mic in the app (without rebooting), run `vmic_proof`, record `yfph Mic`, then undo the setup and see that it is gone without rebooting.
   - Windows: Install VB-CABLE (and optionally test VirtualDrivers Virtual-Audio-Driver with Secure Boot enabled), run `vmic_proof`, and record `CABLE Output` in Chrome, Zoom, and Discord.
 - **Expected:** Clean 440 Hz tone recorded with push-to-recording delay under 40 ms and no clicks; modules/driver remove cleanly without reboot.
 - **Where to look if it fails:** `native/macos/vmic/yfph_audio_driver.c`, `rust/engine/src/vmic/{windows,macos,linux}.rs`, `rust/engine/src/setup/vmic.rs`.
