@@ -35,8 +35,6 @@ jobs:
         run: dart run tool/check_imports.dart
       - name: Flutter analyze
         run: flutter analyze
-      - name: Flutter test
-        run: flutter test
       - name: yf_kit check
         run: dart run packages/yf_kit/tool/kit.dart check
       - name: Rust format
@@ -45,6 +43,8 @@ jobs:
         run: cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
       - name: Rust test
         run: cargo test --manifest-path rust/Cargo.toml
+      - name: Flutter test
+        run: flutter test
 
   engine:
     strategy:

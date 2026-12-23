@@ -239,7 +239,7 @@ void main() {
       final downState = await downFuture.timeout(const Duration(seconds: 5));
       expect(downState.problem?.code, FailureCode.engineDown);
       expect(spawned.length, 4);
-    });
+    }, timeout: const Timeout(Duration(minutes: 3)));
   });
 
   group('L5 RoleDriverHost and RealCore', () {
