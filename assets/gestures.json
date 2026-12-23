@@ -1,0 +1,20 @@
+{
+  "windows": {
+    "switch_next": [226, 43],
+    "switch_prev": [226, 225, 43],
+    "all_windows": [227, 43],
+    "show_desktop": [227, 7]
+  },
+  "macos": {
+    "switch_next": [227, 43],
+    "switch_prev": [227, 225, 43],
+    "all_windows": [224, 82],
+    "show_desktop": [227, 68]
+  },
+  "linux": {
+    "switch_next": [226, 43],
+    "switch_prev": [226, 225, 43],
+    "all_windows": [227],
+    "show_desktop": [227, 7]
+  }
+}
