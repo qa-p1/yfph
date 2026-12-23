@@ -83,14 +83,14 @@ impl DeckActionHost for SystemDeckHost {
             let pct = format!("{}%", (clamped * 100.0).round() as u32);
             let _ = Command::new("pactl")
                 .args(["set-sink-volume", "@DEFAULT_SINK@", &pct])
-                .status();
+                .spawn();
         }
         #[cfg(target_os = "macos")]
         {
             let pct = (clamped * 100.0).round() as u32;
             let _ = Command::new("osascript")
                 .args(["-e", &format!("set volume output volume {pct}")])
-                .status();
+                .spawn();
         }
         Ok(())
     }
