@@ -11,6 +11,8 @@ the spec's platform tables.
 - **2026-12-22 (CI / Android):** `permission_handler_android` (from `permission_handler ^13.1.1`)
   requires `compileSdk = 37` (`android/app/build.gradle.kts`), higher than Flutter 3.50.4's default
   `compileSdkVersion` (36). Setting `compileSdk = 37` keeps `minSdk = 24` and `targetSdk` intact.
+  AGP exposes SDK 37 as `"android-37.0"`, which breaks cargokit's `substring(8) as int` in
+  `rust_builder/cargokit/gradle/plugin.gradle:173`; patched to split on `.` before casting to `int`.
 - **2026-12-22 (CI / iOS & macOS):** `device_info_plus ^13.3.0` references `NSProcessInfo.isiOSAppOnVision`
   which requires Xcode 26.1+ (iOS 26 SDK). GitHub Actions `macos-15` defaults to Xcode 16.4 and suffers
   runner queue starvation; `macos-latest` resolves to macOS 26 with Xcode 26.5 as default.
