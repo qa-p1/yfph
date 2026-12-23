@@ -72,7 +72,7 @@ void main() {
     await t.ensureVisible(find.text('Help and fixes'));
     await t.tap(find.text('Help and fixes'));
     await t.pumpAndSettle();
-    expect(find.text('Run setup check'), findsWidgets);
+    expect(find.text('Fix it for me'), findsWidgets);
   });
 
   testWidgets('S10 Settings generates light and dark shots', (t) async {

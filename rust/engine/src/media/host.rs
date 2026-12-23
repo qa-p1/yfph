@@ -17,6 +17,7 @@ use yfph_core::model::{AppFailure, DeviceId, FailureCode, JsonMap, RoleId, RoleR
 use crate::gamepad::{Pad, PadSession, PadState};
 use crate::media::cam_out::{CamOut, CamPlan, CamReport, CamWish, OpenCam};
 use crate::media::director::{Pip, PipCorner};
+use crate::media::ear::{chirp, find, Ear, EarWish};
 use crate::media::fx::CameraLook;
 use crate::media::loopback::Loopback;
 use crate::media::mic_out::{MicOut, MicReport, OpenMic};
@@ -43,6 +44,8 @@ pub struct Parts {
     pub pad: OpenPad,
     pub mic_used_by: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     pub models: PathBuf,
+    /// Folders with backgrounds: those of the app, then the person's own.
+    pub backgrounds: Vec<PathBuf>,
     pub sounds: PathBuf,
     pub peer: PeerOptions,
 }
@@ -82,7 +85,7 @@ impl Slot {
 }
 
 struct SoundOut {
-    to: Arc<Mutex<HashMap<DeviceId, SoundSender>>>,
+    to: Arc<Mutex<HashMap<DeviceId, Ear>>>,
     /// Whether this computer's own speakers are silent meanwhile.
     quiet: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
@@ -136,11 +139,9 @@ impl CamReport for Report {
 
     fn cut_to(&self, id: &str) {
         let Some(h) = self.0.upgrade() else { return };
-        if let Some(first) = h.live(RoleId::Camera).first() {
-            let mut m = JsonMap::new();
-            m.insert("active".to_owned(), Value::String(id.to_owned()));
-            self.1.change(first, RoleId::Camera, m);
-        }
+        let mut m = JsonMap::new();
+        m.insert("active".to_owned(), Value::String(id.to_owned()));
+        h.direct(&m);
     }
 
     fn notice(&self, text: String) {
@@ -170,6 +171,7 @@ impl MediaHost {
                 cam: CamOut::start(
                     Arc::clone(&parts.cam),
                     parts.models.clone(),
+                    parts.backgrounds.clone(),
                     Arc::clone(&report) as Arc<dyn CamReport>,
                 ),
                 mic: MicOut::start(Arc::clone(&parts.mic), report),
@@ -204,8 +206,15 @@ impl MediaHost {
         &self.mic
     }
 
-    pub fn watch_previews(&self, ids: HashSet<DeviceId>) {
-        self.cam.watch(ids);
+    /// Changes what all cameras share: which one is shown, the small picture, cuts and fades.
+    pub fn direct(&self, patch: &JsonMap) {
+        for id in self.live(RoleId::Camera) {
+            self.out.change(&id, RoleId::Camera, patch.clone());
+        }
+    }
+
+    pub fn watch_previews(&self, who: &str, ids: HashSet<DeviceId>) {
+        self.cam.watch(who, ids);
     }
 
     /// Phones whose `role` is on or on its way.
@@ -277,7 +286,18 @@ impl MediaHost {
                     .is_some_and(|s| s.run == RoleRun::On)
             };
             if let (Some(s), false) = (on(RoleId::PcSound), was(RoleId::PcSound)) {
-                self.send_sound(id, flag(&s.settings, "mute_pc", true));
+                self.send_sound(
+                    id,
+                    flag(&s.settings, "mute_pc", true),
+                    EarWish::of(&s.settings),
+                );
+            } else if let Some(s) = on(RoleId::PcSound) {
+                if let Some(to) = self.ears() {
+                    let mut g = to.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(e) = g.get_mut(id) {
+                        e.set(EarWish::of(&s.settings));
+                    }
+                }
             }
             let hear = |s: &RoleStatus| flag(&s.settings, "monitor", false);
             let now = on(RoleId::Mic).is_some_and(hear);
@@ -565,7 +585,11 @@ impl MediaHost {
         self.lock().slots.remove(&(id.clone(), stream.to_owned()));
     }
 
-    fn send_sound(&self, id: &DeviceId, quiet: bool) {
+    fn ears(&self) -> Option<Arc<Mutex<HashMap<DeviceId, Ear>>>> {
+        self.lock().sound_out.as_ref().map(|o| Arc::clone(&o.to))
+    }
+
+    fn send_sound(&self, id: &DeviceId, quiet: bool, wish: EarWish) {
         let who = id.clone();
         self.give(
             id,
@@ -576,8 +600,8 @@ impl MediaHost {
                 let Ok(sender) = SoundSender::new(Arc::clone(&s.peer), 160_000) else {
                     return;
                 };
-                let running = me.lock().sound_out.as_ref().map(|o| Arc::clone(&o.to));
-                if let Some(to) = running {
+                let sender = Ear::new(sender, wish);
+                if let Some(to) = me.ears() {
                     to.lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .insert(who, sender);
@@ -590,7 +614,7 @@ impl MediaHost {
     }
 
     /// Takes this computer's sound and gives it to every listening phone.
-    fn capture(&self, to: Arc<Mutex<HashMap<DeviceId, SoundSender>>>, quiet: bool) {
+    fn capture(&self, to: Arc<Mutex<HashMap<DeviceId, Ear>>>, quiet: bool) {
         let stop = Arc::new(AtomicBool::new(false));
         let quiet = Arc::new(AtomicBool::new(quiet));
         self.lock().sound_out = Some(SoundOut {
@@ -605,6 +629,60 @@ impl MediaHost {
         if let Err(e) = spawned {
             log::warn!("no thread for the computer's sound: {e}");
         }
+    }
+
+    /// Lets every phone play a tone in turn while one of them listens, and gives the phones that
+    /// are early a wait. Takes about two seconds for each phone; call it from a thread.
+    pub fn line_up(&self, listener: &DeviceId) -> Result<usize, AppFailure> {
+        let no = |s: &str| AppFailure::new(FailureCode::NotSupported, s, None);
+        let to = self
+            .ears()
+            .ok_or_else(|| no("Turn on at least two phones as speakers."))?;
+        let with = |f: &mut dyn FnMut(&DeviceId, &mut Ear)| {
+            let mut g = to.lock().unwrap_or_else(|e| e.into_inner());
+            for (id, e) in g.iter_mut() {
+                f(id, e);
+            }
+        };
+        let mut phones = Vec::new();
+        with(&mut |id, e| {
+            phones.push(id.clone());
+            e.test(Some(Vec::new()));
+        });
+        if phones.len() < 2 {
+            with(&mut |_, e| e.test(None));
+            return Err(no("Turn on at least two phones as speakers."));
+        }
+        let tone = chirp();
+        let mut heard = Vec::new();
+        for p in &phones {
+            std::thread::sleep(Duration::from_millis(150));
+            with(&mut |id, e| {
+                if id == p {
+                    e.test(Some(tone.clone()));
+                }
+            });
+            let Some(rec) = self.mic.record(listener, Duration::from_millis(1_600)) else {
+                with(&mut |_, e| e.test(None));
+                return Err(no("Turn on the mic of this phone, so that it can listen."));
+            };
+            if let Some(at) = find(&rec, &tone) {
+                heard.push((p.clone(), at as f64 / 48.0));
+            }
+        }
+        with(&mut |_, e| e.test(None));
+        if heard.len() < 2 {
+            return Err(no(
+                "The phones were too quiet to hear. Turn them up and try again.",
+            ));
+        }
+        let last = heard.iter().map(|h| h.1).fold(0.0, f64::max);
+        for (id, ms) in &heard {
+            let mut m = JsonMap::new();
+            m.insert("delay_ms".to_owned(), Value::from((last - ms).round()));
+            self.out.change(id, RoleId::PcSound, m);
+        }
+        Ok(heard.len())
     }
 
     fn hear_me(&self, id: &DeviceId, on: bool) {
@@ -906,7 +984,7 @@ fn pad_loop(
 fn sound_loop(
     open: &OpenLoopback,
     host: &Weak<MediaHost>,
-    to: &Mutex<HashMap<DeviceId, SoundSender>>,
+    to: &Mutex<HashMap<DeviceId, Ear>>,
     quiet: &AtomicBool,
     stop: &AtomicBool,
 ) {
@@ -945,6 +1023,7 @@ fn sound_loop(
             }
         }
         let mut empty = 0;
+        let (mut quiet_ms, mut quiet_from) = (0, Instant::now());
         // Another choice about the speakers closes this one first, then opens it anew.
         while !stopped() && quiet.load(Ordering::Relaxed) == q {
             let n = from.read_stereo_48k(&mut buf);
@@ -955,16 +1034,28 @@ fn sound_loop(
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(5));
+                // Phones hear silence too, or their sound would jump when it starts again.
+                quiet_ms += quiet_from.elapsed().as_millis() as u64;
+                quiet_from = Instant::now();
+                while quiet_ms >= 10 {
+                    quiet_ms -= 10;
+                    let mut g = to.lock().unwrap_or_else(|e| e.into_inner());
+                    for e in g.values_mut() {
+                        e.push(&[0.0; 960]);
+                    }
+                }
                 continue;
             }
             empty = 0;
+            quiet_ms = 0;
+            quiet_from = Instant::now();
             for s in buf[..n].chunks(2) {
                 loud.0 = loud.0.max(s[0].abs());
                 loud.1 = loud.1.max(s.get(1).copied().unwrap_or(0.0).abs());
             }
             let mut g = to.lock().unwrap_or_else(|e| e.into_inner());
             for s in g.values_mut() {
-                let _ = s.push(&buf[..n]);
+                s.push(&buf[..n]);
             }
             drop(g);
             if shown.elapsed() > Duration::from_millis(60) {

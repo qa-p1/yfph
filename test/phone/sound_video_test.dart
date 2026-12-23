@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/prompter.dart';
@@ -67,6 +68,10 @@ void main() {
       expect(find.text('Stop all sounds'), findsOneWidget);
 
       // Sound screen warns about headphones when mic + phone speaker are live.
+      for (final r in [RoleId.mic, RoleId.pcSound]) {
+        await core.run(StartRole(core.now.me.id, r, const {}));
+      }
+      await t.pump(const Duration(milliseconds: 10));
       await pumpScreen(t, const SoundScreen(), core: core, size: const Size(320, 568), text: 1.6);
       expect(find.text('Use headphones to stop echo'), findsOneWidget);
 
@@ -109,7 +114,7 @@ void main() {
 
     await shoot(t, 'Voice', const VoiceScreen(), core: core, darkOnly: true);
     await shoot(t, 'Soundboard', const SoundboardScreen(), core: core, darkOnly: true);
-    await shoot(t, 'Sound', const SoundScreen(headphonesConnected: true), core: core);
+    await shoot(t, 'Sound', const SoundScreen(), core: core);
     await shoot(t, 'Multicam', const MulticamScreen(), core: core, darkOnly: true);
     await shoot(t, 'Prompter', const PrompterScreen(), core: core, darkOnly: true);
     await shoot(t, 'Avatar', const AvatarScreen(), core: core, darkOnly: true);

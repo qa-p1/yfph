@@ -71,7 +71,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       _brightness(null);
     }
     _dimTimer = Timer(widget.dimTimeout, () {
-      if (!mounted || !_live) return;
+      if (!mounted || !_live || !ref.keptNow('dim_in_use', true)) return;
       setState(() => _dimmed = true);
       _brightness(0.01);
     });

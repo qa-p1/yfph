@@ -45,6 +45,7 @@ pub fn system_parts() -> Parts {
         pad: Arc::new(system_pad),
         mic_used_by: Arc::new(crate::vmic::used_by),
         models: assets.join("models"),
+        backgrounds: vec![assets.join("backgrounds")],
         sounds: assets.join("sounds"),
         peer: PeerOptions::default(),
     }

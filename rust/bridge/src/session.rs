@@ -351,6 +351,13 @@ async fn run_phone_loop(
 
     // Push initial CoreState immediately upon start.
     emit_state(&sink, &initial_core);
+    hub.set_prefer(prefer(&initial_core.settings));
+    {
+        let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+        for t in hub.trust_store().list() {
+            keep_trying(&hub, &mut guard, &t.id);
+        }
+    }
 
     let mut role_tick = tokio::time::interval(ROLE_TICK_INTERVAL);
     role_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -475,6 +482,28 @@ async fn handle_phone_command(
                 .await
                 .map_err(AppFailure::from)?;
             mark_connected(hub, state, sink, &peer_id);
+            Ok(())
+        }
+        Command::Seen { devices } => {
+            for d in devices {
+                let Some(mut t) = hub.trust_store().get(&d.id) else {
+                    continue;
+                };
+                let known = d.addresses.iter().all(|a| t.last_addresses.contains(a));
+                if !known || t.port != d.port {
+                    // A computer gets a new address now and then. The new ones are tried first.
+                    let old = std::mem::take(&mut t.last_addresses);
+                    t.last_addresses = d.addresses;
+                    t.last_addresses.extend(old);
+                    let mut once = HashSet::new();
+                    t.last_addresses.retain(|a| once.insert(a.clone()));
+                    t.last_addresses.truncate(8);
+                    t.port = d.port;
+                    hub.trust_store().add(t);
+                }
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                keep_trying(hub, &mut guard, &d.id);
+            }
             Ok(())
         }
         Command::UseDevice { id } => {
@@ -677,6 +706,7 @@ async fn handle_phone_command(
                 emit_state(sink, &guard.core);
                 guard.core.settings.clone()
             };
+            hub.set_prefer(prefer(&merged));
             write_json_atomic(dir, SETTINGS_FILE, &merged).map_err(AppFailure::from)?;
             Ok(())
         }
@@ -741,22 +771,7 @@ fn handle_phone_hub_event(
                 let actions = guard.roles.on_link_lost(&dev_id);
                 sync_state(hub, &mut guard, sink);
 
-                if let Some(trusted) = hub.trust_store().get(&dev_id) {
-                    if !trusted.last_addresses.is_empty() {
-                        if let Some(reconn) = guard.reconnectors.get(&dev_id) {
-                            reconn.kick();
-                        } else {
-                            let hub_c = Arc::clone(hub);
-                            let id = dev_id.clone();
-                            let reconn = Reconnector::start(move || {
-                                let hub_c = Arc::clone(&hub_c);
-                                let id = id.clone();
-                                async move { hub_c.connect(&id).await.is_ok() }
-                            });
-                            guard.reconnectors.insert(dev_id.clone(), reconn);
-                        }
-                    }
-                }
+                keep_trying(hub, &mut guard, &dev_id);
                 actions
             };
             dispatch_actions(hub, sink, actions);
@@ -989,6 +1004,40 @@ fn role_peer(st: &PhoneState, id: &DeviceId) -> Result<DeviceId, AppFailure> {
         return Ok(id.clone());
     }
     active_connected(st).ok_or_else(|| AppFailure::of(FailureCode::LinkLost))
+}
+
+/// Connects to a known computer as soon as it can be reached, unless the person does not want that.
+fn keep_trying(hub: &Arc<Hub>, guard: &mut PhoneState, id: &DeviceId) {
+    let wanted = guard
+        .core
+        .settings
+        .get("reconnect")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    if !wanted || guard.connected.contains(id) {
+        return;
+    }
+    if hub
+        .trust_store()
+        .get(id)
+        .is_none_or(|t| t.last_addresses.is_empty())
+    {
+        return;
+    }
+    if let Some(r) = guard.reconnectors.get(id) {
+        r.kick();
+        return;
+    }
+    let (hub, dev) = (Arc::clone(hub), id.clone());
+    let r = Reconnector::start(move || {
+        let (hub, id) = (Arc::clone(&hub), dev.clone());
+        async move { hub.connect(&id).await.is_ok() }
+    });
+    guard.reconnectors.insert(id.clone(), r);
+}
+
+fn prefer(settings: &JsonMap) -> yfph_core::hub::Prefer {
+    yfph_core::hub::Prefer::from_setting(settings.get("prefer").and_then(|v| v.as_str()))
 }
 
 /// Sends what goes to the computer, and tells the app what to do with its own hardware:

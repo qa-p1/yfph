@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:app_settings/app_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,6 +35,7 @@ class PairScreen extends ConsumerStatefulWidget {
 class _PairScreenState extends ConsumerState<PairScreen> {
   late PairTab _tab = widget.initialTab;
   bool _busy = false;
+  bool _asking = false;
   bool _pairedSuccess = false;
   bool _timedOutSearch = false;
   AppFailure? _failure;
@@ -75,7 +77,20 @@ class _PairScreenState extends ConsumerState<PairScreen> {
   }
 
   Future<void> _submitLink(String link) async {
-    if (_busy) return;
+    if (_busy || _asking) return;
+    final name = _nameIn(link);
+    // A code that is not from yfph goes on, to be refused with the reason.
+    if (name != null && ref.keptNow('ask_new', true)) {
+      _asking = true;
+      final yes = await ask(
+        context,
+        title: 'Connect to $name?',
+        detail: 'It can then use what you switch on here: camera, mic, mouse and more.',
+        yes: 'Connect',
+      );
+      _asking = false;
+      if (!yes || !mounted) return;
+    }
     setState(() {
       _busy = true;
       _failure = null;
@@ -89,6 +104,20 @@ class _PairScreenState extends ConsumerState<PairScreen> {
       if (mounted) setState(() => _failure = AppFailure.of(FailureCode.unknown));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The computer's name, which its code carries.
+  static String? _nameIn(String link) {
+    final at = link.indexOf('#p=');
+    if (at < 0) return null;
+    try {
+      final v = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(link.substring(at + 3)))),
+      );
+      return v is Map ? v['n'] as String? : null;
+    } on FormatException {
+      return null;
     }
   }
 

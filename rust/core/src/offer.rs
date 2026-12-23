@@ -193,6 +193,37 @@ pub fn local_addrs() -> Vec<IpAddr> {
     select_addrs(candidates)
 }
 
+/// The networks (first three numbers) of cables that share a connection between phone and computer.
+pub fn cable_nets() -> Vec<[u8; 3]> {
+    let usb = |n: &str| {
+        ["rndis", "usb", "ncm", "ecm", "eem"]
+            .iter()
+            .any(|p| n.starts_with(p))
+    };
+    if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| match i.ip() {
+            IpAddr::V4(v) => {
+                let [a, b, c, _] = v.octets();
+                (usb(&i.name) || [a, b, c] == [172, 20, 10]).then_some([a, b, c])
+            }
+            IpAddr::V6(_) => None,
+        })
+        .collect()
+}
+
+/// Whether an address is on the other end of a cable.
+pub fn over_cable(ip: IpAddr, nets: &[[u8; 3]]) -> bool {
+    match ip {
+        IpAddr::V4(v) => {
+            let [a, b, c, _] = v.octets();
+            v.is_loopback() || nets.contains(&[a, b, c])
+        }
+        IpAddr::V6(v) => v.is_loopback(),
+    }
+}
+
 /// Filters, deduplicates, prioritizes (private networks first), and caps addresses to 6.
 pub fn select_addrs(candidates: impl IntoIterator<Item = IpAddr>) -> Vec<IpAddr> {
     let mut seen = HashSet::new();

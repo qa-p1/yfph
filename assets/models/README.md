@@ -1,9 +1,18 @@
-# On-Device Models (M5, V4, T1)
+# Vision models
 
-Large ML models are downloaded on demand only when the user taps Download inside yfph (never in the
-background, never automatically).
+They run on the computer, inside the engine (`rust/engine/src/vision`), with the `rten` library.
+Nothing is sent anywhere. All are MediaPipe models by Google under the Apache License 2.0.
 
-- **Selfie segmenter (M5):** MediaPipe `selfie_segmenter_landscape` (256x144 ONNX, Apache 2.0) —
-  when absent, yfph uses its built-in zero-download real-time portrait segmenter.
-- **Face / hand / pose landmarks (V4):** MediaPipe Landmarker models (Apache 2.0).
-- **Speech recognition (T1):** Sherpa-ONNX streaming Zipformer / Whisper tiny models (Apache 2.0 / MIT).
+| File | What it finds | Input | Taken from |
+| --- | --- | --- | --- |
+| `person.onnx` | the person, for blur, new backgrounds and green screen | 256 × 256 | huggingface.co/onnx-community/mediapipe_selfie_segmentation |
+| `person_wide.onnx` | the same, for wide pictures | 256 × 144 | huggingface.co/onnx-community/mediapipe_selfie_segmentation_landscape |
+| `face.onnx` | where faces are | 128 × 128 | `face_landmarker.task` from storage.googleapis.com/mediapipe-models |
+| `face_points.onnx` | 478 points of a face | 256 × 256 | the same file |
+| `face_moves.onnx` | 52 movements, like blink or smile | 146 points | the same file |
+| `palm.onnx` | where hands are | 192 × 192 | huggingface.co/opencv/palm_detection_mediapipe |
+| `hand_points.onnx` | 21 points of a hand | 224 × 224 | huggingface.co/opencv/handpose_estimation_mediapipe |
+| `body_points.onnx` | 33 points of a body | 256 × 256 | huggingface.co/opencv/pose_estimation_mediapipe |
+
+The three from `face_landmarker.task` were turned from TFLite into ONNX with `tf2onnx`; the numbers
+in them are unchanged. When a file is missing, the engine says so once and leaves that effect out.

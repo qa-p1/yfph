@@ -1,8 +1,9 @@
 //! Desktop audio loopback capture (48 kHz stereo) and crash-safe speaker mute restoration (A3).
 
+#[cfg(any(test, target_os = "windows", target_os = "macos"))]
+pub mod device;
+#[cfg(target_os = "linux")]
 pub mod linux;
-pub mod macos;
-pub mod windows;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,15 +24,69 @@ pub trait Loopback: Send {
     }
 }
 
+static STATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Where to remember that the speakers were silenced. Puts right what a crash left behind.
+pub fn prepare(data_dir: &Path) {
+    let _ = STATE.set(data_dir.to_path_buf());
+    let guard = SpeakerMuteGuard::new(data_dir);
+    // Sound tools can take a moment, and nothing waits for this.
+    std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        linux::tidy();
+        if let Some((_, muted)) = guard.take_pending_restore() {
+            let _ = crate::apps::audio::set_muted(muted);
+        }
+    });
+}
+
+/// Keeps the speakers of this computer silent. Windows and macOS record what is played before
+/// their mute takes it away.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+struct Muted;
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+impl Muted {
+    fn start() -> Self {
+        use crate::apps::audio;
+        if let (Some(dir), Ok((volume, muted))) = (STATE.get(), audio::volume()) {
+            let _ = SpeakerMuteGuard::new(dir).record_before_mute(f64::from(volume), muted);
+        }
+        let _ = audio::set_muted(true);
+        Self
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+impl Drop for Muted {
+    fn drop(&mut self) {
+        let before = STATE
+            .get()
+            .and_then(|d| SpeakerMuteGuard::new(d).take_pending_restore());
+        let _ = crate::apps::audio::set_muted(before.is_some_and(|b| b.1));
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+struct Quiet(device::DeviceLoopback, #[allow(dead_code)] Option<Muted>);
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+impl Loopback for Quiet {
+    fn read_stereo_48k(&mut self, out: &mut [f32]) -> usize {
+        self.0.read_stereo_48k(out)
+    }
+
+    fn ended(&self) -> bool {
+        self.0.ended()
+    }
+}
+
 /// Opens this computer's sound. With `quiet`, its own speakers stay silent meanwhile.
 pub fn system_loopback(quiet: bool) -> Result<Box<dyn Loopback>, MediaError> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
-        windows::WindowsLoopback::open(quiet).map(|v| Box::new(v) as Box<dyn Loopback>)
-    }
-    #[cfg(target_os = "macos")]
-    {
-        macos::MacOsLoopback::open(quiet).map(|v| Box::new(v) as Box<dyn Loopback>)
+        let l = device::DeviceLoopback::open()?;
+        Ok(Box::new(Quiet(l, quiet.then(Muted::start))))
     }
     #[cfg(target_os = "linux")]
     {

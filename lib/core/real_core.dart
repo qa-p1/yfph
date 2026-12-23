@@ -127,6 +127,12 @@ class RealCore implements CoreApi, RtcWire {
     _discoverySub = disc.listen((found) {
       if (!_disposed) {
         _emitState(_state.copyWith(found: found));
+        // A known computer may be back, or have a new address.
+        unawaited(
+          _transport
+              .send(jsonEncode({'t': 'device.seen', 'devices': found}))
+              .catchError((Object _) {}),
+        );
       }
     });
   }

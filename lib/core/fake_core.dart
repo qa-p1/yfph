@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
+import 'package:yfph/core/fake_answers.dart';
 import 'package:yfph/core/models.dart';
 
 /// In-memory [CoreApi] holding the prototype's story for tests, screenshots, and `YFPH_FAKE=1`.
@@ -27,7 +28,7 @@ class FakeCore implements CoreApi {
   final List<InputEvent> recordedInputs = [];
 
   /// What the other side answers, by topic. Tests add their own.
-  final Map<String, Map<String, Object?> Function(Map<String, Object?> v)> answers = {};
+  final Map<String, Answer> answers = fakeAnswers();
 
   final _stateController = StreamController<CoreState>.broadcast();
   final _eventController = StreamController<CoreEvent>.broadcast();
@@ -696,6 +697,21 @@ class FakeCore implements CoreApi {
       case SaveSettings(:final map):
         emitState(_state.copyWith(settings: {..._state.settings, ...map}));
       case Tell(:final topic, :final v, :final to):
+        if (topic == 'director') {
+          emitState(
+            _state.copyWith(
+              roles: {
+                for (final e in _state.roles.entries)
+                  e.key: {
+                    for (final r in e.value.entries)
+                      r.key: r.key == RoleId.camera
+                          ? r.value.copyWith(settings: {...r.value.settings, ...v}..remove('q'))
+                          : r.value,
+                  },
+              },
+            ),
+          );
+        }
         final answer = answers[topic]?.call(v);
         if (answer != null) {
           emitEvent(

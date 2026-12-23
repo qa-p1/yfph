@@ -105,7 +105,13 @@ class PhoneMedia with WidgetsBindingObserver {
       await core.reportPhoneHealth(battery: level, charging: charging, hot: hot);
     }
     final before = _care.current;
-    final care = _care.level(level, charging, hot);
+    final set = core.now.settings;
+    // Someone who switched the care off gets full quality until the phone itself gives up.
+    final care = _care.level(
+      set['save_battery'] == false ? 100 : level,
+      charging,
+      hot && set['cool_when_hot'] != false,
+    );
     if (care == before) return;
     careNotice.value = care.notice;
     // The choice in the settings stays; only what the camera does now changes.

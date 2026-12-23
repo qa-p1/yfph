@@ -73,7 +73,7 @@ struct Shared {
     plan: Mutex<CamPlan>,
     sources: Mutex<HashMap<DeviceId, watch::Receiver<Option<Shot>>>>,
     levels: Mutex<HashMap<DeviceId, f32>>,
-    watched: Mutex<HashSet<DeviceId>>,
+    watched: Mutex<HashMap<String, HashSet<DeviceId>>>,
     wake: Notify,
     stop: AtomicBool,
 }
@@ -93,12 +93,17 @@ const STILL_EVERY: Duration = Duration::from_millis(200);
 const PREVIEW_EVERY: Duration = Duration::from_millis(66);
 
 impl CamOut {
-    pub fn start(open: OpenCam, models: PathBuf, report: Arc<dyn CamReport>) -> Self {
+    pub fn start(
+        open: OpenCam,
+        models: PathBuf,
+        backgrounds: Vec<PathBuf>,
+        report: Arc<dyn CamReport>,
+    ) -> Self {
         let shared = Arc::new(Shared {
             plan: Mutex::new(CamPlan::default()),
             sources: Mutex::new(HashMap::new()),
             levels: Mutex::new(HashMap::new()),
-            watched: Mutex::new(HashSet::new()),
+            watched: Mutex::new(HashMap::new()),
             wake: Notify::new(),
             stop: AtomicBool::new(false),
         });
@@ -121,6 +126,7 @@ impl CamOut {
                     director: None,
                     looks: HashMap::new(),
                     models,
+                    backgrounds,
                     previews: HashMap::new(),
                 }
                 .run();
@@ -161,9 +167,14 @@ impl CamOut {
         lock(&self.shared.levels).insert(id.clone(), rms);
     }
 
-    /// Windows that show a preview right now.
-    pub fn watch(&self, ids: HashSet<DeviceId>) {
-        *lock(&self.shared.watched) = ids;
+    /// Who shows which previews right now. Every window and page has its own list.
+    pub fn watch(&self, who: &str, ids: HashSet<DeviceId>) {
+        let mut g = lock(&self.shared.watched);
+        if ids.is_empty() {
+            g.remove(who);
+        } else {
+            g.insert(who.to_owned(), ids);
+        }
     }
 
     /// The finished picture, for recording and streaming.
@@ -194,6 +205,7 @@ struct Run {
     director: Option<Director>,
     looks: HashMap<DeviceId, Fx>,
     models: PathBuf,
+    backgrounds: Vec<PathBuf>,
     previews: HashMap<DeviceId, Instant>,
 }
 
@@ -310,7 +322,7 @@ impl Run {
         }
         if !wish.look.is_off() {
             if !self.looks.contains_key(id) {
-                match Fx::new(&self.models) {
+                match Fx::new(&self.models, &self.backgrounds) {
                     Ok(fx) => {
                         self.looks.insert(id.clone(), fx);
                     }
@@ -365,7 +377,7 @@ impl Run {
     }
 
     fn preview(&mut self, id: &DeviceId, f: &Frame, now: Instant) {
-        if !lock(&self.shared.watched).contains(id) {
+        if !lock(&self.shared.watched).values().any(|w| w.contains(id)) {
             return;
         }
         if self

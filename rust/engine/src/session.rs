@@ -24,7 +24,7 @@ use yfph_core::roles::{RoleAction, RoleManager};
 use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
-use crate::features::{files, pc, sound, Feature, Features, Talk};
+use crate::features::{files, look, pc, sound, Feature, Features, Talk};
 use crate::input::{is_input_role, system_input, InputSink, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
 use crate::setup::{all_setups, Setup};
@@ -270,10 +270,14 @@ impl Session {
         let (quit_tx, _) = watch::channel(false);
 
         let is_computer = me_info.kind.is_computer();
+        if parts.is_some() {
+            crate::media::loopback::prepare(&cfg.dir);
+        }
         let sounds_dir = parts.as_ref().map(|p| p.sounds.clone());
         let (from_media, from_media_rx) = mpsc::unbounded_channel();
         let (to_media, to_media_rx) = mpsc::unbounded_channel();
-        let media = parts.map(|p| {
+        let media = parts.map(|mut p| {
+            p.backgrounds.push(cfg.dir.join("backgrounds"));
             MediaHost::start(
                 p,
                 Arc::new(SessionOut {
@@ -331,6 +335,9 @@ impl Session {
             let tap = Arc::clone(&sounds);
             system_host.set_sounds(Box::new(move |id| tap.tap(id).map_err(|f| f.message)));
             all.push(Arc::new(sound::SoundsFeature(sounds)));
+            all.push(look::Look::new(&talk, media, inner.preview_tx.subscribe()));
+            all.push(Arc::new(sound::Speakers::new(&talk, media)));
+            all.push(Arc::new(look::Director::new(&talk, media)));
             all.push(Arc::new(sound::HearFirst::new(&talk, media.microphone())));
         }
         inner.features.set(all);
@@ -467,6 +474,8 @@ impl Session {
                 on_local_paired(&self.inner, &peer_id);
                 Ok(())
             }
+            // Phones look for computers, not the other way round.
+            Command::Seen { .. } => Ok(()),
             Command::UseDevice { id } => {
                 if self.inner.hub.trust_store().get(&id).is_none() {
                     return Err(AppFailure::of(FailureCode::NotFound));
@@ -539,6 +548,10 @@ impl Session {
             } => {
                 let actions = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if !guard.connected.contains(&phone_id) {
+                        // Nobody would hear it, and it would look like starting for ever.
+                        return Err(AppFailure::of(FailureCode::LinkLost));
+                    }
                     let actions = guard.roles.start(&phone_id, role, settings, Instant::now());
                     guard.core.roles = guard.roles.snapshot();
                     broadcast_core(&self.inner, &guard.core);

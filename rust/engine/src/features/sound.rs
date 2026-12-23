@@ -13,6 +13,7 @@ use super::watch::Watched;
 use super::{failed, files, flag, in_background, number, text, Feature, Talk, Who};
 use crate::apps::{audio, playing};
 use crate::media::decode::load_mono;
+use crate::media::host::MediaHost;
 use crate::media::mic_out::MicOut;
 use crate::session::{load_json_or_default, write_json_atomic};
 
@@ -379,6 +380,37 @@ impl Feature for NowPlaying {
 
     fn on_gone(&self, who: &Who) {
         self.0.gone(who);
+    }
+}
+
+/// `speakers.align`: the phone that asks listens while all phones play a tone in turn.
+pub struct Speakers {
+    talk: Talk,
+    host: Weak<MediaHost>,
+}
+
+impl Speakers {
+    pub fn new(talk: &Talk, host: &Arc<MediaHost>) -> Self {
+        Self {
+            talk: talk.clone(),
+            host: Arc::downgrade(host),
+        }
+    }
+}
+
+impl Feature for Speakers {
+    fn topic(&self) -> &'static str {
+        "speakers"
+    }
+
+    fn on_tell(&self, from: &Who, topic: &str, v: JsonMap) {
+        let (host, who) = (self.host.clone(), from.clone());
+        in_background(&self.talk, from, topic, v, move |_| {
+            let host = host
+                .upgrade()
+                .ok_or_else(|| AppFailure::of(FailureCode::NotSupported))?;
+            host.line_up(&who).map(|n| json!({ "phones": n }))
+        });
     }
 }
 

@@ -452,7 +452,7 @@ async fn run_authenticated_client(
                     let mut guard = watched_previews.lock().unwrap_or_else(|e| e.into_inner());
                     *guard = previews.into_iter().collect();
                     if let Some(m) = shared.session.media() {
-                        m.watch_previews(guard.clone());
+                        m.watch_previews("", guard.clone());
                     }
                 }
                 if let Some(levels) = watch.levels {

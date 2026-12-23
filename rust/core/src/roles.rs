@@ -149,20 +149,21 @@ impl RoleManager {
         entry.stop_pending = false;
 
         vec![
-            RoleAction::StartLocal {
-                device_id: device_id.clone(),
-                role,
-                settings: settings.clone(),
-            },
+            // Said before it starts: a fast camera is on at once, and its "on" has to come last.
             RoleAction::Send {
                 to: device_id.clone(),
                 msg: Message::RoleState {
                     role,
                     run: RoleRun::Starting,
-                    settings,
+                    settings: settings.clone(),
                     used_by: None,
                     problem: None,
                 },
+            },
+            RoleAction::StartLocal {
+                device_id: device_id.clone(),
+                role,
+                settings,
             },
         ]
     }

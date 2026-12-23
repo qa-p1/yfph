@@ -340,6 +340,9 @@ tagged_wire_enum! {
             device: FoundDevice,
             code: String,
         },
+        "device.seen" => Seen {
+            devices: Vec<FoundDevice>,
+        },
         "device.use" => UseDevice {
             id: DeviceId,
         },

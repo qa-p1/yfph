@@ -33,6 +33,8 @@ sysinfo = "0.40"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 yfph_core = { path = "../core" }
+rten = "0.28"
+rten-tensor = "0.28"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"

@@ -10,7 +10,7 @@ use serde_json::json;
 use support::{here, FakePhone};
 use tokio::sync::watch;
 use yfph_core::message::Command;
-use yfph_core::model::{DeviceKind, FailureCode, Me, RoleId, RoleRun};
+use yfph_core::model::{DeviceKind, FailureCode, LinkStatus, Me, RoleId, RoleRun};
 use yfph_engine::gamepad::{buttons, Pad, PadState};
 use yfph_engine::media::host::Parts;
 use yfph_engine::media::loopback::Loopback;
@@ -131,6 +131,7 @@ fn parts(got: &Shared) -> Parts {
         }),
         mic_used_by: Arc::new(|| Some("Teams".to_owned())),
         models: PathBuf::from("../../assets/models"),
+        backgrounds: vec![PathBuf::from("../../assets/backgrounds")],
         sounds: PathBuf::from("../../assets/sounds"),
         peer: here(),
     }
@@ -182,6 +183,11 @@ impl Desk {
         p.run(json!({"t": "pair.link", "link": link}))
             .await
             .unwrap();
+        until("connected", || {
+            let s = self.session.state();
+            s.devices.iter().any(|x| x.link == LinkStatus::Connected)
+        })
+        .await;
         p
     }
 
@@ -428,7 +434,7 @@ async fn two_phones_are_two_cameras_with_one_on_air() {
     d.session
         .media()
         .unwrap()
-        .watch_previews(["a".to_owned(), "b".to_owned()].into());
+        .watch_previews("", ["a".to_owned(), "b".to_owned()].into());
     let mut seen = std::collections::HashSet::new();
     let end = Instant::now() + Duration::from_secs(8);
     while seen.len() < 2 && Instant::now() < end {

@@ -36,6 +36,38 @@ pub struct HubConfig {
     pub ask: bool,
 }
 
+/// Which way to a trusted device is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Prefer {
+    /// The cable when there is one, else the network.
+    #[default]
+    Auto,
+    Cable,
+    Wifi,
+}
+
+impl Prefer {
+    /// The value of the `prefer` setting.
+    pub fn from_setting(v: Option<&str>) -> Self {
+        match v {
+            Some("cable") => Self::Cable,
+            Some("wifi") => Self::Wifi,
+            _ => Self::Auto,
+        }
+    }
+
+    /// The addresses to try, the best first.
+    pub fn sort(self, mut to: Vec<SocketAddr>, nets: &[[u8; 3]]) -> Vec<SocketAddr> {
+        let cable = |a: &SocketAddr| crate::offer::over_cable(a.ip(), nets);
+        match self {
+            Self::Auto => to.sort_by_key(|a| !cable(a)),
+            Self::Cable => to.retain(cable),
+            Self::Wifi => to.retain(|a| !cable(a)),
+        }
+        to
+    }
+}
+
 /// Events emitted by [`Hub`] as peers connect, disconnect, pair, and exchange messages.
 #[derive(Debug, Clone, PartialEq)]
 pub enum HubEvent {
@@ -63,6 +95,7 @@ struct HubInner {
     unfinished_sem: Arc<Semaphore>,
     pairing_sem: Arc<Semaphore>,
     listener_stop: Mutex<Option<watch::Sender<bool>>>,
+    prefer: Mutex<Prefer>,
 }
 
 /// Manages this device's identity, trust store, pairing offers, listener, and encrypted peer links.
@@ -84,6 +117,7 @@ impl Hub {
             identity,
             trust,
             ask: cfg.ask,
+            prefer: Mutex::default(),
             configured_port: cfg.port,
             bound_port: AtomicU16::new(0),
             next_gen: AtomicU64::new(1),
@@ -310,10 +344,19 @@ impl Hub {
         Ok(peer_id)
     }
 
+    /// Which way [`Hub::connect`] takes from now on.
+    pub fn set_prefer(&self, p: Prefer) {
+        *self.inner.prefer.lock().unwrap_or_else(|e| e.into_inner()) = p;
+    }
+
     /// Reconnects to an already trusted device without needing a pairing offer.
     pub async fn connect(&self, id: &DeviceId) -> Result<(), CoreError> {
         let trusted = self.inner.trust.get(id).ok_or(CoreError::NotFound)?;
-        let targets = parse_socket_addrs(&trusted.last_addresses, trusted.port);
+        let prefer = *self.inner.prefer.lock().unwrap_or_else(|e| e.into_inner());
+        let targets = prefer.sort(
+            parse_socket_addrs(&trusted.last_addresses, trusted.port),
+            &crate::offer::cable_nets(),
+        );
         if targets.is_empty() {
             return Err(CoreError::NotFound);
         }
@@ -687,4 +730,26 @@ pub(crate) fn now_unix_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cable_goes_first_and_each_way_can_be_the_only_one() {
+        let at = |s: &str| s.parse::<SocketAddr>().expect("address");
+        let (wifi, cable) = (at("192.168.1.10:47100"), at("192.168.42.129:47100"));
+        let nets = [[192, 168, 42]];
+        let all = vec![wifi, cable];
+        assert_eq!(
+            Prefer::from_setting(None).sort(all.clone(), &nets),
+            [cable, wifi]
+        );
+        assert_eq!(
+            Prefer::from_setting(Some("cable")).sort(all.clone(), &nets),
+            [cable]
+        );
+        assert_eq!(Prefer::from_setting(Some("wifi")).sort(all, &nets), [wifi]);
+    }
 }

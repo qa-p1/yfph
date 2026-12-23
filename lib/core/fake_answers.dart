@@ -1,0 +1,92 @@
+/// What a computer of the prototype's story answers, for screenshots, tests and `YFPH_FAKE=1`.
+typedef Answer = Map<String, Object?>? Function(Map<String, Object?> v);
+
+const _pads = [
+  {
+    'id': 'applause',
+    'label': 'Applause',
+    'icon': 'handsClapping',
+    'page': 'Stream',
+    'tone': 'cobalt',
+  },
+  {'id': 'drum_roll', 'label': 'Drum roll', 'icon': 'musicNotes', 'page': 'Stream', 'tone': 'sun'},
+  {'id': 'air_horn', 'label': 'Air horn', 'icon': 'megaphone', 'page': 'Stream', 'tone': 'brick'},
+  {'id': 'crickets', 'label': 'Crickets', 'icon': 'moonStars', 'page': 'Stream', 'tone': 'night'},
+  {'id': 'wrong', 'label': 'Wrong!', 'icon': 'xCircle', 'page': 'Stream', 'tone': 'mist'},
+  {'id': 'rimshot', 'label': 'Rimshot', 'icon': 'vinylRecord', 'page': 'Stream', 'tone': 'pine'},
+  {'id': 'suspense', 'label': 'Suspense', 'icon': 'ghost', 'page': 'Stream', 'tone': 'plum'},
+  {'id': 'intro_song', 'label': 'Intro song', 'icon': 'disc', 'page': 'Stream', 'tone': 'apricot'},
+  {'id': 'bell', 'label': 'Bell', 'icon': 'bell', 'page': 'Stream', 'tone': 'night'},
+  {'id': 'level_up', 'label': 'Level up', 'icon': 'trophy', 'page': 'Stream', 'tone': 'mist'},
+  {'id': 'rain', 'label': 'Rain loop', 'icon': 'cloudRain', 'page': 'Stream', 'tone': 'pine'},
+  {'id': 'laugh', 'label': 'Laugh', 'icon': 'smiley', 'page': 'Meme', 'tone': 'sun'},
+  {'id': 'boing', 'label': 'Boing', 'icon': 'arrowsVertical', 'page': 'Meme', 'tone': 'pine'},
+  {'id': 'lofi', 'label': 'Lo-fi loop', 'icon': 'headphones', 'page': 'Music', 'tone': 'plum'},
+];
+
+/// The answers by topic. Null says nothing.
+Map<String, Answer> fakeAnswers() => {
+  'sounds': (_) => const {
+    'pads': _pads,
+    'playing': [
+      {'id': 'intro_song', 'at': 0.6},
+    ],
+  },
+  'sounds.tap': (_) => const {},
+  'sounds.stop': (_) => null,
+  'sounds.put': (_) => const {},
+  'sounds.drop': (_) => const {},
+  'mixer': (_) => const {
+    'volume': 0.64,
+    'muted': false,
+    'mic_muted': false,
+    'outputs': [
+      {'id': 'head', 'name': 'Speakers on Desk PC', 'on': true},
+      {'id': 'tv', 'name': 'TV', 'on': false},
+    ],
+    'apps': [
+      {'id': 'game', 'name': 'Game', 'volume': 0.80, 'muted': false},
+      {'id': 'discord', 'name': 'Discord', 'volume': 0.55, 'muted': false},
+      {'id': 'spotify', 'name': 'Spotify', 'volume': 0.30, 'muted': false},
+      {'id': 'chrome', 'name': 'Chrome', 'volume': 0.45, 'muted': false},
+    ],
+  },
+  'mixer.output': (_) => const {},
+  'mixer.mic': (_) => const {},
+  'playing': (_) => const {
+    'title': 'Evening mix',
+    'artist': 'Music app',
+    'app': 'Music app',
+    'playing': true,
+  },
+  'stats': (_) => const {
+    'cpu': 31,
+    'gpu': 58,
+    'memory': 74,
+    'temp': 62,
+    'net_mb_s': 48,
+    'disk_free_gb': 212,
+    'disk_total_gb': 1000,
+    'uptime_minutes': 372,
+    'top': [
+      {'name': 'Game', 'cpu_pct': 41, 'mem_mb': 6100},
+      {'name': 'Discord', 'cpu_pct': 6, 'mem_mb': 600},
+    ],
+  },
+  'director': (_) => const {},
+  'setup': (_) => const {},
+  'power': (_) => const {'macs': <Object?>[]},
+  'power.do': (_) => const {},
+  'file.part': (_) => const {},
+  'look.photo': (_) => const {'background': 'my_photo.jpg'},
+  'speakers.align': (_) => const {'phones': 2},
+  'apps.list': (_) => const {
+    'apps': [
+      {'name': 'Discord', 'what': 'Discord'},
+      {'name': 'Firefox', 'what': 'Firefox'},
+      {'name': 'OBS Studio', 'what': 'OBS Studio'},
+      {'name': 'yfmp', 'what': 'yfmp'},
+    ],
+  },
+  'apps.open': (_) => const {},
+};

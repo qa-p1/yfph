@@ -112,13 +112,7 @@ impl StatsSampler {
 
         let temp = self.components.as_mut().and_then(|comps| {
             comps.refresh(true);
-            comps
-                .iter()
-                .filter_map(|c| c.temperature())
-                .filter(|t| *t > 0.0 && *t < 150.0)
-                .fold(None, |acc: Option<f32>, t| {
-                    Some(acc.map_or(t, |a| a.max(t)))
-                })
+            warmest(comps)
         });
 
         let cur_net_bytes: u64 = self
@@ -167,6 +161,21 @@ impl StatsSampler {
             top,
         }
     }
+}
+
+fn warmest(c: &Components) -> Option<f32> {
+    c.iter()
+        .filter_map(|c| c.temperature())
+        .filter(|t| *t > 0.0 && *t < 150.0)
+        .reduce(f32::max)
+}
+
+/// The warmest part of this computer right now.
+pub fn hottest() -> Option<f32> {
+    Components::new_with_refreshed_list()
+        .ok()
+        .and_then(|c| warmest(&c))
+        .or_else(|| graphics().1)
 }
 
 /// How busy and how warm the graphics card is, where the system tells an app that.

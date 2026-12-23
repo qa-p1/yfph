@@ -19,6 +19,7 @@ pub mod stats;
 pub mod track;
 pub mod usb;
 pub mod vcam;
+pub mod vision;
 pub mod vmic;
 pub mod vscreen;
 pub mod wall;

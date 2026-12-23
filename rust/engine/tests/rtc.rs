@@ -2,7 +2,6 @@
 //! and M7 PreviewEncoder).
 
 use std::f32::consts::TAU;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -10,7 +9,6 @@ use yfph_core::message::Message;
 use yfph_engine::media::codec::VideoContent;
 use yfph_engine::media::framing::{fit_i420, place, reconnecting_still, Size};
 use yfph_engine::media::fx::follow::FaceFollower;
-use yfph_engine::media::fx::{CameraLook, Fx};
 use yfph_engine::media::peer::PeerOptions;
 use yfph_engine::media::preview::{PreviewEncoder, MAX_PREVIEW_WIDTH};
 use yfph_engine::media::rtc::{
@@ -306,75 +304,6 @@ fn m4_fixed_vcam_size_never_changes_across_rotation_lens_and_reconnecting_still(
 }
 
 #[test]
-fn m5_fx_bypass_is_byte_identical_when_off_and_blur_preserves_person() {
-    let mut fx = Fx::new(Path::new("assets/models")).expect("fx init");
-    let mut frame = Frame::new_blank(320, 180, 1);
-
-    // Draw high-frequency checkerboard background + bright center person silhouette.
-    let w = frame.width as usize;
-    let h = frame.height as usize;
-    for y in 0..h {
-        for x in 0..w {
-            let checker = if ((x / 4) + (y / 4)) % 2 == 0 {
-                40
-            } else {
-                180
-            };
-            frame.y[y * w + x] = checker;
-        }
-    }
-    // Center person rectangle (contrasting bright skin/shirt chroma).
-    let uv_w = w.div_ceil(2);
-    for y in 30..160 {
-        for x in 110..210 {
-            frame.y[y * w + x] = 210;
-            frame.u[(y / 2) * uv_w + (x / 2)] = 95;
-            frame.v[(y / 2) * uv_w + (x / 2)] = 158;
-        }
-    }
-
-    // 1. Everything off -> byte-for-byte identical!
-    let before = frame.clone();
-    let t_off = fx.apply(&mut frame, &CameraLook::default());
-    assert!(t_off.bypassed);
-    assert_eq!(frame.y, before.y);
-    assert_eq!(frame.u, before.u);
-    assert_eq!(frame.v, before.v);
-
-    // 2. Background blur -> person center pixels kept while striped background softens!
-    let look = CameraLook {
-        background: "blur".to_owned(),
-        blur: 0.8,
-        ..CameraLook::default()
-    };
-    let t_blur = fx.apply(&mut frame, &look);
-    assert!(!t_blur.bypassed);
-
-    // Person center pixel stays at ~210.
-    let center_y = frame.y[90 * w + 160];
-    assert!(
-        (center_y as i32 - 210).abs() <= 4,
-        "drawn test person center pixel should be preserved, got {center_y}"
-    );
-
-    // Background corner checkerboard contrast (originally 180 - 40 = 140) is blurred sharply down!
-    let mut min_bg = 255u8;
-    let mut max_bg = 0u8;
-    for y in 8..32 {
-        for x in 8..48 {
-            let v = frame.y[y * w + x];
-            min_bg = min_bg.min(v);
-            max_bg = max_bg.max(v);
-        }
-    }
-    assert!(
-        (max_bg - min_bg) < 70,
-        "background should be blurred (range was 140, now {})",
-        max_bg - min_bg
-    );
-}
-
-#[test]
 fn m5_face_follow_clamps_motion_to_2_percent_and_zoom_to_2x() {
     let mut follower = FaceFollower::new();
     let (prev_x, _) = follower.current_center();
@@ -385,7 +314,7 @@ fn m5_face_follow_clamps_motion_to_2_percent_and_zoom_to_2x() {
         "follow moved {:.4} (> 2% width)",
         (next_x - prev_x).abs()
     );
-    for _ in 0..200 {
+    for _ in 0..400 {
         let _ = follower.step_toward(0.95, 0.2, 4.0);
     }
     assert!(

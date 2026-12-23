@@ -1,5 +1,6 @@
 //! This computer itself: how busy it is, power, its apps, and setups that a phone asks for.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -13,23 +14,61 @@ use crate::apps::power::{PowerAction, PowerScheduler};
 use crate::apps::system;
 use crate::stats::StatsSampler;
 
-pub struct Monitor(Arc<Watched>);
+/// `stats {on}` for the page, `stats.warn {above}` for a word when the processor gets too hot.
+pub struct Monitor {
+    page: Arc<Watched>,
+    talk: Talk,
+    warn: Arc<Mutex<HashMap<Who, f32>>>,
+}
+
+const HEAT_EVERY: Duration = Duration::from_secs(20);
+const HEAT_PAUSE: Duration = Duration::from_secs(15 * 60);
 
 impl Monitor {
     pub fn new(talk: &Talk) -> Self {
         let mut sampler: Option<(StatsSampler, Instant)> = None;
-        Self(Watched::new(
-            talk,
-            "stats",
-            Duration::from_secs(1),
-            move || {
+        Self {
+            talk: talk.clone(),
+            warn: Arc::default(),
+            page: Watched::new(talk, "stats", Duration::from_secs(1), move || {
                 let (s, last) =
                     sampler.get_or_insert_with(|| (StatsSampler::new(), Instant::now()));
                 let secs = last.elapsed().as_secs_f32().max(0.2);
                 *last = Instant::now();
                 json!(s.sample(secs))
-            },
-        ))
+            }),
+        }
+    }
+
+    fn warn(&self, who: &Who, above: Option<f32>) {
+        let mut g = self.warn.lock().unwrap_or_else(|e| e.into_inner());
+        let running = !g.is_empty();
+        match above {
+            Some(t) => g.insert(who.clone(), t),
+            None => g.remove(who),
+        };
+        if running || g.is_empty() {
+            return;
+        }
+        let (warn, talk) = (Arc::clone(&self.warn), self.talk.clone());
+        self.talk.rt.spawn(async move {
+            let mut told: HashMap<Who, Instant> = HashMap::new();
+            loop {
+                tokio::time::sleep(HEAT_EVERY).await;
+                let who = warn.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if who.is_empty() {
+                    return;
+                }
+                let now = tokio::task::spawn_blocking(crate::stats::hottest).await;
+                let Ok(Some(t)) = now else { continue };
+                for (w, above) in who {
+                    if t > above && told.get(&w).is_none_or(|i| i.elapsed() > HEAT_PAUSE) {
+                        told.insert(w.clone(), Instant::now());
+                        talk.tell(&w, "stats.hot", json!({ "temp": t }));
+                    }
+                }
+            }
+        });
     }
 }
 
@@ -38,12 +77,17 @@ impl Feature for Monitor {
         "stats"
     }
 
-    fn on_tell(&self, from: &Who, _: &str, v: JsonMap) {
-        self.0.on(from, &v);
+    fn on_tell(&self, from: &Who, topic: &str, v: JsonMap) {
+        if topic == "stats.warn" {
+            self.warn(from, number(&v, "above").map(|n| n as f32));
+        } else {
+            self.page.on(from, &v);
+        }
     }
 
     fn on_gone(&self, who: &Who) {
-        self.0.gone(who);
+        self.page.gone(who);
+        self.warn(who, None);
     }
 }
 
@@ -107,7 +151,10 @@ impl Power {
                 return Value::Null;
             };
             let plan = me.plan();
-            let mut v = json!({ "macs": macs });
+            let mut v = json!({
+                "macs": macs,
+                "at": yfph_core::offer::local_addrs(),
+            });
             if let Some(p) = plan.pending() {
                 v["do"] = json!(p.action);
                 v["in"] = json!(p

@@ -73,11 +73,13 @@ void main() {
     );
     expect(t.takeException(), isNull);
 
-    await t.ensureVisible(find.text('Beach'));
-    await t.tap(find.text('Beach'));
+    await t.ensureVisible(find.text('Office'));
+    await t.tap(find.text('Office'));
     await t.pump();
     expect(
-      core.recordedCommands.whereType<ChangeRole>().any((c) => c.settings['background'] == 'beach'),
+      core.recordedCommands.whereType<ChangeRole>().any(
+        (c) => c.settings['background'] == 'office_soft',
+      ),
       isTrue,
     );
 

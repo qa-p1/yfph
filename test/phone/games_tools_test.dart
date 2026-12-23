@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yfph/core/air_mouse.dart';
 import 'package:yfph/core/bluetooth_keyboard.dart';
+import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/jog_wheel.dart';
 import 'package:yfph/core/models.dart';
@@ -175,27 +176,17 @@ void main() {
     await pumpScreen(t, const JogScreen(), core: core, size: const Size(320, 568), text: 1.6);
     expect(find.text('Jog wheel'), findsOneWidget);
 
-    // StatsScreen: missing GPU hides its tile; Restart opens 10s cancel banner and Cancel clears it
-    await pumpScreen(
-      t,
-      const StatsScreen(stats: PcStatsData(gpuPct: null)),
-      core: core,
-      size: const Size(320, 568),
-      text: 1.6,
-    );
+    // Stats: what a computer cannot measure is left out; Restart can be cancelled.
+    core.answers['stats'] = (_) => const {'cpu': 12, 'memory': 40, 'net_mb_s': 1};
+    core.answers['power'] = (_) => const {'do': 'restart', 'in': 9};
+    await pumpScreen(t, const StatsScreen(), core: core, size: const Size(320, 568), text: 1.6);
     expect(find.text('Processor'), findsOneWidget);
     expect(find.text('Graphics'), findsNothing);
-    await t.scrollUntilVisible(
-      find.text('Restart'),
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await t.tap(find.text('Restart'));
-    await t.pump();
-    expect(find.text('Cancel'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Cancel'), 120, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Restarts in 9 s'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pump();
-    expect(find.text('Cancel'), findsNothing);
+    expect(core.recordedCommands.whereType<Tell>().map((c) => c.topic), contains('power.cancel'));
   });
 
   testWidgets('Group G & K screens generate prototype comparison shots', (t) async {
