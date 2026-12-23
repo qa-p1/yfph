@@ -14,6 +14,22 @@ const RATE: f64 = 48_000.0;
 
 /// The whole file at 48 kHz with one channel. Stops with a message after `max_secs`.
 pub fn load_mono(path: &Path, max_secs: u32) -> Result<Vec<f32>, String> {
+    let mut mono: Vec<f32> = Vec::new();
+    let rate = decode(path, max_secs, |part, channels| {
+        mono.extend(
+            part.chunks(channels)
+                .map(|f| f.iter().sum::<f32>() / channels as f32),
+        );
+    })?;
+    Ok(resample(&mono, f64::from(rate)))
+}
+
+/// Gives the samples of a file part by part, with all channels in turn. Returns their speed.
+pub fn decode(
+    path: &Path,
+    max_secs: u32,
+    mut take: impl FnMut(&[f32], usize),
+) -> Result<u32, String> {
     let bad = || "yfph cannot read that file. Try mp3, m4a, ogg, flac or wav.".to_owned();
     let file = std::fs::File::open(path).map_err(|_| "That sound file is gone.".to_owned())?;
     let mut hint = Hint::new();
@@ -40,7 +56,7 @@ pub fn load_mono(path: &Path, max_secs: u32) -> Result<Vec<f32>, String> {
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|_| bad())?;
     let mut rate = track.codec_params.sample_rate.unwrap_or(48_000);
-    let mut mono: Vec<f32> = Vec::new();
+    let mut frames = 0;
     while let Ok(packet) = format.next_packet() {
         if packet.track_id() != id {
             continue;
@@ -55,20 +71,16 @@ pub fn load_mono(path: &Path, max_secs: u32) -> Result<Vec<f32>, String> {
         let channels = spec.channels.count().max(1);
         let mut samples = SampleBuffer::<f32>::new(got.capacity() as u64, spec);
         samples.copy_interleaved_ref(got);
-        mono.extend(
-            samples
-                .samples()
-                .chunks(channels)
-                .map(|f| f.iter().sum::<f32>() / channels as f32),
-        );
-        if mono.len() > (rate as usize) * max_secs as usize {
+        frames += samples.samples().len() / channels;
+        take(samples.samples(), channels);
+        if frames > (rate as usize) * max_secs as usize {
             return Err(format!("Sounds can be {} minutes at most.", max_secs / 60));
         }
     }
-    if mono.is_empty() {
+    if frames == 0 {
         return Err(bad());
     }
-    Ok(resample(&mono, f64::from(rate)))
+    Ok(rate)
 }
 
 /// To 48 kHz, with a curve through four points, so that high tones stay clean.

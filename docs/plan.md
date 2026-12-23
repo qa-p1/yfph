@@ -821,9 +821,9 @@ what was taken.
 **Tests:** a recorded sentence gives the expected words; "delete that" removes exactly the last sentence; nothing leaves the
 computer (a test blocks the network).
 
-### [ ] T2: Pads, piano and DJ
+### [x] T2: Pads, piano and DJ
 **Files:** `rust/engine/src/midi/`, `lib/phone/pads/`
-- [ ] `midir` with a virtual port on macOS and Linux. Windows has no built-in one before its new MIDI service, so use that
+- [x] `midir` with a virtual port on macOS and Linux. Windows has no built-in one before its new MIDI service, so use that
       where present, or a free loopback port the person installs. Force from touch size where the phone has it.
       Snap to scale, record to a `.mid` file.
 **Tests:** note on and off always come in pairs, also after a lost link; C minor never gives E; the file opens with the same notes.

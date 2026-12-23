@@ -135,3 +135,12 @@ the spec's platform tables.
   (`loginctl unlock-session`). Windows and macOS would need the password, which yfph never keeps, so it is not shown there.
 - **The small panel at the tray** is yfph's own window made small, on Windows and macOS. Panels of Linux do not tell
   where an icon is, so there the menu does the same.
+
+## Music pads
+
+- **`midir` 0.11** (MIT): MIDI on every system. macOS and Linux let an app make a port of its own, called `yfph`. Windows
+  does not, so there a loopback port that the person has is chosen, and the page says how to get one.
+- **The sounds are calculated** (`rust/engine/src/music/synth.rs`), so there are no recordings with a licence of their own.
+- **The decks play files of the Music folder or of the phone.** Songs of streaming apps are protected and cannot be mixed.
+  The tempo is found by comparing how the loudness rises, with a comb over the first three minutes.
+- **Force**: iPhones with 3D Touch and pens tell it; most Android phones only tell how large the finger is, so that range is learned.

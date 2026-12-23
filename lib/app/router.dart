@@ -40,6 +40,7 @@ import 'package:yfph/phone/main/main_screen.dart';
 import 'package:yfph/phone/mic/mic_screen.dart';
 import 'package:yfph/phone/multicam/multicam_screen.dart';
 import 'package:yfph/phone/onpc/on_pc_screen.dart';
+import 'package:yfph/phone/pads/pads_screen.dart';
 import 'package:yfph/phone/pair/pair_screen.dart';
 import 'package:yfph/phone/party/party_screen.dart';
 import 'package:yfph/phone/presets/meeting_screen.dart';
@@ -194,10 +195,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       ),
       GoRoute(path: '/stream', builder: (_, _) => const StreamScreen()),
       GoRoute(path: '/party', builder: (_, _) => const PartyScreen()),
-      GoRoute(
-        path: '/pads',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Music pads', alwaysDark: true),
-      ),
+      GoRoute(path: '/pads', builder: (_, _) => const PadsScreen()),
       GoRoute(path: '/screens', builder: (_, _) => const ScreensScreen()),
       GoRoute(path: '/extended', builder: (_, _) => const ExtendedScreen()),
       GoRoute(path: '/remote', builder: (_, _) => const RemoteScreen()),

@@ -12,6 +12,7 @@ pub mod hotkeys;
 pub mod input;
 pub mod ipc;
 pub mod media;
+pub mod music;
 pub mod overlay;
 pub mod parts;
 pub mod party;

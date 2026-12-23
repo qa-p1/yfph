@@ -126,3 +126,11 @@ when it was tried and works.
 8. Turn "Show as an Xbox-style controller" off and open the gamepad: a text editor gets W A S D.
 9. A Watch alert while the window is closed shows a notification of the system.
 
+## Music pads
+
+1. Play the pads with several fingers, and roll the thumb: soft and hard sound different on phones that can tell.
+2. Mac or Linux: open a music program and choose `yfph` as MIDI input. A pad and a key arrive there; turn "Sounds of yfph" off.
+   Windows: install loopMIDI, make a port, choose it under "MIDI to ...", and choose it in the program too.
+3. Hold a key and turn the phone's Wi-Fi off: the note ends within a few seconds.
+4. DJ: load two songs, play the first, "Sync" the second and play it: the beats fall together. Move the crossfader.
+5. "Record as MIDI", play, turn it off, and open the file from Music, yfph.

@@ -12,6 +12,7 @@ pub mod guard;
 pub mod home;
 pub mod keys;
 pub mod look;
+pub mod pads;
 pub mod pc;
 pub mod phone;
 pub mod scan;

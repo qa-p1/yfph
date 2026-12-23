@@ -25,7 +25,7 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    auto, clip, deck, edge, files, guard, home, keys, look, pc, phone, scan, screens, shoot,
+    auto, clip, deck, edge, files, guard, home, keys, look, pads, pc, phone, scan, screens, shoot,
     slides, sound, wall, Feature, Features, Press, Run, Talk,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
@@ -407,6 +407,10 @@ impl Session {
                 sounds.as_ref(),
                 |fired| crate::hotkeys::system(fired, std::env::current_exe().ok()),
             )));
+        }
+        // Tests stay silent.
+        if is_computer && cfg.announce {
+            all.push(Arc::new(pads::PadsFeature(pads::real(&talk))));
         }
         if is_computer {
             let found = cfg.announce.then(crate::discovery::Finder::start).flatten();

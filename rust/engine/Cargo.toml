@@ -21,6 +21,7 @@ if-addrs = "0.16"
 nnnoiseless = { version = "0.5", default-features = false }
 openh264 = "0.9"
 opus = "0.4"
+midir = "0.11"
 mp4 = "0.14"
 rusty_aac = "2.3"
 oxideav-vp8 = { version = "0.2", default-features = false }
