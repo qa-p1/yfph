@@ -1565,6 +1565,7 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
         Message::Hello { .. }
         | Message::Ping { .. }
         | Message::Pong { .. }
+        | Message::Sound { .. }
         | Message::Unknown { .. } => {}
     }
 }

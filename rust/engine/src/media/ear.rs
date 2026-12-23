@@ -2,7 +2,10 @@
 
 use std::collections::VecDeque;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde_json::Value;
+use yfph_core::message::Message;
 use yfph_core::model::JsonMap;
 
 use crate::media::rtc::SoundSender;
@@ -83,19 +86,77 @@ impl Shape {
     }
 }
 
+/// Hands a message to the phone.
+pub type Post = Box<dyn Fn(Message) + Send>;
+
+/// How the sound gets to the phone.
+enum Way {
+    /// As in a call: soon, but every phone waits as long as it likes.
+    Call(SoundSender),
+    /// With the time of every piece, so that several phones play together.
+    Timed {
+        post: Post,
+        since: f64,
+        wait: Vec<f32>,
+    },
+}
+
+/// Samples in one timed message: 20 ms, left and right.
+const PIECE: usize = 1_920;
+
+impl Way {
+    fn push(&mut self, stereo: &[f32], at: f64) {
+        match self {
+            Way::Call(s) => {
+                let _ = s.push(stereo);
+            }
+            Way::Timed { post, since, wait } => {
+                if wait.is_empty() {
+                    *since = at;
+                }
+                wait.extend_from_slice(stereo);
+                while wait.len() >= PIECE {
+                    let raw: Vec<u8> = wait
+                        .drain(..PIECE)
+                        .flat_map(|v| ((v.clamp(-1.0, 1.0) * 32_767.0) as i16).to_le_bytes())
+                        .collect();
+                    post(Message::Sound {
+                        at: *since,
+                        pcm: STANDARD.encode(raw),
+                    });
+                    *since += PIECE as f64 / 96.0;
+                }
+            }
+        }
+    }
+}
+
 pub struct Ear {
-    sender: SoundSender,
+    way: Way,
     shape: Shape,
     /// Played instead of everything else, to find out how late this phone is.
     test: Option<VecDeque<f32>>,
 }
 
 impl Ear {
-    pub fn new(sender: SoundSender, wish: EarWish) -> Self {
+    pub fn call(sender: SoundSender, wish: EarWish) -> Self {
+        Self::new(Way::Call(sender), wish)
+    }
+
+    pub fn timed(post: Post, wish: EarWish) -> Self {
+        let way = Way::Timed {
+            post,
+            since: 0.0,
+            wait: Vec::new(),
+        };
+        Self::new(way, wish)
+    }
+
+    fn new(way: Way, wish: EarWish) -> Self {
         let mut shape = Shape::default();
         shape.set(wish);
         Self {
-            sender,
+            way,
             shape,
             test: None,
         }
@@ -107,18 +168,19 @@ impl Ear {
         }
     }
 
-    pub fn push(&mut self, stereo: &[f32]) {
-        let _ = match &mut self.test {
+    /// `at`: when the first sample belongs, on this computer's clock.
+    pub fn push(&mut self, stereo: &[f32], at: f64) {
+        match &mut self.test {
             Some(t) => {
                 let mut out = Vec::with_capacity(stereo.len());
                 for _ in 0..stereo.len() / 2 {
                     let v = t.pop_front().unwrap_or(0.0);
                     out.extend([v, v]);
                 }
-                self.sender.push(&out)
+                self.way.push(&out, at);
             }
-            None => self.sender.push(&self.shape.run(stereo)),
-        };
+            None => self.way.push(&self.shape.run(stereo), at),
+        }
     }
 
     /// `None` ends the test.

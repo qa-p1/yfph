@@ -60,6 +60,22 @@ pub fn stop() {
     }
 }
 
+/// Turns this phone into one of several speakers that play together, or back.
+pub fn speaker_turn(on: bool) -> Result<(), String> {
+    let s = {
+        let guard = session_slot().lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(BridgeSession::speaker)
+    };
+    crate::speaker::set_here(s.filter(|_| on));
+    #[cfg(target_os = "ios")]
+    if on {
+        crate::speaker::system::start()?;
+    } else {
+        crate::speaker::system::stop();
+    }
+    Ok(())
+}
+
 static EYE: Mutex<yfph_core::page::PageEye> = Mutex::new(yfph_core::page::PageEye::new());
 
 fn corners(q: yfph_core::page::Quad) -> Vec<f32> {

@@ -184,6 +184,10 @@ impl FakePhone {
     }
 
     /// The newest picture of a stream from the computer.
+    pub fn sees_stream(&self, stream: &str) -> bool {
+        self.seen.lock().unwrap().watching.contains_key(stream)
+    }
+
     pub fn sees(&self, stream: &str) -> Option<Arc<Frame>> {
         let rx = self.seen.lock().unwrap().watching.get(stream)?.clone();
         let shot = rx.borrow().clone();

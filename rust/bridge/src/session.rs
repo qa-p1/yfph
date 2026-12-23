@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::speaker::Speaker;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use serde::de::DeserializeOwned;
@@ -98,6 +99,7 @@ enum BridgeRequest {
 pub struct BridgeSession {
     req_tx: mpsc::UnboundedSender<BridgeRequest>,
     runtime: Option<tokio::runtime::Runtime>,
+    speaker: Arc<Speaker>,
 }
 
 impl BridgeSession {
@@ -111,6 +113,8 @@ impl BridgeSession {
             None => None,
         };
 
+        let speaker = Arc::new(Speaker::default());
+        let heard = Arc::clone(&speaker);
         let dir = PathBuf::from(&cfg.dir);
         fs::create_dir_all(&dir)
             .map_err(|_| serialize_failure(&AppFailure::of(FailureCode::Unknown)))?;
@@ -175,13 +179,14 @@ impl BridgeSession {
             let hub = Arc::new(hub);
             let _ = ready_tx.send(Ok(()));
 
-            run_phone_loop(dir, hub, hub_rx, req_rx, sink).await;
+            run_phone_loop(dir, hub, hub_rx, req_rx, sink, heard).await;
         });
 
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self {
                 req_tx,
                 runtime: Some(runtime),
+                speaker,
             }),
             Ok(Err(err)) => {
                 runtime.shutdown_background();
@@ -280,6 +285,11 @@ impl BridgeSession {
         }
     }
 
+    /// This phone as one of several speakers.
+    pub fn speaker(&self) -> Arc<Speaker> {
+        Arc::clone(&self.speaker)
+    }
+
     /// Stops the phone session and shuts down the background Tokio runtime.
     pub fn stop(mut self) {
         let _ = self.req_tx.send(BridgeRequest::Stop);
@@ -311,6 +321,7 @@ async fn run_phone_loop(
     mut hub_rx: mpsc::Receiver<HubEvent>,
     mut req_rx: mpsc::UnboundedReceiver<BridgeRequest>,
     sink: Arc<dyn EventSink>,
+    speaker: Arc<Speaker>,
 ) {
     let presets: Vec<Preset> = if dir.join(PRESETS_FILE).exists() {
         load_json_or_default(&dir, PRESETS_FILE)
@@ -446,6 +457,15 @@ async fn run_phone_loop(
             }
             maybe_ev = hub_rx.recv() => {
                 let Some(ev) = maybe_ev else { break; };
+                if let HubEvent::Message(from, Message::Sound { at, pcm }) = &ev {
+                    if speaker.is_on() {
+                        hub.watch_clock(from);
+                        if let Some(off) = hub.clock_offset(from) {
+                            speaker.hear(*at, pcm, off);
+                        }
+                    }
+                    continue;
+                }
                 handle_phone_hub_event(&dir, &hub, &state, &sink, ev);
             }
             _ = role_tick.tick() => {

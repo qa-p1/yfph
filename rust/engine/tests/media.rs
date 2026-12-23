@@ -87,7 +87,10 @@ impl Loopback for Tone {
             std::thread::sleep(wait);
         }
         for s in out.chunks_mut(2) {
-            s.fill((self.1 as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.5);
+            // Up and down, so that no moment sounds like another one.
+            let t = self.1 as f32 / 48_000.0;
+            let sway = 60.0 * (t * 4.1).sin() + 25.0 * (t * 11.3).sin();
+            s.fill((t * 440.0 * std::f32::consts::TAU + sway).sin() * 0.5);
             self.1 += 1;
         }
         out.len()
@@ -570,6 +573,59 @@ async fn the_computers_sound_plays_on_the_phone() {
     .await;
     p.role("role.stop", "pc_sound", json!({})).await;
     until("closed", || d.got.lock().unwrap().loop_open.is_none()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_phones_play_at_the_same_moment() {
+    let d = desk("speakers").await;
+    let (a, b) = (d.phone("pixel").await, d.phone("iphone").await);
+    let on = json!({"together": true});
+    a.core.speaker().turn(true);
+    a.role("role.start", "pc_sound", on.clone()).await;
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    // The second one comes later.
+    b.core.speaker().turn(true);
+    b.role("role.start", "pc_sound", on).await;
+    tokio::time::sleep(Duration::from_millis(1_800)).await;
+    let (pa, pb) = (a.core.speaker(), b.core.speaker());
+    let heard = tokio::task::spawn_blocking(move || {
+        // One phone is asked 5 ms before a sound is heard, the other 40 ms.
+        let now = yfph_core::clock::now_ms;
+        let begun = now() + 60.0;
+        let mut both = [Vec::<f32>::new(), Vec::new()];
+        while both[1].len() < 48_000 * 3 {
+            for (p, out, early) in [(&pa, 0, 5.0), (&pb, 1, 40.0)] {
+                let next = begun + both[out].len() as f64 / 48.0;
+                if now() + early >= next {
+                    let mut buf = [0f32; 960];
+                    p.fill(&mut buf, next, 48_000.0);
+                    both[out].extend(buf.iter().step_by(2));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        both
+    })
+    .await
+    .unwrap();
+    let [x, y] = heard;
+    let loud = |v: &[f32]| v.iter().fold(0f32, |m, s| m.max(s.abs()));
+    assert!(loud(&x) > 0.3 && loud(&y) > 0.3);
+    // How far one is behind the other in the last second: the shift where both are most alike.
+    let from = 48_000 * 3 / 2;
+    let alike = |shift: i32| -> f32 {
+        (0..24_000)
+            .map(|i| x[from + i] * y[(from as i32 + i as i32 + shift) as usize])
+            .sum()
+    };
+    let best = (-1_440..1_440).max_by(|p, q| alike(*p).total_cmp(&alike(*q)));
+    let ms = f64::from(best.unwrap()) / 48.0;
+    println!("apart {ms} ms");
+    assert!(ms.abs() < 1.0, "{ms} ms apart");
+    // One phone alone hears it as before, over a call.
+    a.role("role.change", "pc_sound", json!({"together": false}))
+        .await;
+    until("a call", || a.sees_stream("pcsound")).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

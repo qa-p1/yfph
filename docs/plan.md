@@ -828,10 +828,10 @@ computer (a test blocks the network).
       Snap to scale, record to a `.mid` file.
 **Tests:** note on and off always come in pairs, also after a lost link; C minor never gives E; the file opens with the same notes.
 
-### [ ] T3: Several phones as speakers
-**Files:** `rust/core/src/clock.rs`, `lib/media/sync_player.dart`
+### [x] T3: Several phones as speakers
+**Files:** `rust/core/src/clock.rs`, `rust/bridge/src/speaker.rs`, `lib/media/sync_player.dart`
 **Gives:** `Clock::offset(&self) -> f64`
-- [ ] Each phone keeps 150 ms and plays against the PC's clock. "Line up" plays a chirp from each phone in turn and measures
+- [x] Each phone keeps 150 ms and plays against the PC's clock. "Line up" plays a chirp from each phone in turn and measures
       it with the mic of one.
 **Tests:** clocks agree within 1 ms on loopback after 10 seconds; a phone that joins late starts in time.
 

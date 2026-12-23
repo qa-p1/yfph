@@ -6176,7 +6176,9 @@ name = "yfph_bridge"
 version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
+ "cpal",
  "flutter_rust_bridge",
+ "jni-sys 0.4.1",
  "log",
  "serde",
  "serde_json",

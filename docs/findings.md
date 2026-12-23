@@ -211,3 +211,12 @@ the spec's platform tables.
 - **VMC** goes to port 39539 of this computer, where VSeeFace, Warudo and VNyan listen, in Unity's mirrored space.
 - **Without the whole body** the camera does not see the elbows, so they are worked out from where the hand is beside the face.
 - "Just me" is the camera as it is, while the data still goes to other apps.
+
+## Several phones as speakers
+
+- **Not over WebRTC:** there every phone chooses its own delay, and changes it all the time. So phones that play together get 20 ms pieces with their
+  time over the link (`snd`), and play each at its moment by the computer's clock, which the pings tell (`pong` has the time).
+- **A phone that is a little too fast** is slowed by at most 0.3 percent, which nobody hears. In the test two phones were 0.02 ms apart.
+- **Android** plays through `AudioTrack`, because its newer way (AAudio) needs Android 8, and old phones are good speakers. **iPhone** plays through `cpal`
+  (Apache 2.0), which the computer's part uses too. `jni-sys` 0.4 (MIT or Apache 2.0) lets Java call the Rust part.
+- A phone alone still hears the computer as in a call, which is quicker.

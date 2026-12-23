@@ -192,3 +192,10 @@ the model and what worked in `docs/findings.md`.
 - **Expected:** The phone shows the avatar like a mirror and it follows within a quarter of a second; Zoom shows the same avatar, not mirrored;
   VSeeFace moves too. With "Data" Zoom loses the picture and VSeeFace goes on. A file that is no avatar gives one sentence.
 - **Where to look if it fails:** `rust/engine/src/features/avatar.rs`, `rust/engine/src/avatar/`, `lib/media/avatar_sender.dart`.
+
+## T3: Several phones as speakers
+- **Devices needed:** A computer and two or more phones, one of them an iPhone.
+- **Steps:** Sound, Speakers, turn on two phones and play music with drums. Walk around. Tap "Line them up" while holding the phone between the others. Let it play
+  for ten minutes. Turn a third phone on. Try Left, Right and Back.
+- **Expected:** After lining up there is one sound and no echo, also after ten minutes. The third phone starts in time. The computer stays silent.
+- **Where to look if it fails:** `rust/core/src/clock.rs`, `rust/bridge/src/speaker.rs`, `InTimeSpeaker.kt`, `rust/engine/src/media/ear.rs`.

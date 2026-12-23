@@ -188,8 +188,17 @@ tagged_wire_enum! {
         "ping" => Ping {
             n: u64,
         },
+        // `at` is the clock of the side that answers, in milliseconds.
         "pong" => Pong {
             n: u64,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            at: Option<f64>,
+        },
+        // Ten milliseconds of sound for phones that play together: left and right in turn, 16 bits each,
+        // as base64. `at` is when it belongs, on the clock of the computer.
+        "snd" => Sound {
+            at: f64,
+            pcm: String,
         },
         "bye" => Bye {
             why: ByeReason,

@@ -65,7 +65,7 @@ class YfphBridge extends BaseEntrypoint<YfphBridgeApi, YfphBridgeApiImpl, YfphBr
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1845310504;
+  int get rustContentHash => 1525264874;
 
   static const kDefaultExternalLibraryLoaderConfig = ExternalLibraryLoaderConfig(
     stem: 'yfph_bridge',
@@ -93,6 +93,8 @@ abstract class YfphBridgeApi extends BaseApi {
   Future<Uint8List> crateApiPagePdf({required List<PagePicture> pages});
 
   Future<void> crateApiSend({required String message});
+
+  Future<void> crateApiSpeakerTurn({required bool on_});
 
   Stream<String> crateApiStart({required String config});
 
@@ -224,6 +226,26 @@ class YfphBridgeApiImpl extends YfphBridgeApiImplPlatform implements YfphBridgeA
       const TaskConstMeta(debugName: "send", argNames: ["message"]);
 
   @override
+  Future<void> crateApiSpeakerTurn({required bool on_}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(on_, serializer);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6, port: port_);
+        },
+        codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_String),
+        constMeta: kCrateApiSpeakerTurnConstMeta,
+        argValues: [on_],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSpeakerTurnConstMeta =>
+      const TaskConstMeta(debugName: "speaker_turn", argNames: ["on_"]);
+
+  @override
   Stream<String> crateApiStart({required String config}) {
     final sink = RustStreamSink<String>();
     unawaited(
@@ -233,7 +255,7 @@ class YfphBridgeApiImpl extends YfphBridgeApiImplPlatform implements YfphBridgeA
             final serializer = SseSerializer(generalizedFrbRustBinding);
             sse_encode_String(config, serializer);
             sse_encode_StreamSink_String_Sse(sink, serializer);
-            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6, port: port_);
+            pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7, port: port_);
           },
           codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: sse_decode_String),
           constMeta: kCrateApiStartConstMeta,
@@ -254,7 +276,7 @@ class YfphBridgeApiImpl extends YfphBridgeApiImplPlatform implements YfphBridgeA
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7, port: port_);
+          pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8, port: port_);
         },
         codec: SseCodec(decodeSuccessData: sse_decode_unit, decodeErrorData: null),
         constMeta: kCrateApiStopConstMeta,
@@ -272,7 +294,7 @@ class YfphBridgeApiImpl extends YfphBridgeApiImplPlatform implements YfphBridgeA
       SyncTask(
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
         },
         codec: SseCodec(decodeSuccessData: sse_decode_String, decodeErrorData: null),
         constMeta: kCrateApiVersionConstMeta,

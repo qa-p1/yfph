@@ -410,6 +410,20 @@ impl Hub {
         }
     }
 
+    /// What to add to [`crate::clock::now_ms`] to get the time on the clock of `id`.
+    pub fn clock_offset(&self, id: &DeviceId) -> Option<f64> {
+        let g = self.inner.links.lock().unwrap_or_else(|e| e.into_inner());
+        g.get(id)?.offset()
+    }
+
+    /// Follows the clock of `id` closely for a moment. For as long as sound is played by it.
+    pub fn watch_clock(&self, id: &DeviceId) {
+        let g = self.inner.links.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(l) = g.get(id) {
+            l.watch_clock();
+        }
+    }
+
     /// Removes `id` from the trust store, sends `bye (forgotten)`, and closes any active link.
     pub fn forget(&self, id: &DeviceId) {
         self.inner.trust.remove(id);

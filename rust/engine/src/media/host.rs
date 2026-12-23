@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
+use yfph_core::clock::{now_ms, Stamps};
 use yfph_core::message::Message;
 use yfph_core::model::{AppFailure, DeviceId, FailureCode, JsonMap, RoleId, RoleRun, RoleStatus};
 
@@ -379,8 +380,19 @@ impl MediaHost {
                     id,
                     flag(&s.settings, "mute_pc", true),
                     EarWish::of(&s.settings),
+                    is_timed(s),
                 );
             } else if let Some(s) = on(RoleId::PcSound) {
+                let then = old.and_then(|o| o.get(&RoleId::PcSound)).map(is_timed);
+                if then != Some(is_timed(s)) {
+                    // The first of several speakers, or the only one that is left.
+                    self.close(id, "pcsound");
+                    if let Some(to) = self.ears() {
+                        to.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+                    }
+                    let quiet = flag(&s.settings, "mute_pc", true);
+                    self.send_sound(id, quiet, EarWish::of(&s.settings), is_timed(s));
+                }
                 if let Some(to) = self.ears() {
                     let mut g = to.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(e) = g.get_mut(id) {
@@ -919,8 +931,14 @@ impl MediaHost {
         self.lock().sound_out.as_ref().map(|o| Arc::clone(&o.to))
     }
 
-    fn send_sound(&self, id: &DeviceId, quiet: bool, wish: EarWish) {
+    fn send_sound(&self, id: &DeviceId, quiet: bool, wish: EarWish, timed: bool) {
         let who = id.clone();
+        if timed {
+            let out = Arc::clone(&self.out);
+            let post = Box::new(move |m| out.send(&who, m));
+            self.listen(id.clone(), Ear::timed(post, wish), quiet);
+            return;
+        }
         self.give(
             id,
             "pcsound",
@@ -930,17 +948,21 @@ impl MediaHost {
                 let Ok(sender) = SoundSender::new(Arc::clone(&s.peer), 160_000) else {
                     return;
                 };
-                let sender = Ear::new(sender, wish);
-                if let Some(to) = me.ears() {
-                    to.lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .insert(who, sender);
-                } else {
-                    let to = Arc::new(Mutex::new(HashMap::from([(who, sender)])));
-                    me.capture(to, quiet);
-                }
+                me.listen(who, Ear::call(sender, wish), quiet);
             },
         );
+    }
+
+    /// One more phone that hears this computer.
+    fn listen(&self, who: DeviceId, ear: Ear, quiet: bool) {
+        if let Some(to) = self.ears() {
+            to.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(who, ear);
+        } else {
+            let to = Arc::new(Mutex::new(HashMap::from([(who, ear)])));
+            self.capture(to, quiet);
+        }
     }
 
     /// Takes this computer's sound and gives it to every listening phone.
@@ -1106,6 +1128,11 @@ const MASK: SendPlan = SendPlan {
 
 /// The roles whose picture other apps see as a webcam.
 const CAMERAS: [RoleId; 3] = [RoleId::Camera, RoleId::Scan, RoleId::Avatar];
+
+/// Whether a phone plays together with others.
+fn is_timed(s: &RoleStatus) -> bool {
+    flag(&s.settings, "together", false)
+}
 
 /// An avatar can also be only data for other apps.
 fn is_seen(role: RoleId, s: &RoleStatus) -> bool {
@@ -1370,6 +1397,7 @@ fn sound_loop(
     let mut buf = vec![0f32; 960];
     let mut loud = (0f32, 0f32);
     let mut shown = Instant::now();
+    let mut stamps = Stamps::default();
     while !stopped() {
         let q = quiet.load(Ordering::Relaxed);
         let mut from = match open(q) {
@@ -1416,9 +1444,10 @@ fn sound_loop(
                 quiet_from = Instant::now();
                 while quiet_ms >= 10 {
                     quiet_ms -= 10;
+                    let at = stamps.of(480, now_ms());
                     let mut g = to.lock().unwrap_or_else(|e| e.into_inner());
                     for e in g.values_mut() {
-                        e.push(&[0.0; 960]);
+                        e.push(&[0.0; 960], at);
                     }
                 }
                 continue;
@@ -1426,13 +1455,14 @@ fn sound_loop(
             empty = 0;
             quiet_ms = 0;
             quiet_from = Instant::now();
+            let at = stamps.of(n / 2, now_ms());
             for s in buf[..n].chunks(2) {
                 loud.0 = loud.0.max(s[0].abs());
                 loud.1 = loud.1.max(s.get(1).copied().unwrap_or(0.0).abs());
             }
             let mut g = to.lock().unwrap_or_else(|e| e.into_inner());
             for s in g.values_mut() {
-                s.push(&buf[..n]);
+                s.push(&buf[..n], at);
             }
             drop(g);
             if shown.elapsed() > Duration::from_millis(60) {

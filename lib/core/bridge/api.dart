@@ -24,6 +24,10 @@ Future<void> send({required String message}) =>
 /// Stops the phone core loop and drops the active sink.
 Future<void> stop() => YfphBridge.instance.api.crateApiStop();
 
+/// Turns this phone into one of several speakers that play together, or back.
+Future<void> speakerTurn({required bool on_}) =>
+    YfphBridge.instance.api.crateApiSpeakerTurn(on_: on_);
+
 /// Looks for a sheet of paper in a small grey picture. Eight numbers from 0 to 1, x and y of the
 /// corners from the top left with the clock, or none. Remembers the last picture.
 Future<Float32List> pageLook({required List<int> grey, required int width, required int height}) =>

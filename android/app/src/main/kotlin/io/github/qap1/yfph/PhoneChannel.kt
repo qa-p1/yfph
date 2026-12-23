@@ -55,6 +55,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
     private var sink: EventChannel.EventSink? = null
     private val sound = PhoneSound(app)
     private val speaker = Speaker(app)
+    private val inTime = InTimeSpeaker()
     val tags = Tags(activity, ::tell)
 
     var wantsVolumeKeys = false
@@ -79,6 +80,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
 
     fun close() {
         speaker.close()
+        inTime.stop()
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
         pcm.setStreamHandler(null)
@@ -220,6 +222,11 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "speaker.start" -> result.success(inTime.start())
+            "speaker.stop" -> {
+                inTime.stop()
+                result.success(null)
+            }
             "vibrate" -> {
                 vibrate(call.argument<Int>("small") ?: 0, call.argument<Int>("large") ?: 0)
                 result.success(null)

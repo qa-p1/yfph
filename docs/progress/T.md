@@ -26,3 +26,9 @@ name on Linux, the switches, tremor and one hand. Not tried: a real face in fron
 
 Found on the way: the computer refused all touches of the touchpad, keyboard, slides and jog pages, because these pages never said that
 they are in use. `lib/core/input_roles.dart` says it for every page.
+
+## T3: Several phones as speakers
+
+`rust/core/src/clock.rs`, `rust/bridge/src/speaker.rs`, `InTimeSpeaker.kt`, `lib/media/sync_player.dart`, `rust/engine/src/media/ear.rs`. Tested: clocks agree within 1 ms over a real link; a
+click comes at the same moment for a minute from speakers that are too fast, too slow or at 44.1 kHz; two phones, one of which comes later, were 0.02 ms
+apart over the real connection. The tone of "Line them up" is found in a noisy room. Not tried: real phones in a room.

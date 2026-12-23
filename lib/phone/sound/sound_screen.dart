@@ -159,7 +159,11 @@ class _SoundCard extends ConsumerWidget {
             YfPrimaryButton(
               label: 'Start',
               icon: Ph.play,
-              onTap: () => unawaited(ref.startRole(context, role)),
+              onTap: () => unawaited(
+                ref.startRole(context, role, {
+                  if (role == RoleId.pcSound) ...const {'together': false, 'place': 'all'},
+                }),
+              ),
             ),
         ],
       ),
@@ -255,17 +259,23 @@ class _SpeakersState extends ConsumerState<_Speakers> {
             title: d.id == s.me.id ? 'This phone' : d.name,
             value: live,
             onChanged: (v) => unawaited(
-              tryIt(
-                context,
-                () => core.run(
-                  v
-                      ? StartRole(d.id, RoleId.pcSound, {
-                          'mute_pc': true,
-                          'place': phones.length == 1 ? 'all' : (i.isEven ? 'left' : 'right'),
-                        })
-                      : StopRole(d.id, RoleId.pcSound),
-                ),
-              ),
+              tryIt(context, () async {
+                if (!v) return core.run(StopRole(d.id, RoleId.pcSound));
+                await core.run(
+                  StartRole(d.id, RoleId.pcSound, {
+                    'mute_pc': true,
+                    'together': true,
+                    'place': phones.length == 1 ? 'all' : (i.isEven ? 'left' : 'right'),
+                  }),
+                );
+                // A phone that played alone until now joins the others.
+                for (final o in phones) {
+                  final r = s.roles[o.id]?[RoleId.pcSound];
+                  if (o.id == d.id || r?.run != RoleRun.on) continue;
+                  if (r!.settings['together'] == true) continue;
+                  await core.run(ChangeRole(o.id, RoleId.pcSound, const {'together': true}));
+                }
+              }),
             ),
           ),
         )
