@@ -5,11 +5,13 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/desk/board/pc_board_screen.dart';
 import 'package:yfph/desk/cameras/pc_cameras_screen.dart';
 import 'package:yfph/desk/deck/pc_deck_screen.dart';
 import 'package:yfph/desk/home/pc_home_screen.dart';
 import 'package:yfph/desk/input/pc_input_screen.dart';
 import 'package:yfph/desk/pair/pc_pair_screen.dart';
+import 'package:yfph/desk/screens/pc_screens_screen.dart';
 import 'package:yfph/desk/settings/pc_settings_screen.dart';
 import 'package:yfph/desk/sound/pc_sound_screen.dart';
 import 'package:yfph/phone/avatar/avatar_screen.dart';
@@ -47,6 +49,7 @@ import 'package:yfph/phone/soundboard/soundboard_screen.dart';
 import 'package:yfph/phone/stats/stats_screen.dart';
 import 'package:yfph/phone/touchpad/touchpad_screen.dart';
 import 'package:yfph/phone/voice/voice_screen.dart';
+import 'package:yfph/phone/wall/wall_screen.dart';
 
 /// All phone routes defined by docs/plan.md.
 const phoneRoutes = <String>[
@@ -194,10 +197,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/screens', builder: (_, _) => const ScreensScreen()),
       GoRoute(path: '/extended', builder: (_, _) => const ExtendedScreen()),
       GoRoute(path: '/remote', builder: (_, _) => const RemoteScreen()),
-      GoRoute(
-        path: '/wall',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Wall and frame'),
-      ),
+      GoRoute(path: '/wall', builder: (_, _) => const WallScreen()),
       GoRoute(path: '/stats', builder: (_, _) => const StatsScreen()),
       GoRoute(
         path: '/tv',
@@ -211,6 +211,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
         path: '/auto',
         builder: (_, _) => const _PlaceholderScreen(title: 'Automations'),
       ),
+      GoRoute(path: '/desk/board', builder: (_, _) => const PcBoardScreen()),
       GoRoute(path: '/desk/pair', builder: (_, _) => const PcPairScreen()),
       ShellRoute(
         builder: (context, state, child) => _DeskFrame(location: state.uri.path, child: child),
@@ -218,10 +219,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
           GoRoute(path: '/desk/home', builder: (_, _) => const PcHomeScreen()),
           GoRoute(path: '/desk/cameras', builder: (_, _) => const PcCamerasScreen()),
           GoRoute(path: '/desk/sound', builder: (_, _) => const PcSoundScreen()),
-          GoRoute(
-            path: '/desk/screens',
-            builder: (_, _) => const _PlaceholderScreen(title: 'Screens', desk: true),
-          ),
+          GoRoute(path: '/desk/screens', builder: (_, _) => const PcScreensScreen()),
           GoRoute(path: '/desk/deck', builder: (_, _) => const PcDeckScreen()),
           GoRoute(path: '/desk/input', builder: (_, _) => const PcInputScreen()),
           GoRoute(

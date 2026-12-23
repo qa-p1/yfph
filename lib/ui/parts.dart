@@ -3,6 +3,7 @@ export 'ask_text.dart';
 export 'code_field.dart';
 export 'deck_grid.dart';
 export 'device_card.dart';
+export 'edge_page.dart';
 export 'failure_card.dart';
 export 'inline_button.dart';
 export 'kept.dart';

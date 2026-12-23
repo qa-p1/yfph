@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,7 +50,20 @@ class _YfphAppState extends ConsumerState<YfphApp> {
     return MaterialApp.router(
       scaffoldMessengerKey: _messenger,
       builder: (context, child) {
-        final page = Duties(messenger: _messenger, child: child ?? const SizedBox.shrink());
+        final page = Duties(
+          messenger: _messenger,
+          open: (page) {
+            final r = _router;
+            if (r == null) return;
+            final now = r.routerDelegate.currentConfiguration.last.matchedLocation;
+            if (page.isEmpty) {
+              if (now == '/desk/board') r.canPop() ? r.pop() : r.go('/desk/home');
+            } else if (now != '/$page') {
+              unawaited(r.push('/$page'));
+            }
+          },
+          child: child ?? const SizedBox.shrink(),
+        );
         if (bigger == 1.0) return page;
         final media = MediaQuery.of(context);
         return MediaQuery(

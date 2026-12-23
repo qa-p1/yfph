@@ -1,7 +1,8 @@
 //! The video wall and sharing to a class.
 //!
 //! A phone with the wall page open sends `wall.join`. `wall.scan` lets all of them show their mark,
-//! `wall.photo` takes the photo and lines them up. `wall` tells everybody how it looks.
+//! `wall.photo` takes the photo and lines them up. `wall.show {on}` fills all of them with their
+//! part. `wall` tells everybody how it looks.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
@@ -36,6 +37,8 @@ struct State {
     source: ScreenSource,
     /// Who takes the photo right now.
     scanning: Option<Who>,
+    /// The devices are full of their part. Otherwise they show the page with the buttons.
+    showing: bool,
 }
 
 impl State {
@@ -130,6 +133,7 @@ impl Wall {
                 "source": g.source,
                 "lined_up": g.layout.is_some(),
                 "scanning": g.scanning.is_some(),
+                "showing": g.showing,
             })
         });
         Self {
@@ -207,6 +211,11 @@ impl Feature for Wall {
                 let Some(page) = page(&v) else { return };
                 let by = {
                     let mut g = self.lock();
+                    let known = |l: &Layout| l.tiles.iter().any(|t| t.id == *from);
+                    if g.showing && g.layout.as_ref().is_some_and(|l| !known(l)) {
+                        // The one that took the photo looks on. It would spoil the picture.
+                        return;
+                    }
                     let taken: Vec<u8> = g.members.values().map(|m| m.code).collect();
                     let free = (1..32).find(|c| !taken.contains(c)).unwrap_or(31);
                     let code = g.members.get(from).map_or(free, |m| m.code);
@@ -226,6 +235,12 @@ impl Feature for Wall {
                 }
             }
             "wall.leave" => self.on_gone(from),
+            "wall.show" => {
+                let mut g = self.lock();
+                g.showing = flag(&v, "on") && !g.members.is_empty();
+                drop(g);
+                self.deal_soon();
+            }
             "wall.source" => {
                 let s = v.get("source").cloned().unwrap_or_default();
                 if let Ok(s) = serde_json::from_value(s) {
@@ -279,6 +294,7 @@ impl Feature for Wall {
                         g.layout = arrange(&seen);
                         // The one that took the photo is not part of the wall.
                         g.members.remove(&by);
+                        g.showing = true;
                     }
                     drop(g);
                     if missing.is_empty() {
@@ -297,7 +313,9 @@ impl Feature for Wall {
         let (left, stop) = {
             let mut g = self.lock();
             let stop = g.scanning.as_ref() == Some(who);
-            (g.members.remove(who).is_some(), stop)
+            let left = g.members.remove(who).is_some();
+            g.showing &= !g.members.is_empty();
+            (left, stop)
         };
         if stop {
             self.marks(None);

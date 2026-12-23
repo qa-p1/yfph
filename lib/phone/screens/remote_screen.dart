@@ -12,7 +12,7 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/gestures.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/talk.dart';
-import 'package:yfph/phone/screens/screen_parts.dart';
+import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/landscape.dart';
 import 'package:yfph/ui/parts.dart';
 import 'package:yfph/ui/type_bar.dart';

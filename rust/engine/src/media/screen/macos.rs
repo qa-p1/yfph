@@ -140,6 +140,76 @@ pub fn windows() -> Vec<AppWindow> {
         .collect()
 }
 
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXUIElementCreateApplication(pid: i32) -> *mut AnyObject;
+    fn AXUIElementCopyAttributeValue(
+        of: *mut AnyObject,
+        what: *const NSString,
+        out: *mut *mut AnyObject,
+    ) -> i32;
+    fn AXUIElementSetAttributeValue(
+        of: *mut AnyObject,
+        what: *const NSString,
+        to: *mut AnyObject,
+    ) -> i32;
+    fn AXValueCreate(kind: u32, from: *const std::ffi::c_void) -> *mut AnyObject;
+}
+
+/// Moves a window. The Mac allows it together with pointer and keys.
+pub fn move_window(id: &str, x: i32, y: i32, width: u32, height: u32) {
+    let Ok(c) = content() else { return };
+    // SAFETY: the objects come from "create" and "copy" calls, so each is ours and released by
+    // `Retained`. Text and lists of Foundation are the same as those of CoreFoundation.
+    unsafe {
+        let all = c.windows();
+        let Some(w) = all.iter().find(|w| w.windowID().to_string() == id) else {
+            return;
+        };
+        let (Some(app), Some(title)) = (w.owningApplication(), w.title()) else {
+            return;
+        };
+        let Some(app) = Retained::from_raw(AXUIElementCreateApplication(app.processID())) else {
+            return;
+        };
+        let read = |of: &AnyObject, what: &str| {
+            let mut out = std::ptr::null_mut();
+            let r = AXUIElementCopyAttributeValue(
+                std::ptr::from_ref(of).cast_mut(),
+                &*NSString::from_str(what),
+                &mut out,
+            );
+            Retained::from_raw(out).filter(|_| r == 0)
+        };
+        let Some(list) = read(&app, "AXWindows") else {
+            return;
+        };
+        let list: Retained<NSArray> = Retained::cast_unchecked(list);
+        for one in &list {
+            let name: Option<Retained<NSString>> =
+                read(&one, "AXTitle").map(|t| Retained::cast_unchecked(t));
+            if name.is_none_or(|n| *n != *title) {
+                continue;
+            }
+            let at = CGPoint::new(f64::from(x), f64::from(y));
+            let size = CGSize::new(f64::from(width), f64::from(height));
+            // 1 is a point, 2 a size.
+            for (what, kind, from) in [
+                ("AXPosition", 1, (&raw const at).cast()),
+                ("AXSize", 2, (&raw const size).cast()),
+            ] {
+                if let Some(v) = Retained::from_raw(AXValueCreate(kind, from)) {
+                    AXUIElementSetAttributeValue(
+                        Retained::as_ptr(&one).cast_mut(),
+                        &*NSString::from_str(what),
+                        Retained::as_ptr(&v).cast_mut(),
+                    );
+                }
+            }
+        }
+    }
+}
+
 struct Picture(CFRetained<CVPixelBuffer>);
 
 // SAFETY: Core Video buffers may be used from any thread, and only one holds it at a time.

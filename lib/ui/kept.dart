@@ -14,6 +14,8 @@ final keptProvider = Provider<Map<String, Object?>>((ref) {
 });
 
 T _as<T>(Object? v, T fallback) => switch (v) {
+  // Not the same as "nothing chosen" where a page allows that.
+  null => fallback,
   final T t => t,
   final num n when fallback is double => n.toDouble() as T,
   final num n when fallback is int => n.toInt() as T,

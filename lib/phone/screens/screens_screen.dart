@@ -5,7 +5,7 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
-import 'package:yfph/phone/screens/screen_parts.dart';
+import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/desk_map.dart';
 import 'package:yfph/ui/parts.dart';
 
@@ -133,11 +133,6 @@ class ScreensScreen extends ConsumerWidget {
     );
   }
 }
-
-/// The slider shows percent. The computer takes megabits a second, 2 to 40, where the low end
-/// matters most.
-double sharpnessToPercent(double mbit) => ((mbit - 2) / 38 * 100).clamp(0, 100).toDouble();
-double percentToSharpness(double percent) => (2 + percent / 100 * 38).roundToDouble();
 
 typedef _Set = void Function(Map<String, Object?> patch);
 

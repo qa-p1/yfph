@@ -27,6 +27,10 @@ class FakeCore implements CoreApi {
   final List<Command> recordedCommands = [];
   final List<InputEvent> recordedInputs = [];
 
+  /// Lets the other side tell something by itself.
+  void say(String topic, Map<String, Object?> v) =>
+      emitEvent(ToldEvent(from: 'pc', topic: topic, v: v));
+
   /// What the other side answers, by topic. Tests add their own.
   final Map<String, Answer> answers = fakeAnswers();
 

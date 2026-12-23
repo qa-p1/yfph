@@ -5,6 +5,7 @@ pub mod front;
 pub mod playing;
 pub mod power;
 pub mod privacy;
+pub mod rest;
 pub mod shortcuts;
 pub mod slides;
 pub mod system;

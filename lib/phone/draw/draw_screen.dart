@@ -15,7 +15,7 @@ import 'package:yfph/core/models.dart';
 import 'package:yfph/core/screen_touch.dart';
 import 'package:yfph/core/talk.dart';
 import 'package:yfph/phone/draw/draw_parts.dart';
-import 'package:yfph/phone/screens/screen_parts.dart';
+import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/ask_keys.dart';
 import 'package:yfph/ui/board_view.dart';
 import 'package:yfph/ui/landscape.dart';

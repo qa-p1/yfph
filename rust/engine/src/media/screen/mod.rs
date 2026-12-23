@@ -239,6 +239,38 @@ pub fn place_of(s: &ScreenSource) -> Option<Place> {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use linux::on_wayland;
+
+/// Moves the windows of an app onto a screen. Those that are there already stay as they are.
+/// Wayland lets no program do that.
+pub fn bring(app: &str, screen: &ScreenSource) {
+    let ScreenSource::Display(id) = screen else {
+        return;
+    };
+    let all = displays();
+    let Some(d) = all.iter().find(|d| d.id == *id) else {
+        return;
+    };
+    for w in windows() {
+        let (mid_x, mid_y) = (w.x + w.width as i32 / 2, w.y + w.height as i32 / 2);
+        let there = (d.x..d.x + d.width as i32).contains(&mid_x)
+            && (d.y..d.y + d.height as i32).contains(&mid_y);
+        if there || !w.app.eq_ignore_ascii_case(app) {
+            continue;
+        }
+        let (width, height) = (w.width.min(d.width), w.height.min(d.height));
+        let x = d.x + (d.width - width) as i32 / 2;
+        let y = d.y + (d.height - height) as i32 / 2;
+        #[cfg(target_os = "windows")]
+        windows::move_window(&w.id, x, y, width, height);
+        #[cfg(target_os = "macos")]
+        macos::move_window(&w.id, x, y, width, height);
+        #[cfg(target_os = "linux")]
+        linux::move_window(&w.id, x, y, width, height);
+    }
+}
+
 /// How many points the source has across and down, as far as the system tells.
 pub fn size_of(s: &ScreenSource) -> Option<(u32, u32)> {
     #[cfg(target_os = "linux")]

@@ -12,7 +12,7 @@ import 'package:yfph/core/models.dart';
 import 'package:yfph/media/phone_media.dart';
 import 'package:yfph/phone/gamepad/gamepad_screen.dart';
 import 'package:yfph/phone/gamepad/layouts_store.dart';
-import 'package:yfph/phone/screens/screen_parts.dart';
+import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/landscape.dart';
 import 'package:yfph/ui/parts.dart';
 import 'package:yfph/ui/sample_game.dart';

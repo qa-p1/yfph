@@ -57,6 +57,11 @@ Size extraSize(Size page, {double room = 150, double pixelRatio = 3}) {
   return Size((s.width ~/ 2 * 2).toDouble(), (s.height ~/ 2 * 2).toDouble());
 }
 
+/// The slider shows percent. The computer takes megabits a second, 2 to 40, where the low end
+/// matters most.
+double sharpnessToPercent(double mbit) => ((mbit - 2) / 38 * 100).clamp(0, 100).toDouble();
+double percentToSharpness(double percent) => (2 + percent / 100 * 38).roundToDouble();
+
 /// Chooses a screen or window of the computer. Null when nothing was chosen.
 Future<Map<String, Object?>?> pickSource(
   BuildContext context, {
@@ -137,4 +142,16 @@ extension PcName on WidgetRef {
   Device? get pcNow =>
       read(coreProvider).now.devices.where((d) => d.kind.isComputer && d.active).firstOrNull;
   String get pcName => pc?.name ?? 'your computer';
+
+  /// What a source like `{kind: window, id: …}` is called.
+  String sourceName(Map<String, Object?> source) {
+    final all = watch(pcScreensProvider).value;
+    final id = source.str('id');
+    if (source['kind'] == 'window') {
+      final w = all?.windows.where((w) => w.str('id') == id).firstOrNull;
+      return w == null ? 'A window' : w.str('app');
+    }
+    final d = id.isEmpty ? all?.main : all?.displays.where((d) => d.str('id') == id).firstOrNull;
+    return d == null ? 'The main screen' : d.str('name');
+  }
 }

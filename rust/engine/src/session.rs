@@ -360,7 +360,8 @@ impl Session {
             Arc::new(pc::Power::new(&talk, pc::real_power())),
             Arc::new(pc::Apps(talk.clone())),
             Arc::new(pc::AskSetup(talk.clone())),
-            Arc::new(screens::ScreenList(talk.clone())),
+            Arc::new(screens::ScreenList::new(&talk, inner.media.as_ref())),
+            Arc::new(screens::Rest::new(&talk)),
         ];
         if let (Some(media), Some(dir)) = (&inner.media, sounds_dir) {
             let sounds = sound::Sounds::new(&talk, dir, media.microphone());

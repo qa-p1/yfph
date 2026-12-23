@@ -91,10 +91,10 @@ class MediaStreamTrackNative extends MediaStreamTrack {
       <String, dynamic>{
         'trackId': _trackId,
         'peerConnectionId': _peerConnectionId,
-        'path': '${filePath.path}/captureFrame.png'
+        'path': '${filePath.path}/captureFrame.jpg'
       },
     );
-    return File('${filePath.path}/captureFrame.png')
+    return File('${filePath.path}/captureFrame.jpg')
         .readAsBytes()
         .then((value) => value.buffer);
   }

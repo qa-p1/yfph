@@ -9,7 +9,7 @@ import 'package:yfph/phone/draw/draw_screen.dart';
 import 'package:yfph/phone/gamepad/stream_screen.dart';
 import 'package:yfph/phone/screens/extended_screen.dart';
 import 'package:yfph/phone/screens/remote_screen.dart';
-import 'package:yfph/phone/screens/screen_parts.dart';
+import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/phone/screens/screens_screen.dart';
 import 'package:yfph/ui/desk_map.dart';
 

@@ -35,6 +35,8 @@ struct Ask {
     size: (u32, u32),
     /// Where that screen stands on the desk.
     spot: Spot,
+    /// An app whose windows always go there.
+    keep: Option<String>,
     wish: Wish,
     bits: u64,
 }
@@ -55,6 +57,7 @@ impl Ask {
                 (0, 0)
             },
             spot: Spot::of(text(s, "side"), text(s, "beside")),
+            keep: text(s, "keep").filter(|k| !k.is_empty()).map(str::to_owned),
             wish: Wish {
                 fps: (num(s, "fps", 60.0) as u32).clamp(5, 60),
                 most: num(s, "max_side", 0.0).max(0.0) as u32,
@@ -244,9 +247,29 @@ impl MediaHost {
                     drop(g);
                     put(left, top);
                     me.out.note(&key.0, role, None, None);
-                    me.open_show(key, turn);
+                    me.open_show(key.clone(), turn);
+                    me.keep_windows(key, turn);
                 }
                 Err(f) => me.out.note(&key.0, role, None, Some(f)),
+            }
+        });
+    }
+
+    /// Brings the windows of the chosen app to the extra screen, also those that open later.
+    fn keep_windows(&self, key: Key, turn: u64) {
+        let me = self.me.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(2));
+            let Some(h) = me.upgrade() else { return };
+            let now = {
+                let g = h.lock();
+                let Some(s) = g.shows.open.get(&key).filter(|s| s.turn == turn) else {
+                    return;
+                };
+                s.ask.keep.clone().zip(s.source.clone())
+            };
+            if let Some((app, screen)) = now {
+                crate::media::screen::bring(&app, &screen);
             }
         });
     }
@@ -329,6 +352,17 @@ impl MediaHost {
         if let Some(s) = self.lock().shows.open.get_mut(key) {
             s.view = Some(view);
         }
+    }
+
+    /// The extra screens, each with the phone that it was made for.
+    pub fn extras(&self) -> Vec<(DeviceId, String)> {
+        let g = self.lock();
+        let all = g.shows.open.iter();
+        all.filter_map(|(key, s)| match &s.extra.as_ref()?.source {
+            ScreenSource::Display(id) => Some((key.0.clone(), id.clone())),
+            ScreenSource::Window(_) => None,
+        })
+        .collect()
     }
 
     /// Looks at a screen of this computer until the view is dropped.

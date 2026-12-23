@@ -165,6 +165,29 @@ pub fn windows() -> Vec<AppWindow> {
     out
 }
 
+/// Asks the window manager to move a window.
+pub fn move_window(id: &str, x: i32, y: i32, width: u32, height: u32) {
+    use x11rb::protocol::xproto::{ClientMessageEvent, ConfigureWindowAux, EventMask};
+    let Some((c, n)) = connect() else { return };
+    let Ok(w) = id.parse::<Window>() else { return };
+    let root = c.setup().roots[n].root;
+    let names = Names { c: &c };
+    // A window that fills its screen would stay there.
+    let state = names.atom("_NET_WM_STATE");
+    let across = names.atom("_NET_WM_STATE_MAXIMIZED_HORZ");
+    let down = names.atom("_NET_WM_STATE_MAXIMIZED_VERT");
+    let off = ClientMessageEvent::new(32, w, state, [0, across, down, 1, 0]);
+    let mask = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+    let _ = c.send_event(false, root, mask, off);
+    let to = ConfigureWindowAux::new()
+        .x(x)
+        .y(y)
+        .width(width)
+        .height(height);
+    let _ = c.configure_window(w, &to);
+    let _ = c.flush();
+}
+
 fn rect(c: &RustConnection, root: Window, w: Window) -> Option<(i32, i32, u32, u32)> {
     let g = c.get_geometry(w).ok()?.reply().ok()?;
     let at = c.translate_coordinates(w, root, 0, 0).ok()?.reply().ok()?;

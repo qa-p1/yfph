@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:screen_brightness/screen_brightness.dart';
 import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/phone/screens/screen_view.dart';
 import 'package:yfph/core/commands.dart';
@@ -10,7 +11,7 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/screen_touch.dart';
-import 'package:yfph/phone/screens/screen_parts.dart';
+import 'package:yfph/ui/screen_parts.dart';
 import 'package:yfph/ui/landscape.dart';
 import 'package:yfph/ui/parts.dart';
 import 'package:yfph/ui/type_bar.dart';
@@ -43,6 +44,11 @@ class _ExtendedScreenState extends ConsumerState<ExtendedScreen> {
   void dispose() {
     _hide?.cancel();
     _resize?.cancel();
+    // What was changed on the computer is how it starts next time.
+    final now = _core.now.roles[_core.now.me.id]?[RoleId.screen]?.settings;
+    if (now != null) {
+      unawaited(_core.run(SaveSettings({'role.screen': now})).catchError((Object _) {}));
+    }
     unawaited(_core.run(StopRole(_core.now.me.id, RoleId.screen)).catchError((Object _) {}));
     super.dispose();
   }
@@ -80,12 +86,26 @@ class _ExtendedScreenState extends ConsumerState<ExtendedScreen> {
 
   void _leave() => context.canPop() ? context.pop() : context.go('/screens');
 
+  /// Nobody is at the computer, or it sleeps and answers no more.
+  bool _sleeps(Map<String, Object?> v) {
+    if (_asked == null || !v.yes('sleep', or: true)) return false;
+    final rest = ref.watch(topicProvider('rest'));
+    return ref.watch(reachableProvider) == null || (rest?.yes('on') ?? false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final v = ref.roleSettings(RoleId.screen);
     final name = ref.pcName;
     final mode = v.str('mode', 'extend');
     final role = ref.myRole(RoleId.screen);
+    // Stopped on the computer.
+    ref.listen(stateProvider, (old, now) {
+      bool on(AsyncValue<CoreState>? s) =>
+          s?.value?.roles[s.value?.me.id]?[RoleId.screen]?.run == RoleRun.on;
+      final linked = ref.read(reachableProvider) != null;
+      if (on(old) && !on(now) && linked && role.problem == null && _asked != null) _leave();
+    });
     final screens = ref.watch(pcScreensProvider).value;
     final says = switch (mode) {
       'mirror' => 'This phone shows $name',
@@ -114,6 +134,7 @@ class _ExtendedScreenState extends ConsumerState<ExtendedScreen> {
                     : 'Waiting for the picture',
                 sample: ref.watch(coreProvider) is FakeCore ? const _SampleWindow() : null,
               ),
+              if (_sleeps(v)) const _Asleep(),
               if (role.problem == null)
                 Align(
                   alignment: Alignment.topCenter,
@@ -212,6 +233,34 @@ class _Pill extends StatelessWidget {
 }
 
 /// A chat window that was moved here, for made-up devices.
+/// Black, and as dark as the phone can be.
+class _Asleep extends StatefulWidget {
+  const _Asleep();
+
+  @override
+  State<_Asleep> createState() => _AsleepState();
+}
+
+class _AsleepState extends State<_Asleep> {
+  @override
+  void initState() {
+    super.initState();
+    ScreenBrightness.instance.setApplicationScreenBrightness(0).ignore();
+  }
+
+  @override
+  void dispose() {
+    ScreenBrightness.instance.resetApplicationScreenBrightness().ignore();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Dark, because the computer rests',
+    child: ColoredBox(color: context.yf.bg),
+  );
+}
+
 class _SampleWindow extends StatelessWidget {
   const _SampleWindow();
 

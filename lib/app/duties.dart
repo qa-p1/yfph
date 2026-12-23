@@ -8,15 +8,22 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/talk.dart';
 import 'package:yfph/core/wake.dart';
+import 'package:yfph/desk/board/pc_board_screen.dart';
 import 'package:yfph/ui/topic.dart';
 
 /// What runs behind every page: messages at the bottom, the heat warning, locking the computer when
 /// its person walks away, and waking it when they are back home.
 class Duties extends ConsumerStatefulWidget {
-  const Duties({super.key, required this.messenger, required this.child, this.motion});
+  const Duties({super.key, required this.messenger, required this.child, this.motion, this.open});
 
   final GlobalKey<ScaffoldMessengerState> messenger;
   final Widget child;
+
+  /// Goes to a page that another device asks for. An empty one closes that page again.
+  final void Function(String page)? open;
+
+  /// The pages a computer may open here. All of them only show something or wait for a finger.
+  static const mayOpen = {'extended', 'wall', 'remote', 'stream', 'draw'};
 
   /// How hard the phone moves, without gravity. Tests give their own.
   final Stream<double>? motion;
@@ -53,6 +60,26 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
           for (final a in e.v['at'] as List<Object?>? ?? const <Object?>[]) '$a',
         ]);
       }),
+      _core.told('page.open').listen((e) {
+        final page = e.v.str('page');
+        final seen = WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed;
+        final can =
+            _core.now.me.kind.isPhone &&
+            Duties.mayOpen.contains(page) &&
+            seen == AppLifecycleState.resumed;
+        if (can) widget.open?.call(page);
+        _core.hint('page.open', {'q': e.v['q'], 'shown': can}, e.from);
+      }),
+      if (_core.now.me.kind.isComputer)
+        _core.told('board').listen((e) {
+          final board = ref.read(pcBoardProvider);
+          if (e.v['do'] == 'close') {
+            widget.open?.call('');
+          } else {
+            board.apply(e.v);
+            if (e.v['do'] == 'open') widget.open?.call('desk/board');
+          }
+        }),
       _core.states.listen(_onState),
     ]);
     _onState(_core.now);

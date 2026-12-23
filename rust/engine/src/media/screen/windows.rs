@@ -41,8 +41,9 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{
     DrawIconEx, EnumWindows, GetCursorInfo, GetIconInfo, GetWindowLongW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, CURSORINFO, CURSOR_SHOWING,
-    DI_NORMAL, GWL_EXSTYLE, ICONINFO, MONITORINFOF_PRIMARY, WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, SetWindowPos,
+    ShowWindow, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, GWL_EXSTYLE, ICONINFO, MONITORINFOF_PRIMARY,
+    SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use super::{AppWindow, Bgra, Display, Grab, ScreenError, ScreenSource};
@@ -250,6 +251,27 @@ pub fn windows() -> Vec<AppWindow> {
         })
         .filter(|w| w.width > 40 && w.height > 40)
         .collect()
+}
+
+/// Moves a window and leaves it where it is in the pile.
+pub fn move_window(id: &str, x: i32, y: i32, width: u32, height: u32) {
+    let Ok(n) = id.parse::<isize>() else { return };
+    let w = HWND(n as *mut _);
+    // SAFETY: a window that is gone only makes these calls fail.
+    unsafe {
+        if IsZoomed(w).as_bool() {
+            let _ = ShowWindow(w, SW_SHOWNOACTIVATE);
+        }
+        let _ = SetWindowPos(
+            w,
+            None,
+            x,
+            y,
+            width as i32,
+            height as i32,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
 }
 
 fn find_monitor(id: &str) -> Option<(HMONITOR, RECT)> {
