@@ -20,6 +20,7 @@ pub mod plugins;
 
 pub mod session;
 pub mod setup;
+pub mod speech;
 pub mod stats;
 pub mod track;
 pub mod tv;

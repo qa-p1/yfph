@@ -24,6 +24,7 @@ import 'package:yfph/phone/camera/camera_screen.dart';
 import 'package:yfph/phone/deck/deck_edit_screen.dart';
 import 'package:yfph/phone/deck/deck_screen.dart';
 import 'package:yfph/phone/devices/devices_screen.dart';
+import 'package:yfph/phone/dictate/dictate_screen.dart';
 import 'package:yfph/phone/draw/draw_screen.dart';
 import 'package:yfph/phone/gamepad/gamepad_screen.dart';
 import 'package:yfph/phone/gamepad/stream_screen.dart';
@@ -172,10 +173,7 @@ GoRouter createRouter(CoreState initialState, {String? initialLocation, bool? is
       GoRoute(path: '/shoot', builder: (_, _) => const ShootScreen()),
       GoRoute(path: '/voice', builder: (_, _) => const VoiceScreen()),
       GoRoute(path: '/soundboard', builder: (_, _) => const SoundboardScreen()),
-      GoRoute(
-        path: '/dictate',
-        builder: (_, _) => const _PlaceholderScreen(title: 'Dictate', alwaysDark: true),
-      ),
+      GoRoute(path: '/dictate', builder: (_, _) => const DictateScreen()),
       GoRoute(path: '/sound', builder: (_, _) => const SoundScreen()),
       GoRoute(path: '/jog', builder: (_, _) => const JogScreen()),
       GoRoute(path: '/on-pc', builder: (_, _) => const OnPcScreen()),

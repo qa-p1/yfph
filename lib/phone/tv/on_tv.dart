@@ -6,6 +6,7 @@ import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/talk.dart';
+import 'package:yfph/phone/dictate/speech_models.dart';
 import 'package:yfph/ui/parts.dart';
 import 'package:yfph/ui/screen_parts.dart';
 
@@ -94,6 +95,42 @@ class _TypeSheetState extends State<_TypeSheet> {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+/// Writes on the TV what is said to the phone, for as long as the sheet is open.
+Future<void> speakToTv(BuildContext context, WidgetRef ref) async {
+  await ref.startRole(context, RoleId.dictate, {'mode': 'tv', 'sound': 'phone'});
+  if (!context.mounted) return;
+  await showYfSheet<void>(context, builder: (_) => const _SpeakSheet());
+  ref.stopRole(RoleId.dictate);
+}
+
+class _SpeakSheet extends ConsumerWidget {
+  const _SpeakSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.yf;
+    final v = ref.watch(topicProvider('dictate')) ?? const <String, Object?>{};
+    final models = v.maps('models');
+    if (models.isNotEmpty && !models.any((m) => m.yes('have'))) return const SpeechSetup();
+    final heard = v.str('now', v.maps('lines').lastOrNull?.str('text') ?? '');
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: YfSpace.m,
+      children: [
+        Text('Speak to the TV', style: YfType.heading.copyWith(color: p.ink)),
+        Text(
+          'Open the search on the TV, then say what you look for.',
+          style: YfType.body.copyWith(color: p.inkSoft),
+        ),
+        Text(heard, style: YfType.heading.copyWith(color: p.accentText)),
+        const LevelBars(role: RoleId.dictate),
+        YfPrimaryButton(label: 'Done', icon: Ph.check, onTap: () => Navigator.of(context).pop()),
       ],
     );
   }

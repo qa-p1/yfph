@@ -34,6 +34,7 @@ final class PhoneChannel: NSObject, FlutterStreamHandler, CXCallObserverDelegate
   private var sink: FlutterEventSink?
   private let calls = CXCallObserver()
   private var haptics: CHHapticEngine?
+  private let synthesizer = AVSpeechSynthesizer()
   private var shaking: CHHapticPatternPlayer?
   private var player: AVAudioPlayer?
   private var played: FlutterResult?
@@ -116,6 +117,8 @@ final class PhoneChannel: NSObject, FlutterStreamHandler, CXCallObserverDelegate
       record(call.arguments as? String, result)
     case "voice.done":
       result(recorded())
+    case "voice.speak":
+      result(speak(args["text"] as? String ?? "", args["lang"] as? String ?? ""))
     case "film":
       film(call.arguments as? String)
       result(nil)
@@ -300,6 +303,20 @@ final class PhoneChannel: NSObject, FlutterStreamHandler, CXCallObserverDelegate
     let page = AVPlayerViewController()
     page.player = AVPlayer(url: URL(fileURLWithPath: path))
     top.present(page, animated: true) { page.player?.play() }
+  }
+
+  /// Says something in a language. False when this phone has no voice for it.
+  private func speak(_ text: String, _ lang: String) -> Bool {
+    let full = lang == "zh" ? "zh-CN" : lang
+    let voices = AVSpeechSynthesisVoice.speechVoices()
+    guard
+      let voice = AVSpeechSynthesisVoice(language: full)
+        ?? voices.first(where: { $0.language.hasPrefix(lang) })
+    else { return false }
+    let words = AVSpeechUtterance(string: text)
+    words.voice = voice
+    synthesizer.speak(words)
+    return true
   }
 
   /// A notification, also while the app is open. Without a title the last one goes away.

@@ -51,6 +51,38 @@ jobs:
       - name: Flutter test
         run: flutter test
 
+  # The real speech models, which have to be downloaded. The second time without any network: what is
+  # said never leaves the computer.
+  speech:
+    runs-on: ubuntu-24.04
+    env:
+      YFPH_MODELS: ${{ github.workspace }}/build/speech
+      YFPH_SAMPLE: ${{ github.workspace }}/build/sample.wav
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.0'
+      - name: Install Linux dev libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libpulse-dev libudev-dev libclang-dev libxtst-dev libxkbcommon-dev libpipewire-0.3-dev libspa-0.2-dev libv4l-dev
+      - uses: actions/cache@v4
+        with:
+          path: build/speech
+          key: speech-${{ hashFiles('rust/engine/src/speech/models.rs') }}
+      # A speech of 1961 that belongs to nobody any more.
+      - name: A recorded sentence
+        run: |
+          mkdir -p build
+          curl -fsSL --retry 5 -o build/sample.wav https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.7.6/samples/jfk.wav
+      - name: Hear and translate
+        run: cargo test --manifest-path rust/Cargo.toml -p yfph_engine --test speech -- --ignored --nocapture --test-threads 1
+      - name: The same without a network
+        run: |
+          test="$(ls -t rust/target/debug/deps/speech-* | grep -v '\.d$' | head -1)"
+          sudo unshare -n env YFPH_MODELS="$YFPH_MODELS" YFPH_SAMPLE="$YFPH_SAMPLE" "$test" --ignored --test-threads 1
+
   engine:
     strategy:
       fail-fast: false

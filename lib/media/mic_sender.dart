@@ -84,7 +84,7 @@ class MicSender implements RoleDriver {
   Future<void> start(Map<String, Object?> settings) async {
     await stop();
     _now = Map.of(settings);
-    await _audio.use(mic: true);
+    await _audio.use(by: this, mic: true);
     await _open(_now);
     _headphones.addListener(_monitor);
     await _me.start();
@@ -125,7 +125,7 @@ class MicSender implements RoleDriver {
     _headphones.removeListener(_monitor);
     await _me.stop();
     await _rtc.stop();
-    if (_track != null) await _audio.use(mic: false);
+    if (_track != null) await _audio.use(by: this, mic: false);
     await _close();
   }
 }

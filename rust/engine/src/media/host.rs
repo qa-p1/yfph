@@ -124,6 +124,7 @@ pub type WatchSound = Arc<dyn Fn(&DeviceId, &[f32]) + Send + Sync>;
 struct State {
     watching: HashMap<DeviceId, Watching>,
     watch_sound: Option<WatchSound>,
+    dictate_sound: Option<WatchSound>,
     /// Phones that listen to a phone that watches.
     listeners: HashMap<DeviceId, (DeviceId, SoundSender)>,
     slots: HashMap<Key, Slot>,
@@ -560,6 +561,11 @@ impl MediaHost {
         self.lock().watch_sound = Some(to);
     }
 
+    /// Gets the voice of phones that dictate.
+    pub fn on_dictate_sound(&self, to: WatchSound) {
+        self.lock().dictate_sound = Some(to);
+    }
+
     pub fn change(&self, id: &DeviceId, role: RoleId, patch: JsonMap) {
         self.out.change(id, role, patch);
     }
@@ -675,6 +681,19 @@ impl MediaHost {
                     sound: Some(Box::new(move |pcm| {
                         if let Some(me) = me.upgrade() {
                             me.hear_room(&id, pcm);
+                        }
+                    })),
+                    state,
+                    ..Default::default()
+                }
+            }
+            "dictate" => {
+                let me = Arc::downgrade(self);
+                Handlers {
+                    sound: Some(Box::new(move |pcm| {
+                        let to = me.upgrade().and_then(|m| m.lock().dictate_sound.clone());
+                        if let Some(t) = to {
+                            t(&id, pcm);
                         }
                     })),
                     state,
@@ -907,6 +926,13 @@ impl MediaHost {
         });
     }
 
+    /// How loud it is, for the bars on the phone.
+    pub fn tell_level(&self, id: &DeviceId, role: RoleId, rms: f32) {
+        let v = vec![meter(rms)];
+        self.out.levels(role, v.clone());
+        self.out.send(id, Message::Levels { role, v });
+    }
+
     fn on_mic_level(&self, id: &DeviceId, rms: f32) {
         self.cam.level(id, rms);
         let show = {
@@ -921,15 +947,7 @@ impl MediaHost {
             }
         };
         if let Some(v) = show {
-            let v = vec![meter(v)];
-            self.out.levels(RoleId::Mic, v.clone());
-            self.out.send(
-                id,
-                Message::Levels {
-                    role: RoleId::Mic,
-                    v,
-                },
-            );
+            self.tell_level(id, RoleId::Mic, v);
         }
     }
 
@@ -984,6 +1002,7 @@ const STREAMS: &[(RoleId, &[&str])] = &[
     (RoleId::Scan, &["desk"]),
     (RoleId::Watch, &["watch"]),
     (RoleId::Mic, &["mic", "me"]),
+    (RoleId::Dictate, &["dictate"]),
     (RoleId::PcSound, &["pcsound"]),
     (RoleId::PhoneSound, &["phonesound"]),
     (RoleId::PhoneScreen, &["phone"]),

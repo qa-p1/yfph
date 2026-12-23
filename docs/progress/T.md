@@ -1,0 +1,19 @@
+# Group T and TV: words, music and the TV
+
+## T2: Pads, piano and DJ
+
+`rust/engine/src/music/`, `features/pads.rs`, `lib/phone/pads/`. Tested: notes come in pairs also after a lost phone, C minor never gives E,
+the MIDI file opens with the same notes, the decks, and the page with several fingers. Not tried: MIDI ports of other programs on
+Windows and Mac, force on an iPhone.
+
+## U3: TV remote
+
+`rust/engine/src/tv/`, `features/tv.rs`, `lib/phone/tv/`, `lib/ui/tv_parts.dart`, and "Send to a TV" under Screens on the computer. Tested against
+made-up TVs that answer like Roku, Samsung, LG, Android TV (pairing over real TLS), Chromecast and DLNA; the live stream was read by
+ffprobe without a complaint. Not tried: any real TV.
+
+## T1: Dictate, captions and translate
+
+`rust/engine/src/speech/`, `features/dictate.rs`, `overlay/words.rs`, `apps/field.rs`, `lib/phone/dictate/`, `lib/media/dictate_sender.dart`. Tested: the
+real models with a recorded sentence, also without any network (`tests/speech.rs`, in the cloud as the job `speech`); commands and
+"delete that" on a made-up text field; the voice over a real connection. Not tried: the page with a real phone.

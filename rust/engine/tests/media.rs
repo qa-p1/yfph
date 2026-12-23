@@ -452,6 +452,33 @@ async fn the_phones_microphone_becomes_the_computers_microphone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_voice_for_dictation_arrives_and_is_not_the_microphone() {
+    let d = desk("dictate").await;
+    let p = d.phone("pixel").await;
+    let heard: Arc<Mutex<Vec<f32>>> = Arc::default();
+    let to = Arc::clone(&heard);
+    let media = Arc::clone(d.session.media().unwrap());
+    media.on_dictate_sound(Arc::new(move |id, pcm| {
+        assert_eq!(id.as_str(), "pixel");
+        to.lock().unwrap().extend(pcm);
+    }));
+    p.role("role.start", "dictate", json!({"mode": "type"}))
+        .await;
+    until("a voice", || heard.lock().unwrap().len() > 48_000).await;
+    let loud = heard
+        .lock()
+        .unwrap()
+        .iter()
+        .fold(0f32, |m, v| m.max(v.abs()));
+    assert!(loud > 0.1, "{loud}");
+    let on = media.wanted(RoleId::Dictate);
+    assert_eq!(on[0].1.settings["mode"], "type");
+    assert!(!d.got.lock().unwrap().mic_open);
+    p.role("role.stop", "dictate", json!({})).await;
+    until("stopped", || media.wanted(RoleId::Dictate).is_empty()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_computers_sound_plays_on_the_phone() {
     let d = desk("sound").await;
     let p = d.phone("pixel").await;

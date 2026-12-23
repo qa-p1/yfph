@@ -96,6 +96,10 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- The voice that reads a translation aloud. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- Names and icons of the apps that notify. -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

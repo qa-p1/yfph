@@ -54,7 +54,7 @@
 
 **Rust, engine, for the groups after M:** `signalsmith-stretch 0.1` (A1), `windows-capture 2` and
 `screencapturekit 12` (A3, D2), `ashpd 0.14` and `pipewire 0.10` (D1, D2), `axum 0.8` with WebSockets (G4,
-D6), `adb_client 4` and `idevice 0.1` (K1), `sysinfo 0.40` (K3), `wgpu` (V4), `sherpa-onnx 2` (T1), `midir
+D6), `adb_client 4` and `idevice 0.1` (K1), `sysinfo 0.40` (K3), `wgpu` (V4), `whisper-rs 0.16` and `cosmic-text 0.19` (T1), `midir
 0.11` (T2), `mlua 0.12` with Lua built in (U2). All are MIT, Apache 2.0 or alike. Turn off features of a
 library that bring in anything else.
 

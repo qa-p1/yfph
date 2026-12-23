@@ -143,6 +143,7 @@ pub fn windows() -> Vec<AppWindow> {
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
     fn AXUIElementCreateApplication(pid: i32) -> *mut AnyObject;
+    fn AXUIElementCreateSystemWide() -> *mut AnyObject;
     fn AXUIElementCopyAttributeValue(
         of: *mut AnyObject,
         what: *const NSString,
@@ -154,6 +155,27 @@ extern "C" {
         to: *mut AnyObject,
     ) -> i32;
     fn AXValueCreate(kind: u32, from: *const std::ffi::c_void) -> *mut AnyObject;
+}
+
+/// What the system tells about all windows together.
+pub fn everything() -> Option<Retained<AnyObject>> {
+    // SAFETY: a "create" call without conditions, so the object is ours.
+    unsafe { Retained::from_raw(AXUIElementCreateSystemWide()) }
+}
+
+/// One thing that a part of a window tells about itself.
+pub fn attribute(of: &AnyObject, what: &str) -> Option<Retained<AnyObject>> {
+    let mut out = std::ptr::null_mut();
+    // SAFETY: both objects live through the call, `out` is a place for one pointer, and what a "copy"
+    // call puts there is ours.
+    unsafe {
+        let r = AXUIElementCopyAttributeValue(
+            std::ptr::from_ref(of).cast_mut(),
+            &*NSString::from_str(what),
+            &mut out,
+        );
+        Retained::from_raw(out).filter(|_| r == 0)
+    }
 }
 
 /// Moves a window. The Mac allows it together with pointer and keys.
@@ -172,22 +194,13 @@ pub fn move_window(id: &str, x: i32, y: i32, width: u32, height: u32) {
         let Some(app) = Retained::from_raw(AXUIElementCreateApplication(app.processID())) else {
             return;
         };
-        let read = |of: &AnyObject, what: &str| {
-            let mut out = std::ptr::null_mut();
-            let r = AXUIElementCopyAttributeValue(
-                std::ptr::from_ref(of).cast_mut(),
-                &*NSString::from_str(what),
-                &mut out,
-            );
-            Retained::from_raw(out).filter(|_| r == 0)
-        };
-        let Some(list) = read(&app, "AXWindows") else {
+        let Some(list) = attribute(&app, "AXWindows") else {
             return;
         };
         let list: Retained<NSArray> = Retained::cast_unchecked(list);
         for one in &list {
             let name: Option<Retained<NSString>> =
-                read(&one, "AXTitle").map(|t| Retained::cast_unchecked(t));
+                attribute(&one, "AXTitle").map(|t| Retained::cast_unchecked(t));
             if name.is_none_or(|n| *n != *title) {
                 continue;
             }

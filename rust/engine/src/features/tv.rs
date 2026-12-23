@@ -250,6 +250,16 @@ impl Tvs {
         me
     }
 
+    /// Writes in the field that is open on the TV, for somebody who speaks to it.
+    pub fn write(&self, s: &str) {
+        let v = json!({ "s": s }).as_object().cloned().unwrap_or_default();
+        let _ = grab(&self.jobs).send(Job {
+            who: Who::default(),
+            topic: "tv.text".to_owned(),
+            v,
+        });
+    }
+
     fn save(&self, g: &Inner) {
         if let Err(e) = write_json_atomic(&self.talk.dir, FILE, &g.kept) {
             log::warn!("tv: {e}");

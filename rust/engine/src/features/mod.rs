@@ -6,6 +6,7 @@
 pub mod auto;
 pub mod clip;
 pub mod deck;
+pub mod dictate;
 pub mod edge;
 pub mod files;
 pub mod guard;
@@ -39,6 +40,9 @@ use yfph_core::model::{AppFailure, CoreEvent, DeviceId, FailureCode, JsonMap};
 pub type Run = Arc<dyn Fn(Command) + Send + Sync>;
 /// Presses keys together, as USB codes.
 pub type Press = Arc<dyn Fn(&[u16]) + Send + Sync>;
+
+/// Writes at the cursor of the computer, after taking away as many signs.
+pub type TypeText = Arc<dyn Fn(&str, u32) + Send + Sync>;
 
 /// Who a message is from or for. Empty: the yfph window on this computer.
 pub type Who = DeviceId;

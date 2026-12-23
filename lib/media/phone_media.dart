@@ -12,6 +12,7 @@ import 'package:yfph/core/real_core.dart';
 import 'package:yfph/media/background.dart';
 import 'package:yfph/media/camera_sender.dart';
 import 'package:yfph/media/care.dart';
+import 'package:yfph/media/dictate_sender.dart';
 import 'package:yfph/media/mic_sender.dart';
 import 'package:yfph/media/pad_sender.dart';
 import 'package:yfph/media/phone_audio.dart';
@@ -66,7 +67,17 @@ class PhoneMedia with WidgetsBindingObserver {
     sound = SoundPlayer(core, audio: audio);
     pad = PadSender(core);
     screens = {for (final r in screenStreams.keys) r: ScreenPlayer(core, r)};
-    [camera, deskCamera, watch, mic, sound, pad, ...screens.values].forEach(core.addDriver);
+    final dictate = DictateSender(core, audio: audio);
+    [
+      camera,
+      deskCamera,
+      watch,
+      mic,
+      dictate,
+      sound,
+      pad,
+      ...screens.values,
+    ].forEach(core.addDriver);
     if (core.deviceKind == DeviceKind.android) {
       Future<void> stop(RoleId r) => core.run(StopRole(core.now.me.id, r));
       core

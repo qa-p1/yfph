@@ -5,11 +5,14 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 /// How the phone's sound system is set up. A mic needs the mode for calls, which removes echo.
 /// Sound alone gets the mode for music, which is louder and in stereo.
 class PhoneAudio {
-  bool _mic = false;
+  final _mics = <Object>{};
   bool _sound = false;
 
-  Future<void> use({bool? mic, bool? sound}) async {
-    _mic = mic ?? _mic;
+  bool get _mic => _mics.isNotEmpty;
+
+  /// [by] uses the mic, or does no more. Several can at once.
+  Future<void> use({Object? by, bool? mic, bool? sound}) async {
+    if (mic != null) mic ? _mics.add(by ?? this) : _mics.remove(by ?? this);
     _sound = sound ?? _sound;
     if (!_mic && !_sound) {
       if (Platform.isAndroid) {

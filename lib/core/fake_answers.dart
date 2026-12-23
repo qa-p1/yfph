@@ -74,6 +74,40 @@ Map<String, Answer> fakeAnswers() => {
   'sounds.stop': (_) => null,
   'sounds.put': (_) => const {},
   'sounds.drop': (_) => const {},
+  'dictate': (_) => const {
+    'can': true,
+    'on': true,
+    'secs': 42,
+    'speaking': true,
+    'models': [
+      {'id': 'quick', 'mb': 60, 'have': true, 'got': 1, 'getting': false, 'why': null},
+      {'id': 'better', 'mb': 190, 'have': false, 'got': 0, 'getting': false, 'why': null},
+    ],
+    'pairs': <Object?>[],
+    'missing': <Object?>[],
+    'ways': [
+      {
+        'from': 'en',
+        'to': ['de', 'es', 'fr', 'it', 'pt', 'ru', 'zh', 'ar'],
+      },
+      {
+        'from': 'de',
+        'to': ['en', 'es', 'fr', 'it', 'pt', 'ru', 'zh', 'ar'],
+      },
+    ],
+    'lines': [
+      {'n': 1, 'text': 'Hey team, the new build is ready.', 'also': null, 'lang': 'en'},
+    ],
+    'now': 'New line. Please test the camera first.',
+    'app': 'Gmail',
+    'field': true,
+    'why': null,
+    'did': null,
+  },
+  'dictate.get': (_) => const {},
+  'dictate.cancel': (_) => const {},
+  'dictate.remove': (_) => const {},
+  'dictate.clear': (_) => const {},
   'tv': (_) => const {
     'looking': false,
     'tvs': [

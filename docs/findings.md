@@ -161,3 +161,23 @@ the spec's platform tables.
   Screens go as H.264 with AAC in an MPEG transport stream: one long file for DLNA and Roku, parts of a second for Cast.
 - **`rustls` 0.23** (Apache 2.0, MIT or ISC), **`rcgen` 0.14** (MIT or Apache 2.0) and **`x509-parser` 0.18** (MIT or Apache 2.0): TLS to a TV, and
   the certificate by which an Android TV knows this computer again. All three were already part of other libraries here.
+
+## Dictate, captions and translate
+
+- **`whisper-rs` 0.16** (Unlicense) with whisper.cpp (MIT) instead of `sherpa-onnx`: that one downloads finished libraries while it is
+  built, and this one is compiled here for every system. The models are OpenAI's Whisper (MIT) as `ggml-base-q5_1` (60 MB, "Quick") and
+  `ggml-small-q5_1` (190 MB, "Better"), from `ggerganov/whisper.cpp` on Hugging Face at one fixed revision, checked by SHA-256.
+- **It is compiled for processors with AVX2** (`.cargo/config.toml`), not for the one that builds it, which could have more than
+  most PCs. An older processor is looked for before the first use, and the page says so.
+- **How quick:** told how long the sound is (`audio_ctx`) it needs about 1 second for a sentence of 11 on four slow cores, instead of 4.5.
+  To find the language takes as long as to understand the sentence, so that is done once for each.
+- **Translation** by `opus-mt` models (CC-BY 4.0 or Apache 2.0, by the University of Helsinki, made ready by Xenova) with `rten`, both ways
+  between English and German, Spanish, French, Italian, Portuguese, Russian, Chinese and Arabic, and from Japanese; between two
+  others through English. Every other language into English is done by Whisper itself. Not listed because the free models are bad: into
+  Japanese, and Hindi. A number that a model changes is put behind the translation as it was.
+- **`tokenizers` 0.23** (Apache 2.0): cuts text into the words of those models.
+- **`cosmic-text` 0.19** (MIT or Apache 2.0): captions over the screen in every script, with the fonts of the computer.
+- **"New line" is Shift and Enter**, because Enter alone sends the message in most chats.
+- **Whether the cursor is in a text field** is told by UI Automation on Windows and by Accessibility on a Mac. Linux does not tell it in
+  one way for all apps, so there the page only names the app.
+- **Nothing leaves the computer:** the test `speech` runs a second time in a network namespace without any network.

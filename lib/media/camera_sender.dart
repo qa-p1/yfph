@@ -228,7 +228,7 @@ class CameraSender implements RoleDriver {
     _now = Map.of(settings);
     await _openCamera(_now);
     if (audio case final a?) {
-      await a.use(mic: true);
+      await a.use(by: this, mic: true);
       try {
         _sound = await navigator.mediaDevices.getUserMedia(const <String, Object?>{
           'video': false,
@@ -329,7 +329,7 @@ class CameraSender implements RoleDriver {
       await t.stop();
     }
     await sound.dispose();
-    await audio?.use(mic: false);
+    await audio?.use(by: this, mic: false);
   }
 }
 

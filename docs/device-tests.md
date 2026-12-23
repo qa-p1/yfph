@@ -149,3 +149,15 @@ the model and what worked in `docs/findings.md`.
 6. "Put my phone on the TV": three photos, go on with the arrows, one that was taken upright. A film: pause, 10 seconds on. "Take it off".
 7. The screen of an Android phone, turned both ways, and the screen of the computer with sound. Note how late it is.
 8. Turn the TV off at the wall while the page is open: it says so within ten seconds.
+
+## Dictate, captions and translate
+
+1. Phone: Dictate, download "Quick". Stop it half way with the Wi-Fi off, then "Go on".
+2. Click into a mail on the computer, "Start listening", say two sentences, "new line", another one, "delete that". Try the same in a chat
+   (nothing is sent), in a browser and in Word. Windows and Mac: "Cursor found" shows, and "No text field" on the empty desktop.
+3. "Open <a program>", "mute me" while the phone is the mic of a call, "stop listening".
+4. Captions: play a video on the computer. The words are on the phone and over the video, also in full screen. Windows: also while a call shares the screen.
+5. Translate from another language into English with "Say it out loud" on: the phone reads it, and does not hear itself.
+6. Translate into French: it asks for a download the first time, and works after it with the internet off.
+7. TV remote: the microphone, say a film in the search of the TV.
+8. Lock the phone while it listens: it goes on (Android shows its notification, an iPhone its orange dot).

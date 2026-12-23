@@ -5,13 +5,14 @@
 //! the engine. It is told what to show in lines on its input:
 //!
 //! `at X Y W H`, `laser X Y`, `spot X Y`, `lens X Y`, `hide`, `ink X Y NEW`, `clear`,
-//! `still W H PATH`. Places go from 0 to 1. It ends with its input.
+//! `still W H PATH`, `words {"old": ..., "now": ...}`. Places go from 0 to 1. It ends with its input.
 
 #[cfg(target_os = "macos")]
 mod macos;
 pub mod paint;
 #[cfg(target_os = "windows")]
 mod windows;
+pub mod words;
 #[cfg(target_os = "linux")]
 mod x11;
 
@@ -55,6 +56,15 @@ pub fn follow(p: &mut Paint, line: &str) -> bool {
                 return false;
             };
             p.draw(x, y, new != 0.0);
+            return true;
+        }
+        "words" => {
+            let v: serde_json::Value = line
+                .split_once(' ')
+                .and_then(|(_, v)| serde_json::from_str(v).ok())
+                .unwrap_or_default();
+            let part = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+            p.set_words(&part("old"), &part("now"));
             return true;
         }
         "still" => {
@@ -155,6 +165,22 @@ pub struct Overlay {
 
 impl Overlay {
     pub fn open(program: &Path, display: &Display) -> std::io::Result<Self> {
+        let d = display;
+        let at = format!("at {} {} {} {}", d.x, d.y, d.width, d.height);
+        Self::start(program, display, &at)
+    }
+
+    /// Only over the lower part of the screen, for captions.
+    pub fn below(program: &Path, display: &Display) -> std::io::Result<Self> {
+        let d = display;
+        let h = (d.height / 5).max(120).min(d.height);
+        let up = d.height / 14;
+        let y = d.y + d.height.saturating_sub(h + up) as i32;
+        let at = format!("at {} {y} {} {h}", d.x, d.width);
+        Self::start(program, display, &at)
+    }
+
+    fn start(program: &Path, display: &Display, at: &str) -> std::io::Result<Self> {
         let mut cmd = Command::new(program);
         cmd.arg("overlay")
             .stdin(Stdio::piped())
@@ -172,8 +198,7 @@ impl Overlay {
             child,
             display: display.clone(),
         };
-        let d = display;
-        me.say(&format!("at {} {} {} {}", d.x, d.y, d.width, d.height));
+        me.say(at);
         Ok(me)
     }
 
@@ -221,6 +246,8 @@ mod tests {
             "ink 0.1 0.1 1",
             "ink 0.2 0.1 0",
             "clear",
+            r#"words {"old":"Hello.","now":""}"#,
+            "words {}",
         ] {
             assert!(follow(&mut p, l), "{l}");
         }

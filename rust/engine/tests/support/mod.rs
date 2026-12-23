@@ -217,6 +217,7 @@ fn stream_of(role: &str) -> &'static str {
         "phone_screen" => "phone",
         "scan" => "desk",
         "watch" => "watch",
+        "dictate" => "dictate",
         _ => "",
     }
 }
@@ -247,7 +248,7 @@ async fn open(
     let plan = SendPlan {
         video: matches!(stream, "cam" | "phone" | "desk" | "watch")
             .then_some((VideoContent::Camera, 30)),
-        sound: matches!(stream, "mic" | "watch"),
+        sound: matches!(stream, "mic" | "watch" | "dictate"),
         data: stream == "pad",
         most_bits: 8_000_000,
     };
@@ -272,7 +273,7 @@ async fn open(
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            if matches!(stream.as_str(), "mic" | "watch") {
+            if matches!(stream.as_str(), "mic" | "watch" | "dictate") {
                 // A voice-like tone that comes and goes.
                 let block: Vec<f32> = (0..480u64)
                     .flat_map(|i| {

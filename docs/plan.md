@@ -812,10 +812,10 @@ what was taken.
 
 # T: words and music
 
-### [ ] T1: Dictate, captions and translate
+### [x] T1: Dictate, captions and translate
 **Files:** `rust/engine/src/speech/`, `lib/phone/dictate/`, `rust/engine/src/overlay/captions.rs`
 **Gives:** `Speech::feed(&[f32]) -> Vec<Heard { text, final_: bool, lang }>`
-- [ ] Speech models run on the computer through `sherpa-onnx`, small ones first, downloaded on request. Voice commands
+- [x] Speech models run on the computer through `whisper.cpp`, small ones first, downloaded on request. Voice commands
       "new line", "delete that", "open <app>" and "mute me". Captions for any PC sound. Translation only for language
       pairs with a free model that runs on the device, listed in `findings.md` with its licence.
 **Tests:** a recorded sentence gives the expected words; "delete that" removes exactly the last sentence; nothing leaves the

@@ -135,6 +135,11 @@ class _TvScreenState extends ConsumerState<TvScreen> {
               _Round(icon: Ph.arrowUUpLeft, label: 'Back', onTap: () => unawaited(_key('back'))),
               _Round(icon: Ph.house, label: 'Home', onTap: () => unawaited(_key('home'))),
               _Round(
+                icon: Ph.microphone,
+                label: 'Speak to the TV',
+                onTap: () => unawaited(speakToTv(context, ref)),
+              ),
+              _Round(
                 icon: Ph.keyboard,
                 label: 'Type on the TV',
                 onTap: () => unawaited(typeOnTv(context, _core)),

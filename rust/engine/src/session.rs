@@ -25,8 +25,8 @@ use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
 use crate::features::{
-    auto, clip, deck, edge, files, guard, home, keys, look, pads, pc, phone, scan, screens, shoot,
-    slides, sound, tv, wall, Feature, Features, Press, Run, Talk,
+    auto, clip, deck, dictate, edge, files, guard, home, keys, look, pads, pc, phone, scan,
+    screens, shoot, slides, sound, tv, wall, Feature, Features, Press, Run, Talk, TypeText,
 };
 use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
 use crate::media::host::{HostOut, MediaHost, Parts};
@@ -359,6 +359,13 @@ impl Session {
                 }
             })
         };
+        let write: TypeText = {
+            let input = Arc::clone(&inner.input);
+            Arc::new(move |s, back| {
+                let mut sink = input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.text(s, back);
+            })
+        };
         let mut all: Vec<Arc<dyn Feature>> = vec![
             Arc::new(clip::Clip::new(&talk, Arc::clone(&press))),
             Arc::new(home::Photos::new(&talk, dirs::picture_dir())),
@@ -416,11 +423,23 @@ impl Session {
                 name: format!("yfph on {}", inner.hub.identity().me().name),
             };
             let host = inner.media.as_ref().map(Arc::downgrade).unwrap_or_default();
-            all.push(Arc::new(tv::TvFeature(tv::Tvs::new(
-                &talk,
-                Box::new(world),
-                host,
-            ))));
+            let tvs = tv::Tvs::new(&talk, Box::new(world), host);
+            if let Some(m) = &inner.media {
+                let desk = dictate::Computer {
+                    host: Arc::downgrade(m),
+                    write,
+                    press: Arc::clone(&press),
+                    run: Arc::clone(&run),
+                    tvs: Arc::downgrade(&tvs),
+                    program: std::env::current_exe().ok(),
+                    over: Default::default(),
+                    apps: Default::default(),
+                };
+                let d = dictate::Dictate::new(&talk, Box::new(desk));
+                d.listen_to(m);
+                all.push(Arc::new(dictate::DictateFeature(d)));
+            }
+            all.push(Arc::new(tv::TvFeature(tvs)));
         }
         if is_computer {
             let found = cfg.announce.then(crate::discovery::Finder::start).flatten();

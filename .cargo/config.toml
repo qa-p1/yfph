@@ -1,2 +1,5 @@
-[target.'cfg(all(target_os = "windows", target_env = "msvc"))']
-rustflags = ["-C", "target-feature=+crt-static"]
+# whisper.cpp is otherwise made for exactly the processor of the machine that builds it, and stops with
+# "illegal instruction" on others. This way it needs what every PC since about 2015 has, and
+# `speech/ear.rs` looks whether it is there.
+[env]
+GGML_NATIVE = "OFF"

@@ -20,6 +20,7 @@ const _needsDriver = {
   RoleId.gamepad,
   RoleId.scan,
   RoleId.watch,
+  RoleId.dictate,
 };
 
 /// Roles that Android and iPhone only let an app start while it is on the screen.
@@ -28,6 +29,7 @@ const _needsForeground = {
   RoleId.scan,
   RoleId.watch,
   RoleId.mic,
+  RoleId.dictate,
   RoleId.phoneSound,
   RoleId.phoneScreen,
 };

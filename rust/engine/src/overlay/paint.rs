@@ -4,6 +4,8 @@
 //! colours already multiplied, which is what all three systems take for a see-through window. Each
 //! change says which part is new, so that only that part is drawn and handed over.
 
+use super::words::{Layer, Setter};
+
 /// A box of points: left, top, and right and bottom just outside.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Area {
@@ -92,6 +94,9 @@ pub struct Paint {
     pen: Option<(f32, f32)>,
     now: Option<(Pointer, f32, f32)>,
     still: Option<Still>,
+    words: Option<Layer>,
+    /// Knows the fonts. Finding them takes a moment, so only when there are words.
+    setter: Option<Setter>,
     dirty: Area,
 }
 
@@ -106,6 +111,8 @@ impl Paint {
             pen: None,
             now: None,
             still: None,
+            words: None,
+            setter: None,
             dirty: Area::default(),
         }
     }
@@ -167,6 +174,15 @@ impl Paint {
         self.dirty = self.dirty.with(self.touched());
     }
 
+    /// Captions. Two empty texts take them away.
+    pub fn set_words(&mut self, old: &str, now: &str) {
+        let place = |w: &Option<Layer>| w.as_ref().map_or(Area::default(), |w| w.area);
+        let before = place(&self.words);
+        let setter = self.setter.get_or_insert_with(Setter::default);
+        self.words = setter.set(self.w, self.h, old, now);
+        self.dirty = self.dirty.with(before).with(place(&self.words));
+    }
+
     /// Draws a line from the last place to this one. `new` lifts the pen first.
     pub fn draw(&mut self, x: f32, y: f32, new: bool) {
         let to = (
@@ -206,7 +222,7 @@ impl Paint {
 
     /// Nothing is to be seen.
     pub fn is_blank(&self) -> bool {
-        self.now.is_none() && self.pen.is_none()
+        self.now.is_none() && self.pen.is_none() && self.words.is_none()
     }
 
     /// Draws what changed and says where. None when nothing did.
@@ -236,6 +252,11 @@ impl Paint {
                 if let (Some((Pointer::Spotlight, ..)), Some(d)) = (now, far) {
                     let soft = r * 0.08;
                     over([0.0; 3], DARK * ((d - r + soft) / soft).clamp(0.0, 1.0));
+                }
+                if let Some(w) = &self.words {
+                    let c = &w.px[i * 4..i * 4 + 4];
+                    let rgb = [f32::from(c[0]), f32::from(c[1]), f32::from(c[2])];
+                    over(rgb, f32::from(c[3]) / 255.0);
                 }
                 let ink = self.ink[i];
                 if ink > 0 {

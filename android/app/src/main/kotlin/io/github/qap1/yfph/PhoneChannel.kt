@@ -54,6 +54,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
     private val pcm = EventChannel(messenger, "yfph/phone/sound")
     private var sink: EventChannel.EventSink? = null
     private val sound = PhoneSound(app)
+    private val speaker = Speaker(app)
     val tags = Tags(activity, ::tell)
 
     var wantsVolumeKeys = false
@@ -77,6 +78,7 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
     }
 
     fun close() {
+        speaker.close()
         methods.setMethodCallHandler(null)
         events.setStreamHandler(null)
         pcm.setStreamHandler(null)
@@ -229,6 +231,11 @@ class PhoneChannel(private val activity: Activity, messenger: BinaryMessenger) :
             }
             "voice.record" -> result.success(record(call.arguments as? String))
             "voice.done" -> result.success(recorded())
+            "voice.speak" -> speaker.say(
+                call.argument("text") ?: "",
+                call.argument("lang") ?: "",
+                result,
+            )
             "film" -> {
                 film(call.arguments as? String)
                 result.success(null)

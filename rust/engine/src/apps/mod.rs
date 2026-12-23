@@ -1,6 +1,7 @@
 //! Front-application detection, per-app shortcut lookup, audio mixer, slides, and power (C4, A4, G3, K3).
 
 pub mod audio;
+pub mod field;
 pub mod front;
 pub mod notify;
 pub mod playing;
