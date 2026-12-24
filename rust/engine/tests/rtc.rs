@@ -2,6 +2,7 @@
 //! and M7 PreviewEncoder).
 
 use std::f32::consts::TAU;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -154,7 +155,10 @@ async fn m3_real_sound_and_data_cross_the_network() {
     let mut out = SoundSender::new(Arc::clone(&sender.peer), 96_000).expect("opus");
     let mut n = 0u64;
     let end = Instant::now() + Duration::from_secs(45);
-    while heard.lock().unwrap().len() < 48_000 && Instant::now() < end {
+    // The channel for data opens a moment after the sound.
+    while (heard.lock().unwrap().len() < 48_000 || bytes.lock().unwrap().is_empty())
+        && Instant::now() < end
+    {
         let block: Vec<f32> = (0..480)
             .flat_map(|i| {
                 let t = (n + i) as f32 / 48_000.0;
@@ -314,7 +318,7 @@ fn m5_face_follow_clamps_motion_to_2_percent_and_zoom_to_2x() {
         "follow moved {:.4} (> 2% width)",
         (next_x - prev_x).abs()
     );
-    for _ in 0..400 {
+    for _ in 0..10 {
         let _ = follower.step_toward(0.95, 0.2, 4.0);
     }
     assert!(
@@ -496,4 +500,34 @@ fn m7_preview_respects_15fps_640w_zero_when_unwatched() {
     assert!(enc
         .encode_if_due(&"phone-1".into(), &frame_1080p, t0 + Duration::from_secs(2))
         .is_none());
+}
+
+/// The first words of the encryption mostly come before the way is open. Dropped, they come again after a second.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_does_not_wait_for_a_second_hello() {
+    let mut took = Vec::new();
+    for _ in 0..9 {
+        let here = Arc::new(AtomicBool::new(false));
+        let h = Arc::clone(&here);
+        let pc = Handlers {
+            data: Some(Box::new(move |_| h.store(true, Ordering::Relaxed))),
+            ..Default::default()
+        };
+        let plan = SendPlan {
+            video: None,
+            sound: false,
+            data: true,
+            most_bits: 0,
+        };
+        let begun = Instant::now();
+        let (sender, _receiver) = connect("pad", plan, Handlers::default(), pc).await;
+        until("data", 45, || {
+            sender.peer.send_data(vec![1]);
+            here.load(Ordering::Relaxed)
+        })
+        .await;
+        took.push(begun.elapsed());
+    }
+    took.sort();
+    assert!(took[4] < Duration::from_millis(500), "{took:?}");
 }

@@ -220,6 +220,8 @@ impl Peer {
             lines,
             channel: None,
             early: Vec::new(),
+            open: false,
+            hello: Vec::new(),
         };
         tokio::spawn(task.run(cmd_rx));
         (
@@ -596,6 +598,11 @@ struct Task {
     channel: Option<ChannelId>,
     /// Candidates that came before the answer.
     early: Vec<String>,
+    /// The way to the other side is open.
+    open: bool,
+    /// The first words of the encryption, when they came before the way was open. The other side would
+    /// say them again only after a second.
+    hello: Vec<Packet>,
 }
 
 impl Task {
@@ -608,7 +615,7 @@ impl Task {
             tokio::select! {
                 got = self.net.rx.recv() => {
                     let Some(p) = got else { break };
-                    self.take_packet(&p);
+                    self.take_packet(p);
                 }
                 got = cmd_rx.recv() => {
                     let Some(cmd) = got else { break };
@@ -634,6 +641,12 @@ impl Task {
         loop {
             match self.rtc.poll_output() {
                 Ok(Output::Timeout(t)) => {
+                    if self.open && !self.hello.is_empty() {
+                        for p in std::mem::take(&mut self.hello) {
+                            self.take_packet(p);
+                        }
+                        continue;
+                    }
                     return self.rtc.is_alive().then_some(t);
                 }
                 Ok(Output::Transmit(t)) => {
@@ -641,7 +654,12 @@ impl Task {
                         .send(t.proto, t.source, t.destination, &t.contents)
                         .await;
                 }
-                Ok(Output::Event(e)) => self.on_event(e).await,
+                Ok(Output::Event(e)) => {
+                    if let Event::IceConnectionStateChange(i) = &e {
+                        self.open |= i.is_connected();
+                    }
+                    self.on_event(e).await;
+                }
                 Err(e) => {
                     log::warn!("rtc {}: {e}", self.stream);
                     return None;
@@ -650,7 +668,7 @@ impl Task {
         }
     }
 
-    fn take_packet(&mut self, p: &Packet) {
+    fn take_packet(&mut self, p: Packet) {
         let Ok(contents) = p.data.as_slice().try_into() else {
             return;
         };
@@ -667,6 +685,8 @@ impl Task {
             if let Err(e) = self.rtc.handle_input(input) {
                 log::debug!("rtc {}: packet refused: {e}", self.stream);
             }
+        } else if !self.open && self.hello.len() < 8 && matches!(p.data.first(), Some(20..=63)) {
+            self.hello.push(p);
         }
     }
 
