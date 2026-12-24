@@ -49,4 +49,11 @@ fn main() {
     let ms = t.elapsed().as_secs_f32() * 1000.0 / film.len() as f32;
     let kb = film.iter().map(Vec::len).sum::<usize>() / film.len() / 1000;
     println!("1080p unpacked: {ms:.2} ms, {kb} KB a picture");
+    // Listening for a baby or a dog, a second of sound at a time.
+    let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models");
+    let mut ears = yfph_engine::watch::sound::SoundWatch::open(&models).expect("the model");
+    let tone: Vec<f32> = (0..48_000).map(|n| (n as f32 * 0.05).sin() * 0.3).collect();
+    time("a second of sound", &mut || {
+        std::hint::black_box(ears.feed(&tone));
+    });
 }

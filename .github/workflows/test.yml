@@ -9,13 +9,17 @@ on:
       mac:
         description: The Mac to build on
         default: macos-latest
+      one:
+        description: One test of the engine, only on the Mac, with everything that it prints
+        default: ''
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.ref }}-${{ inputs.one }}
   cancel-in-progress: true
 
 jobs:
   checks:
+    if: ${{ !inputs.one }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +58,7 @@ jobs:
   # The real speech models, which have to be downloaded. The second time without any network: what is
   # said never leaves the computer.
   speech:
+    if: ${{ !inputs.one }}
     runs-on: ubuntu-24.04
     env:
       YFPH_MODELS: ${{ github.workspace }}/build/speech
@@ -82,6 +87,7 @@ jobs:
           sudo unshare -n env YFPH_MODELS="$YFPH_MODELS" YFPH_SAMPLE="$YFPH_SAMPLE" "$test" --ignored --test-threads 1
 
   engine:
+    if: ${{ !inputs.one }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +98,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: '1.97.0'
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, cache-on-failure: true, shared-key: engine }
       - name: Install Linux dev libraries
         if: runner.os == 'Linux'
         run: .github/linux_packages.sh test
@@ -119,3 +127,20 @@ jobs:
           sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod || sudo killall coreaudiod
           sleep 8
           system_profiler SPAudioDataType | tee /dev/stderr | grep -q "yfph Mic"
+
+  one:
+    if: ${{ inputs.one }}
+    runs-on: ${{ inputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.0'
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, cache-on-failure: true, shared-key: engine }
+      - name: How fast it is
+        run: cargo run --manifest-path rust/Cargo.toml -p yfph_engine --example speed
+      - name: The test
+        env:
+          ONE: ${{ inputs.one }}
+        run: cargo test --manifest-path rust/Cargo.toml -p yfph_engine --lib --tests "$ONE" -- --nocapture

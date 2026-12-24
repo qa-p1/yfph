@@ -1,7 +1,7 @@
 //! Follows the picture and the sound of one phone that watches, films what happens and tells.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -219,8 +219,8 @@ struct Run {
     stop: Arc<AtomicBool>,
     setup: Setup,
     times: Times,
-    /// Opened with the first sound. An error is said once.
-    ears: Option<Option<SoundWatch>>,
+    /// Opened with the first sound.
+    ears: Option<Ears>,
     motion: Motion,
     night: Night,
     dark: bool,
@@ -229,6 +229,48 @@ struct Run {
     sounds: VecDeque<(Instant, Vec<f32>)>,
     film: Option<Filming>,
     told: Vec<(What, Instant)>,
+}
+
+/// Knows sounds, on a thread of its own: a slow computer must not look at fewer pictures because it listens.
+struct Ears {
+    pcm: mpsc::SyncSender<Vec<f32>>,
+    said: mpsc::Receiver<Heard>,
+}
+
+impl Ears {
+    fn open(models: &Path) -> Self {
+        // About two seconds. What does not fit any more is not listened to.
+        let (pcm, new) = mpsc::sync_channel::<Vec<f32>>(20);
+        let (say, said) = mpsc::channel();
+        let models = models.to_owned();
+        let begun = std::thread::Builder::new()
+            .name("yfph-ears".to_owned())
+            .spawn(move || {
+                let mut watch = match SoundWatch::open(&models) {
+                    Ok(w) => w,
+                    Err(e) => return log::warn!("no ears: {e}"),
+                };
+                for p in new {
+                    for h in watch.feed(&p) {
+                        if say.send(h).is_err() {
+                            return;
+                        }
+                    }
+                }
+            });
+        if let Err(e) = begun {
+            log::warn!("no thread for ears: {e}");
+        }
+        Self { pcm, said }
+    }
+
+    fn feed(&self, pcm: &[f32]) {
+        let _ = self.pcm.try_send(pcm.to_vec());
+    }
+
+    fn heard(&self) -> Vec<Heard> {
+        self.said.try_iter().collect()
+    }
 }
 
 impl Run {
@@ -306,6 +348,12 @@ impl Run {
     }
 
     fn listen(&mut self, wish: &Wish) {
+        let heard = self.ears.as_ref().map(Ears::heard).unwrap_or_default();
+        for h in heard {
+            if wish.sound && wish.hears.contains(&h) {
+                self.happened(What::Heard(h), Instant::now());
+            }
+        }
         let mut pcm = Vec::new();
         while let Ok(p) = self.heard.try_recv() {
             pcm.extend(p);
@@ -323,16 +371,9 @@ impl Run {
             }
         }
         if wish.sound {
-            let models = &self.setup.models;
-            let ears = self.ears.get_or_insert_with(|| {
-                SoundWatch::open(models)
-                    .map_err(|e| log::warn!("no ears: {e}"))
-                    .ok()
-            });
-            let heard = ears.as_mut().map(|e| e.feed(&pcm)).unwrap_or_default();
-            for h in heard.into_iter().filter(|h| wish.hears.contains(h)) {
-                self.happened(What::Heard(h), now);
-            }
+            self.ears
+                .get_or_insert_with(|| Ears::open(&self.setup.models))
+                .feed(&pcm);
         }
         self.sounds.push_back((now, pcm));
         while self
