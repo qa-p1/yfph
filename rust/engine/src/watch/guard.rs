@@ -278,9 +278,11 @@ impl Run {
         let mut last = Instant::now();
         let mut shown: Option<Instant> = None;
         let mut lost = false;
+        let mut rounds = 0u64;
         let mut n = 0u64;
         while !self.stop.load(Ordering::Relaxed) {
             let next = Instant::now() + Duration::from_secs(1) / FPS;
+            rounds += 1; if rounds % 10 == 1 { let has = self.video.lock().unwrap().as_ref().map(|v| v.borrow().as_ref().map(|s| s.at.elapsed().as_millis())); eprintln!("DBG {:?} round {rounds} newest {has:?} n {n}", std::thread::current().id()); }
             let wish = self.wish.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let shot = self
                 .video
@@ -321,7 +323,9 @@ impl Run {
         // Movement is looked for before the picture is made brighter, which would move noise.
         if n.is_multiple_of(2) {
             self.motion.set_area(&wish.area);
-            if self.motion.feed(&f).is_some() && wish.movement {
+            let e = self.motion.feed(&f);
+            eprintln!("DBG {:?} pic {n} {}x{} moved {} {}", std::thread::current().id(), s.frame.width, s.frame.height, e.is_some(), self.motion.dbg);
+            if e.is_some() && wish.movement {
                 self.happened(What::Moved, now);
             }
         }
@@ -386,6 +390,7 @@ impl Run {
     }
 
     fn happened(&mut self, what: What, now: Instant) {
+        eprintln!("DBG {:?} happened {what:?} told {:?}", std::thread::current().id(), self.told.len());
         // It goes on, or it is news.
         let before = self.told.iter_mut().find(|(w, _)| *w == what);
         let fresh = match before {
