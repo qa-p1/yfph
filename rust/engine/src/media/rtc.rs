@@ -242,11 +242,8 @@ fn decode_loop(
     let mut decoder: Option<VideoDecoder> = None;
     let mut need_key = true;
     let mut asked: Option<Instant> = None;
-    let mut got = 0u32;
     while let Ok(v) = rx.recv() {
         let behind = waiting.fetch_sub(1, Ordering::Relaxed);
-        got += 1;
-        if got % 30 == 1 || (need_key && got < 400) { eprintln!("DBD {} {:?} got {got} key {} contiguous {} behind {behind} need {need_key} bytes {} late {}", std::thread::current().name().unwrap_or(""), std::thread::current().id(), v.key, v.contiguous, v.data.len(), v.arrived.elapsed().as_millis()); }
         if v.key {
             need_key = false;
         } else if !v.contiguous || behind > MOST_WAITING {
@@ -285,7 +282,7 @@ fn decode_loop(
             }
             Ok(None) => {}
             Err(e) => {
-                eprintln!("DBD picture not decoded: {e}");
+                log::debug!("picture not decoded: {e}");
                 need_key = true;
                 decoder = None;
             }
@@ -386,7 +383,6 @@ fn encode_loop(
     let mut waiting: Option<Arc<Frame>> = None;
     // A still picture is sent a few times more, each time sharper.
     let mut refine = 0u8;
-    let (mut rounds, mut sent) = (0u32, 0u32);
     while !stop.load(Ordering::Relaxed) {
         let next = handle.block_on(async {
             tokio::time::timeout(Duration::from_millis(100), rx.changed()).await
@@ -424,13 +420,11 @@ fn encode_loop(
         let Some(enc) = encoder.as_mut() else { return };
         let _ = enc.set_bitrate(bits);
         let key = shared.wants_key.swap(false, Ordering::Relaxed);
-        rounds += 1;
-        if key || rounds % 30 == 1 { eprintln!("DBE {} {:?} {}ms round {rounds} kbps {kbps} key {key} sent {sent}", peer.stream(), std::thread::current().id(), start.elapsed().as_millis()); }
         let taken = Instant::now();
         match enc.encode(&frame, key, start.elapsed()) {
-            Ok(Some(p)) => { sent += 1; peer.send_video(p.data, start.elapsed(), taken) }
+            Ok(Some(p)) => peer.send_video(p.data, start.elapsed(), taken),
             Ok(None) => {}
-            Err(e) => eprintln!("DBE picture not encoded: {e}"),
+            Err(e) => log::warn!("picture not encoded: {e}"),
         }
     }
 }

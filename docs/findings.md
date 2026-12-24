@@ -89,6 +89,12 @@ the spec's platform tables.
 - **Volume keys on iPhone:** the system tells only that the loudness changed, not when the key is let go. So they
   turn the slides, and pointing is done with a finger on the picture.
 
+## Timers
+
+- **A Mac bundles the timers of programs in the background.** On the Macs of GitHub a sleep of one millisecond took a tenth of a second. `str0m`
+  sends one packet and then wants to be called again a microsecond later, so with a timer only some 8 packets a second went out. `media/peer.rs`
+  calls it at once. On Linux a big picture arrives after 85 ms instead of 800 ms by this.
+
 ## Scan and Watch
 
 - **Text on the phone**: iPhones read it with Apple's Vision, which knows handwriting. Android uses

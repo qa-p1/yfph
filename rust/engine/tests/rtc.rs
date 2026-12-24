@@ -532,35 +532,33 @@ async fn a_connection_does_not_wait_for_a_second_hello() {
     assert!(took[4] < Duration::from_millis(500), "{took:?}");
 }
 
+/// A picture full of details is hundreds of packets. They go out together, and not one with every tick of a timer.
 #[tokio::test(flavor = "multi_thread")]
-async fn zz_overload() {
-    let plan = SendPlan { video: Some((VideoContent::Camera, 30)), sound: true, data: false, most_bits: 8_000_000 };
-    let (sender, receiver) = connect("watch", plan, Handlers::default(), Handlers::default()).await;
-    let begun = Instant::now();
-    for _ in 0..1000 {
-        std::thread::spawn(move || { let mut x = 1u64; while begun.elapsed() < Duration::from_secs(8) { for _ in 0..100_000 { x = std::hint::black_box(x.wrapping_mul(3)); } } });
-    }
-    let video = receiver.video();
-    let mut level = 0u8;
-    let mut last = Instant::now();
-    let mut sound = SoundSender::new(Arc::clone(&sender.peer), 64_000).unwrap();
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(Duration::from_millis(10));
-        let mut n = 0u64;
-        loop {
-            tick.tick().await;
-            let block: Vec<f32> = (0..480).flat_map(|i| { let v = ((n * 480 + i) as f32 * 0.03).sin() * 0.3; [v, v] }).collect();
-            let _ = sound.push(&block);
-            n += 1;
+async fn a_big_picture_does_not_trickle() {
+    let plan = SendPlan {
+        video: Some((VideoContent::Screen, 30)),
+        sound: false,
+        data: false,
+        most_bits: 60_000_000,
+    };
+    let (sender, receiver) =
+        connect("screen", plan, Handlers::default(), Handlers::default()).await;
+    let mut r = 1u32;
+    until("pictures", 45, || {
+        let mut f = Frame::new_blank(1920, 1080, 0);
+        for p in f.y.iter_mut() {
+            r ^= r << 13;
+            r ^= r >> 17;
+            r ^= r << 5;
+            *p = (r >> 25) as u8 + 60;
         }
-    });
-    while begun.elapsed() < Duration::from_secs(25) {
-        level = level.wrapping_add(5);
-        sender.video.as_ref().unwrap().push(grey(1280, 720, level.clamp(40, 200)));
-        tokio::time::sleep(Duration::from_millis(33)).await;
-        if last.elapsed() > Duration::from_secs(1) {
-            last = Instant::now();
-            println!("{:5} age {:?} {:?}", begun.elapsed().as_millis(), video.borrow().as_ref().map(|s| s.at.elapsed().as_millis()), receiver.stats());
-        }
-    }
+        sender.video.as_ref().expect("video").push(Arc::new(f));
+        receiver.stats().frames >= 6
+    })
+    .await;
+    let took = receiver.stats().delay_ms;
+    assert!(
+        took < 450.0,
+        "{took} ms from the first packet to the picture"
+    );
 }

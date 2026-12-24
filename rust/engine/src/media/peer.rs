@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,7 +28,8 @@ use crate::media::MediaError;
 const REORDER_VIDEO: usize = 1_500;
 const SOCKET_BUFFER: usize = 4 * 1024 * 1024;
 const START_BITRATE: u64 = 8_000_000;
-const MOST_SEND_WAIT: Duration = Duration::from_millis(5);
+/// Not worth a timer.
+const SOON: Duration = Duration::from_micros(200);
 
 /// A picture as it came over the network.
 #[derive(Debug, Clone)]
@@ -224,7 +224,7 @@ impl Peer {
             early: Vec::new(),
             open: false,
             hello: Vec::new(),
-            dbg: Arc::default(),
+            sent: false,
         };
         tokio::spawn(task.run(cmd_rx));
         (
@@ -480,12 +480,7 @@ impl Net {
     async fn send(&self, proto: Protocol, from: SocketAddr, to: SocketAddr, data: &[u8]) {
         if proto == Protocol::Udp {
             if let Some((_, sock)) = self.udp.iter().find(|(a, _)| *a == from) {
-                // Never wait long for one packet: this loop also reads. What is lost is asked for again.
-                match tokio::time::timeout(MOST_SEND_WAIT, sock.send_to(data, to)).await {
-                    Err(_) => eprintln!("DBW send gave up, {} bytes from {from} to {to}", data.len()),
-                    Ok(Err(e)) => eprintln!("DBW send failed {e}, {} bytes from {from} to {to}", data.len()),
-                    Ok(Ok(_)) => {}
-                }
+                let _ = sock.send_to(data, to).await;
             }
             return;
         }
@@ -611,45 +606,37 @@ struct Task {
     /// The first words of the encryption, when they came before the way was open. The other side would
     /// say them again only after a second.
     hello: Vec<Packet>,
-    dbg: Arc<[AtomicU32; 8]>,
+    /// Something went out since the last round.
+    sent: bool,
 }
 
 impl Task {
     async fn run(mut self, mut cmd_rx: mpsc::UnboundedReceiver<Cmd>) {
-        if self.stream == "watch" {
-            let d = Arc::downgrade(&self.dbg);
-            let who = if self.pending.is_some() { "PHONE" } else { "PC" };
-            std::thread::spawn(move || while let Some(d) = d.upgrade() {
-                let n: Vec<u32> = d.iter().map(|a| a.load(Ordering::Relaxed)).collect();
-                eprintln!("DBT watch {who} {:p} stage {} loops {} packets {} cmds {} timeouts {} sent {} events {}", Arc::as_ptr(&d), n[0], n[1], n[2], n[3], n[4], n[5], n[6]);
-                drop(d);
-                std::thread::sleep(Duration::from_secs(2));
-            });
-        }
         loop {
-            self.dbg[0].store(1, Ordering::Relaxed);
-            self.dbg[1].fetch_add(1, Ordering::Relaxed);
             let Some(deadline) = self.drain().await else {
                 break;
             };
+            // After each packet the library wants to be called again at once. A timer would be late every time: by a
+            // millisecond on Linux, and by a tenth of a second on a Mac that saves power.
+            let due = std::mem::take(&mut self.sent)
+                && deadline.saturating_duration_since(Instant::now()) < SOON;
+            if due {
+                // The others on this thread get their turn too.
+                tokio::task::yield_now().await;
+            }
             let wait = tokio::time::Instant::from_std(deadline);
-            self.dbg[0].store(2, Ordering::Relaxed);
             tokio::select! {
                 got = self.net.rx.recv() => {
                     let Some(p) = got else { break };
-                    self.dbg[2].fetch_add(1, Ordering::Relaxed);
                     self.take_packet(p);
                 }
                 got = cmd_rx.recv() => {
                     let Some(cmd) = got else { break };
-                    self.dbg[0].store(3, Ordering::Relaxed);
-                    self.dbg[3].fetch_add(1, Ordering::Relaxed);
                     if !self.take_cmd(cmd).await {
                         break;
                     }
                 }
-                () = tokio::time::sleep_until(wait) => {
-                    self.dbg[4].fetch_add(1, Ordering::Relaxed);
+                () = async { if !due { tokio::time::sleep_until(wait).await } } => {
                     if self.rtc.handle_input(Input::Timeout(Instant::now())).is_err() {
                         break;
                     }
@@ -676,8 +663,7 @@ impl Task {
                     return self.rtc.is_alive().then_some(t);
                 }
                 Ok(Output::Transmit(t)) => {
-                    self.dbg[0].store(4, Ordering::Relaxed);
-                    self.dbg[5].fetch_add(1, Ordering::Relaxed);
+                    self.sent = true;
                     self.net
                         .send(t.proto, t.source, t.destination, &t.contents)
                         .await;
@@ -686,9 +672,6 @@ impl Task {
                     if let Event::IceConnectionStateChange(i) = &e {
                         self.open |= i.is_connected();
                     }
-                    self.dbg[0].store(5, Ordering::Relaxed);
-                    self.dbg[6].fetch_add(1, Ordering::Relaxed);
-                    if self.stream == "watch" && matches!(e, Event::IceConnectionStateChange(_)) { eprintln!("DBT ice {e:?} {:p}", Arc::as_ptr(&self.dbg)); }
                     self.on_event(e).await;
                 }
                 Err(e) => {
