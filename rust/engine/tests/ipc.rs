@@ -568,9 +568,18 @@ async fn orphan_shutdown_exits_after_last_client_disconnects() {
     let (client, _) = auth_client(ipc.info().port, &ipc.info().token).await;
     drop(client);
 
+    // Somebody who asks all the time does not keep it running.
+    let at = dir.0.clone();
+    let asking = tokio::spawn(async move {
+        loop {
+            yfph_engine::cli::run_cli(&at, &["status".to_owned()]).await;
+        }
+    });
+
     tokio::time::timeout(Duration::from_secs(2), ipc.wait_stopped())
         .await
         .expect("orphan timer must stop server after last client disconnects");
+    asking.abort();
 }
 
 #[test]

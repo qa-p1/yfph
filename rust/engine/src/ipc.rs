@@ -51,6 +51,9 @@ pub struct EngineInfo {
 #[derive(Deserialize)]
 struct AuthFrame {
     token: String,
+    /// Only a visit, as of the command line. It does not keep the engine running.
+    #[serde(default)]
+    visit: bool,
 }
 
 #[derive(Deserialize)]
@@ -275,6 +278,10 @@ async fn handle_client(shared: Arc<IpcShared>, mut stream: TcpStream) -> Result<
     };
     if !constant_time_eq(auth.token.as_bytes(), shared.token.as_bytes()) {
         return Err(CoreError::Refused);
+    }
+
+    if auth.visit {
+        return run_authenticated_client(shared, stream).await;
     }
 
     // Authenticated: track active client count & cancel any pending orphan timer.

@@ -190,7 +190,7 @@ impl Line {
             .await
             .map_err(|_| gone())?;
         let (mut read, mut write) = stream.into_split();
-        say(&mut write, json!({ "token": info.token })).await?;
+        say(&mut write, json!({ "token": info.token, "visit": true })).await?;
         loop {
             let v = hear(&mut read).await?;
             if let Some(state) = state_in(&v)? {
