@@ -818,17 +818,25 @@ async fn a_link_that_breaks_all_the_time_leaves_nothing_stuck() {
                 .all(|r| d.run("pixel", *r) == RoleRun::On)
         })
         .await;
-        for m in [
-            json!({"input": {"t": "in.key", "code": 0xE1, "down": true}}),
-            json!({"input": {"t": "in.button", "b": "left", "down": true}}),
-        ] {
-            p.core.send(&m.to_string()).unwrap();
-        }
         let held = || {
             let i = d.input.0.lock().unwrap();
             (i.held_keys.len(), i.held_buttons.len())
         };
-        until("something is held", || held().0 > 0).await;
+        // What is pressed while a link dies is lost, and never comes late. So press again, as a person would.
+        let mut pressed: Option<Instant> = None;
+        until("something is held", || {
+            if pressed.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
+                pressed = Some(Instant::now());
+                for m in [
+                    json!({"input": {"t": "in.key", "code": 0xE1, "down": true}}),
+                    json!({"input": {"t": "in.button", "b": "left", "down": true}}),
+                ] {
+                    p.core.send(&m.to_string()).unwrap();
+                }
+            }
+            held().0 > 0
+        })
+        .await;
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         tokio::time::sleep(Duration::from_millis(u64::from(seed >> 16) % 900)).await;
         d.session.hub().cut(&"pixel".into());

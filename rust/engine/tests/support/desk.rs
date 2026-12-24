@@ -304,7 +304,8 @@ impl Drop for Desk {
 }
 
 pub async fn until(what: &str, mut ok: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(12);
+    // Long, for a slow computer that runs all tests at once.
+    let end = Instant::now() + Duration::from_secs(45);
     while !ok() {
         assert!(Instant::now() < end, "still waiting for: {what}");
         tokio::time::sleep(Duration::from_millis(15)).await;

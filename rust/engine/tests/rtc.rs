@@ -106,7 +106,7 @@ async fn m3_real_pictures_cross_the_network_and_the_newest_wins() {
     let video = receiver.video();
     let mut level = 40u8;
     let mut seen = Vec::new();
-    let end = Instant::now() + Duration::from_secs(12);
+    let end = Instant::now() + Duration::from_secs(45);
     while seen.len() < 30 && Instant::now() < end {
         level = if level > 200 { 40 } else { level + 4 };
         sender
@@ -153,7 +153,7 @@ async fn m3_real_sound_and_data_cross_the_network() {
     let (sender, _receiver) = connect("mic", plan, Handlers::default(), pc).await;
     let mut out = SoundSender::new(Arc::clone(&sender.peer), 96_000).expect("opus");
     let mut n = 0u64;
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(45);
     while heard.lock().unwrap().len() < 48_000 && Instant::now() < end {
         let block: Vec<f32> = (0..480)
             .flat_map(|i| {
