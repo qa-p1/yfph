@@ -281,6 +281,7 @@ impl Run {
         let mut n = 0u64;
         while !self.stop.load(Ordering::Relaxed) {
             let next = Instant::now() + Duration::from_secs(1) / FPS;
+            if std::env::var("YFPH_X").is_err() { let has = self.video.lock().unwrap().as_ref().map(|v| v.borrow().is_some()); eprintln!("DBG loop has {has:?} n {n}"); }
             let wish = self.wish.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let shot = self
                 .video
@@ -321,7 +322,9 @@ impl Run {
         // Movement is looked for before the picture is made brighter, which would move noise.
         if n.is_multiple_of(2) {
             self.motion.set_area(&wish.area);
-            if self.motion.feed(&f).is_some() && wish.movement {
+            let e = self.motion.feed(&f);
+            eprintln!("DBG pic {n} {}x{} rot {} moved {e:?} {}", s.frame.width, s.frame.height, s.rotation, self.motion.dbg);
+            if e.is_some() && wish.movement {
                 self.happened(What::Moved, now);
             }
         }
