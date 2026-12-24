@@ -103,6 +103,7 @@ The rules are in [AGENTS.md](AGENTS.md).
 - [yfmp](https://github.com/qa-p1/yfmp): your fav music player.
 - [yfme](https://github.com/qa-p1/yfme): your fav me, one private chat with yourself.
 - [yfph](https://github.com/qa-p1/yfph): your phone as the hardware your computer is missing.
+- [yfvp](https://github.com/qa-p1/yfvp): your fav video player.
 
 ## Licence
 
