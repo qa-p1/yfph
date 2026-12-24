@@ -1,5 +1,7 @@
 # Group P: The phone on the computer
 
+What was built in this part, and what the next person must know.
+
 ## P1: See and control the phone, P2: Notifications and calls
 
 `android/.../{PhoneScreen,Notifications}.kt`, `lib/media/phone_screen_sender.dart`, `rust/engine/src/features/`, `lib/desk/phone/`. The first

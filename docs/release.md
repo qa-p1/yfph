@@ -17,14 +17,12 @@ Nobody counts what you do. Phone and computer talk to each other directly and en
 
 Put yfph on your computer and on your phone. The computer shows a code, and the phone scans it. That is all.
 
-| Your device | Take | Then |
-|---|---|---|
-| Android 7 or later | `yfph-android-arm64.apk` | Open it and allow your browser to install apps. If it does not fit your phone, take `yfph-android-universal.apk`. |
-| iPhone, iPad, iOS 15 or later | `altstore.json` or `yfph-ios-unsigned.ipa` | See below. |
-| Windows 11, or Windows 10 with its last update (22H2) | `yfph-windows-setup.exe` | Windows does not know yfph and warns. Press More info, then Run anyway. It asks once more for the camera and the firewall. Without installing: `yfph-windows-x64.zip`. |
-| macOS 13 or later | `yfph-macos.dmg` | Drag yfph into Applications and open it. macOS refuses the first time: System Settings, Privacy and Security, Open Anyway. |
-| Debian 12, Ubuntu 22.04, Mint 21, or later | `yfph-linux-amd64.deb` | `sudo apt install ./yfph-linux-amd64.deb` |
-| Other Linux as new as those | `yfph-linux-x86_64.AppImage` | Allow it to run and open it. To unpack yourself: `yfph-linux-x64.tar.gz`. |
+- **Android 7 or later:** `yfph-android-arm64.apk`. Open it and allow your browser to install apps. If it does not fit your phone, take `yfph-android-universal.apk`.
+- **iPhone, iPad, iOS 15 or later:** `altstore.json` or `yfph-ios-unsigned.ipa`. See below.
+- **Windows 11, or Windows 10 with its last update (22H2):** `yfph-windows-setup.exe`. Windows does not know yfph and warns. Press More info, then Run anyway. It asks once more for the camera and the firewall. Without installing: `yfph-windows-x64.zip`.
+- **macOS 13 or later:** `yfph-macos.dmg`. Drag yfph into Applications and open it. macOS refuses the first time: System Settings, Privacy and Security, Open Anyway.
+- **Debian 12, Ubuntu 22.04, Mint 21, or later:** `yfph-linux-amd64.deb`. Install it with `sudo apt install ./yfph-linux-amd64.deb`.
+- **Other Linux as new as those:** `yfph-linux-x86_64.AppImage`. Allow it to run and open it. To unpack yourself: `yfph-linux-x64.tar.gz`.
 
 The apps for Windows and Linux are for 64-bit Intel and AMD processors.
 
@@ -32,13 +30,24 @@ The apps for Windows and Linux are for 64-bit Intel and AMD processors.
 
 **What some features need once.** yfph shows each under Settings with a button:
 
-| | Windows | macOS | Linux |
-|---|---|---|---|
-| Camera | Comes with the installer | The free [OBS Studio](https://obsproject.com/download), whose camera yfph uses | Your password, for `v4l2loopback` |
-| Microphone | The free [VB-CABLE](https://vb-audio.com/Cable/) | Your password, for yfph Mic | Nothing |
-| Touchpad and keyboard | Nothing | Allow yfph under Accessibility | Your password |
-| Controller | The free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0) | It plays as keys and mouse | The same as touchpad |
-| Extra screen | The free Virtual Display Driver | Allow Screen Recording | Depends on your desktop |
+- **Windows**
+  - Camera: Comes with the installer.
+  - Microphone: The free [VB-CABLE](https://vb-audio.com/Cable/).
+  - Touchpad and keyboard: Nothing.
+  - Controller: The free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/tag/v1.22.0).
+  - Extra screen: The free Virtual Display Driver.
+- **macOS**
+  - Camera: The free [OBS Studio](https://obsproject.com/download), whose camera yfph uses.
+  - Microphone: Your password, for yfph Mic.
+  - Touchpad and keyboard: Allow yfph under Accessibility.
+  - Controller: It plays as keys and mouse.
+  - Extra screen: Allow Screen Recording.
+- **Linux**
+  - Camera: Your password, for `v4l2loopback`.
+  - Microphone: Nothing.
+  - Touchpad and keyboard: Your password.
+  - Controller: The same as touchpad.
+  - Extra screen: Depends on your desktop.
 
 **Is it the right file?** `SHA256SUMS.txt` has the checksum of each one: `sha256sum -c SHA256SUMS.txt --ignore-missing`.
 

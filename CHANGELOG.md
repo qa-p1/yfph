@@ -1,5 +1,7 @@
 # Changelog
 
+What changed in each version of yfph, newest first.
+
 ## 1.0.0
 
 The first release. Your phone is the hardware your computer is missing.

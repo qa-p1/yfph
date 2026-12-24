@@ -29,20 +29,26 @@ MaterialApp.router(
 
 Always `context.yf.<name>`, never a literal.
 
-| Name | Light | Dark | For |
-|---|---|---|---|
-| `bg` | `#E6E9F4` | `#090D1A` | Page |
-| `surface` | `#FFFFFF` | `#131930` | Card |
-| `raised` | `#F1F3FB` | `#1D2542` | A field or tile inside a card |
-| `ink` | `#0E1530` | `#E8ECFA` | Text |
-| `inkSoft` | `#465078` | `#A9B3D4` | Second line of text |
-| `inkFaint` | `#7F89AB` | `#66719A` | Decoration only, never text |
-| `line` | `#CDD4E8` | `#2B355A` | Lines, tracks |
-| `accent` | `#2C4BE8` | `#8FA3FF` | The one loud button, what is on |
-| `onAccent` | `#FFFFFF` | `#0A1030` | On top of accent |
-| `accentSoft` | `#D8E0FF` | `#232F68` | Soft fill, badges |
-| `accentText` | `#1E36B8` | `#B9C5FF` | Accent-coloured text |
-| `warn` / `warnSoft` | `#B92E1A` / `#FBE0DB` | `#FF8A78` / `#43211F` | Live, stop, delete, errors |
+### Surfaces and lines
+
+- `bg`: light `#E6E9F4`, dark `#090D1A`. Page.
+- `surface`: light `#FFFFFF`, dark `#131930`. Card.
+- `raised`: light `#F1F3FB`, dark `#1D2542`. A field or tile inside a card.
+- `line`: light `#CDD4E8`, dark `#2B355A`. Lines, tracks.
+
+### Text
+
+- `ink`: light `#0E1530`, dark `#E8ECFA`. Text.
+- `inkSoft`: light `#465078`, dark `#A9B3D4`. Second line of text.
+- `inkFaint`: light `#7F89AB`, dark `#66719A`. Decoration only, never text.
+
+### Accent and warning
+
+- `accent`: light `#2C4BE8`, dark `#8FA3FF`. The one loud button, what is on.
+- `onAccent`: light `#FFFFFF`, dark `#0A1030`. On top of accent.
+- `accentSoft`: light `#D8E0FF`, dark `#232F68`. Soft fill, badges.
+- `accentText`: light `#1E36B8`, dark `#B9C5FF`. Accent-coloured text.
+- `warn` / `warnSoft`: light `#B92E1A` / `#FBE0DB`, dark `#FF8A78` / `#43211F`. Live, stop, delete, errors.
 
 Presets, deck buttons and sound pads use `YfSwatch`: `cobalt`, `night`, `sun`, `brick`, `pine`,
 `plum`, `apricot`, `mist`, each with `.color` and `.on` for what sits on it. Built-in presets:
@@ -70,13 +76,11 @@ the app shows the sidebar.
 
 ## Page patterns
 
-| Pattern | Screens | Build with |
-|---|---|---|
-| Normal page | most | `YfPage(title:, actions:, bottom:, children:)` |
-| Page over a picture | Camera, Meeting, Prompter, Remote, Stream | full-screen `Stack`, `YfPill(onPicture: true)`, `YfIconButton(filled: true)` |
-| Sideways, full screen | Gamepad, Wheel, Extended | no bars; leave with a small pill at the top |
-| Computer page | all PC screens | `YfShell(items:, footer:)` with the page inside |
-| Sheet | small settings | `showYfSheet` |
+- **Normal page** (most): `YfPage(title:, actions:, bottom:, children:)`.
+- **Page over a picture** (Camera, Meeting, Prompter, Remote, Stream): full-screen `Stack`, `YfPill(onPicture: true)`, `YfIconButton(filled: true)`.
+- **Sideways, full screen** (Gamepad, Wheel, Extended): no bars; leave with a small pill at the top.
+- **Computer page** (all PC screens): `YfShell(items:, footer:)` with the page inside.
+- **Sheet** (small settings): `showYfSheet`.
 
 Computer pages use the same cards in 2 or 3 columns. Below 860 wide they become the phone layout.
 

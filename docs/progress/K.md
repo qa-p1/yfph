@@ -1,5 +1,7 @@
 # Group K: Cable, Bluetooth and tools
 
+What was built in this part, and what the next person must know.
+
 ## K1: Cable
 - **Files:** `rust/engine/src/usb.rs`, `rust/core/src/{offer,hub}.rs`, `lib/core/cable.dart`
 - **Summary:** The first version planned commands and chose between made-up addresses, and nothing used it. Now the addresses of a cable go

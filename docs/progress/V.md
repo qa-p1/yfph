@@ -1,5 +1,7 @@
 # Group V: More cameras
 
+What was built in this part, and what the next person must know.
+
 ## V1: Several cameras
 - **Files:** `rust/engine/src/media/director.rs`, `lib/phone/multicam/multicam_screen.dart`, `lib/desk/cameras/pc_cameras_screen.dart`
 - **Summary:** Implemented `Director` multi-camera switcher with fixed output dimensions, 300 ms cross-fade, corner PiP compositing, automatic fallback when the active source vanishes, and voice-driven auto-cut (1.2 s lead, 4 s hold, ignores simultaneous speakers). Built `MulticamScreen` (`Multicam-dark.png`).

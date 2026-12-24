@@ -45,7 +45,7 @@ Each needs a test in the task named.
 
 ---
 
-# F: foundation
+## F: foundation
 
 ### [x] F1: Project, checks and builds
 
@@ -138,7 +138,7 @@ error on 320×568, 390×844, 1024×768 and 1280×800; `StopAll` turns every role
 
 ---
 
-# L: link
+## L: link
 
 ### [x] L1: Keys, trust and offers
 
@@ -229,7 +229,7 @@ a lost link gives `paused`, and the role is on again after it returns; a driver 
 
 ---
 
-# C: control
+## C: control
 
 ### [x] C1: Pointer and keys on three systems
 
@@ -323,13 +323,13 @@ preset leaves the touchpad on if it was on before.
 
 ---
 
-# M: camera and mic
+## M: camera and mic
 
 ### [x] M1: Proof of the virtual camera
 
 **Files:** `rust/engine/examples/vcam_proof.rs`, `native/windows/vcam/`, `docs/findings.md`
 **Needs:** F1
-**Gives:** a facts table for each system, and a program that shows a moving picture with a counter as
+**Gives:** a list of facts for each system, and a program that shows a moving picture with a counter as
 "yfph Camera"
 
 - [x] Windows 11: the library, its registration, the pipe and the still picture. Try Windows Camera,
@@ -345,13 +345,13 @@ second, and what happens when the program stops. If a way does not work, it name
 
 **Files:** `rust/engine/examples/vmic_proof.rs`, `native/macos/vmic/`, `docs/findings.md`
 **Needs:** F1
-**Gives:** a facts table, and a program that plays a 440 Hz tone as "yfph Mic"
+**Gives:** a list of facts, and a program that plays a 440 Hz tone as "yfph Mic"
 
 - [x] Linux: the two `pactl` modules. macOS: the plug-in, installed and removed without restarting the
       computer. Windows: VB-CABLE; and VirtualDrivers' Virtual-Audio-Driver on a PC with Secure Boot on.
 - [x] Record the tone in Chrome, Zoom and Discord. Measure the delay from `push` to the recording.
 
-**Done when:** the table has one working way for each system, and the delay is under 40 ms or explained.
+**Done when:** the list has one working way for each system, and the delay is under 40 ms or explained.
 
 ### [x] M3: Streams
 
@@ -455,7 +455,7 @@ skips pictures and never falls behind; `CameraView` shows a still state when not
 
 ---
 
-# S: core screens
+## S: core screens
 
 For every S task: the picture of the same name in `prototype/screens/` is the goal, and the
 spec says what each control does. Use `shoot` for light and dark, and also test 320 wide, 1.6 text size,
@@ -527,7 +527,7 @@ records the next keys, and says when another app has that hotkey.
 
 ---
 
-# A: sound
+## A: sound
 
 ### [x] A1: Voice changer
 **Files:** `rust/engine/src/media/voicefx.rs`, `assets/voices.json`, `lib/phone/voice/`
@@ -573,7 +573,7 @@ at most 20 changes a second.
 
 ---
 
-# V: more cameras
+## V: more cameras
 
 ### [x] V1: Several cameras
 **Files:** `rust/engine/src/media/director.rs`, `lib/phone/multicam/`, `lib/desk/cameras/`
@@ -608,7 +608,7 @@ show it; `findings.md` lists apps that do not see this older kind.
 
 ---
 
-# G: games and presenting
+## G: games and presenting
 
 ### [x] G1: Gamepad
 **Files:** `rust/engine/src/gamepad/{mod,windows,linux,keys}.rs`, `lib/phone/gamepad/`, `lib/media/pad_sender.dart`
@@ -654,7 +654,7 @@ stopping Party closes the port.
 
 ---
 
-# K: cable, Bluetooth and tools
+## K: cable, Bluetooth and tools
 
 ### [x] K1: Cable
 **Files:** `rust/engine/src/usb/{mod,android,apple}.rs`, `lib/phone/pair/`
@@ -696,7 +696,7 @@ is not running; names match without regard to capitals, and two matches list bot
 
 ---
 
-# D: screens and drawing
+## D: screens and drawing
 
 ### [x] D1: Proof of virtual monitors
 **Files:** `rust/engine/examples/screen_proof.rs`, `rust/engine/src/vscreen/{mod,windows,macos,linux}.rs`
@@ -707,7 +707,7 @@ is not running; names match without regard to capitals, and two matches list bot
       create headless`, Sway `create_output`, and the screen-sharing portal's VIRTUAL source on GNOME and KDE.
       X11 and others: mirror only.
 - [x] Monitors are removed on stop, on quit and by the next start after a crash.
-**Done when:** `findings.md` has a table of systems and desktops: works, sizes, frames per second.
+**Done when:** `findings.md` has a list of systems and desktops: works, sizes, frames per second.
 
 ### [x] D2: Capture and sending
 **Files:** `rust/engine/src/media/screen/{mod,windows,macos,linux}.rs`, `rust/engine/src/media/screen_sender.rs`
@@ -760,7 +760,7 @@ the 31st viewer gets a clear message.
 
 ---
 
-# P: the phone on the computer
+## P: the phone on the computer
 
 ### [x] P1: See and control the phone
 **Files:** `android/.../PhoneScreen.kt`, `lib/media/phone_screen_sender.dart`, `lib/desk/phone/` (PCPhone)
@@ -785,7 +785,7 @@ the 31st viewer gets a clear message.
 
 ---
 
-# W: camera jobs
+## W: camera jobs
 
 ### [x] W1: Watch
 **Files:** `lib/phone/watch/`, `rust/engine/src/watch/`
@@ -811,7 +811,7 @@ what was taken.
 
 ---
 
-# T: words and music
+## T: words and music
 
 ### [x] T1: Dictate, captions and translate
 **Files:** `rust/engine/src/speech/`, `lib/phone/dictate/`, `rust/engine/src/overlay/captions.rs`
@@ -838,7 +838,7 @@ computer (a test blocks the network).
 
 ---
 
-# U: easy control, automations and plugins
+## U: easy control, automations and plugins
 
 ### [x] X1: Easy control
 **Files:** `lib/phone/access/`, `rust/engine/src/access/`
@@ -874,7 +874,7 @@ leaves nothing behind.
 
 ---
 
-# R: finish and ship
+## R: finish and ship
 
 ### [ ] R1: When things go wrong
 
@@ -893,7 +893,7 @@ leaves nothing behind.
 
 **Files:** `tool/measure.dart`, `docs/findings.md`
 
-- [ ] Measure every row of the spec's Speed table on one real pair for each computer system.
+- [ ] Measure every speed target of the spec on one real pair for each computer system.
 - [ ] With nothing on, the engine uses under 1% of a processor core and the app does not draw. Webcam at
       1080p30 without effects uses under 25% of one core on a 5-year-old laptop.
 - [ ] Anything over its target gets a fix, or an entry in `findings.md` with the cause.

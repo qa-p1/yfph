@@ -1,5 +1,7 @@
 # Group G: Games and presenting
 
+What was built in this part, and what the next person must know.
+
 ## G1: Gamepad
 - **Files:** `rust/engine/src/gamepad/{mod,windows,linux,keys}.rs`, `lib/media/pad_sender.dart`, `lib/phone/gamepad/gamepad_screen.dart`
 - **Summary:** Implemented `PadState` (18-byte unordered datagram, standard Xbox bit layout, 8% radial dead zone), `PadSession` (late packet drop + 500 ms neutral release timeout), Windows ViGEmBus 1.22.0 XUSB report mapping, Linux `uinput` Xbox controller, `KeyMapPad` for macOS/keymap mode, and `GamepadScreen` (`Gamepad-dark.png`).

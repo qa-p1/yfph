@@ -1,5 +1,7 @@
 # Group R: Finish and ship
 
+What was built in this part, and what the next person must know.
+
 - **R1:** `tests/media.rs` breaks the link at random for `YFPH_CHAOS` seconds (60 in CI, 12 otherwise). By hand: `docs/device-tests.md`, R1.
 - **R2:** `tool/measure.dart` and `cargo run --example speed`; the numbers are in `docs/findings.md`. The delays need a real pair: R2 there.
 - **R3:** `.github/workflows/build.yml` builds everything, starts each package with `tool/smoke.py`, installs and removes the Windows one, and

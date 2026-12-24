@@ -49,7 +49,7 @@ when it was tried and works.
 ## M4: 10-minute 1080p30 webcam call and clock-latency measurement
 - **Devices needed:** One computer (Windows, macOS, Linux) + one Android phone and one iPhone.
 - **Steps:** Start Webcam at 1080p30 on the phone and open a 10-minute video call or preview on the computer. Point the phone camera at a millisecond clock on the computer screen, rotate the phone 90° and back, switch front/back lenses, and toggle Wi-Fi briefly.
-- **Expected:** Output resolution stays fixed without app renegotiation; upright phone gets blurred side pillars; 2s disconnect shows the reconnecting still at 5 fps; glass-to-glass latency matches the Speed table.
+- **Expected:** Output resolution stays fixed without app renegotiation; upright phone gets blurred side pillars; 2s disconnect shows the reconnecting still at 5 fps; glass-to-glass latency matches the speed targets.
 - **Where to look if it fails:** `lib/media/{camera_sender,rtc_session}.dart`, `rust/engine/src/media/{rtc,framing}.rs`.
 
 ## M6: 30-minute microphone call without clicks or drift
@@ -238,7 +238,7 @@ stuck, and the call kept its camera.
 ## R2: Speed and size
 
 1. Both devices on 5 GHz. Film a clock with milliseconds on the computer, and photograph the clock and yfph Camera together: the difference is
-   the delay of the webcam. Write it in the Speed table of `docs/findings.md`, one line for each system.
+   the delay of the webcam. Write it in the speed list of `docs/findings.md`, one line for each system.
 2. The same for the pointer: film the finger and the screen with 240 pictures a second.
 3. `dart run tool/measure.dart` while a webcam in 1080p30 runs, on a laptop that is about five years old.
 

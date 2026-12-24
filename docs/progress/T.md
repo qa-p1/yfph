@@ -1,5 +1,7 @@
 # Group T and TV: words, music and the TV
 
+What was built in this part, and what the next person must know.
+
 ## T2: Pads, piano and DJ
 
 `rust/engine/src/music/`, `features/pads.rs`, `lib/phone/pads/`. Tested: notes come in pairs also after a lost phone, C minor never gives E,

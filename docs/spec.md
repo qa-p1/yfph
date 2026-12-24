@@ -1,5 +1,7 @@
 # yfph: what it does
 
+What yfph does, screen by screen.
+
 **Your fav peripheral hub.** Any device you own can become any part of your computer: its webcam,
 mic, touchpad, keyboard, gamepad, control deck or second screen, several at once.
 
@@ -11,14 +13,12 @@ presenting, people drawing, people on the sofa, and anyone with an old phone in 
 
 ## Words
 
-| Word | Meaning |
-|---|---|
-| **Computer** | Windows, macOS or Linux running yfph. It receives. |
-| **Phone** | A phone or tablet running yfph. It provides. |
-| **Role** | One thing a phone can be: webcam, mic, deck and so on. |
-| **Preset** | Several roles with their settings, started by one tap. |
-| **Virtual camera / mic** | What other apps see: "yfph Camera" and "yfph Mic". |
-| **Engine** | The background program on the computer that does the work. |
+- **Computer**: Windows, macOS or Linux running yfph. It receives.
+- **Phone**: A phone or tablet running yfph. It provides.
+- **Role**: One thing a phone can be: webcam, mic, deck and so on.
+- **Preset**: Several roles with their settings, started by one tap.
+- **Virtual camera / mic**: What other apps see: "yfph Camera" and "yfph Mic".
+- **Engine**: The background program on the computer that does the work.
 
 ## Rules for every feature
 
@@ -36,35 +36,63 @@ presenting, people drawing, people on the sofa, and anyone with an old phone in 
 
 ## Speed
 
-| What | Target, both devices on the same 5 GHz Wi-Fi |
-|---|---|
-| Scan to connected | 2 s |
-| Touch to pointer movement | 20 ms, never over 40 |
-| Webcam at 1080p30, lens to virtual camera | 150 ms |
-| Mic, voice to virtual mic, with noise removal | 60 ms |
-| Gamepad press to game | 15 ms |
-| Deck button to action | 100 ms |
+Targets, with both devices on the same 5 GHz Wi-Fi:
+
+- **Scan to connected**: 2 s.
+- **Touch to pointer movement**: 20 ms, never over 40.
+- **Webcam at 1080p30, lens to virtual camera**: 150 ms.
+- **Mic, voice to virtual mic, with noise removal**: 60 ms.
+- **Gamepad press to game**: 15 ms.
+- **Deck button to action**: 100 ms.
 
 ## What each system allows
 
 "Proven by" names the task that must confirm it on a real machine. Until then it is an expectation.
 
-| | Windows | macOS | Linux | Proven by |
-|---|---|---|---|---|
-| Touchpad, keyboard, media | Built in. Apps run as administrator ignore it. | Needs Accessibility permission | One-time setup with a password, then built in | C1 |
-| Webcam | 11: built in, installed once by our installer. 10: an older method, also installed once | Through the free OBS Studio's camera. Apple charges for our own. | One-time setup of `v4l2loopback` | M1 |
-| Mic | Through the free VB-CABLE, which the person installs. | Our own audio plug-in, installed with a password | Built in with PipeWire or PulseAudio | M2 |
-| Gamepad | ViGEmBus 1.22.0, free, signed, no longer updated | No system support: keys and mouse mapping only | Built in after the one-time setup | G1 |
-| PC sound on phone | Built in | macOS 13 or later, needs Screen Recording permission | Built in | A3 |
-| Second screen | Virtual-Display-Driver, free and signed | Private Apple interface: may stop working after an update | Depends on the desktop | D1 |
+### Computers
 
-| | Android | iPhone and iPad |
-|---|---|---|
-| Camera | Works with the screen off or another app open, with a notification | Only while yfph is open |
-| Mic | Works in the background, with a notification | Works in the background |
-| No-install Bluetooth mode | Android 9 or later. Some makers switch it off. | Not possible |
-| Being controlled by the computer | With Accessibility permission | Not possible |
-| Install | APK | Unsigned IPA through the person's own sideloading tool. With a free Apple ID it needs renewing every 7 days. |
+- **Touchpad, keyboard, media** (proven by C1)
+  - Windows: Built in. Apps run as administrator ignore it.
+  - macOS: Needs Accessibility permission.
+  - Linux: One-time setup with a password, then built in.
+- **Webcam** (proven by M1)
+  - Windows: 11: built in, installed once by our installer. 10: an older method, also installed once.
+  - macOS: Through the free OBS Studio's camera. Apple charges for our own.
+  - Linux: One-time setup of `v4l2loopback`.
+- **Mic** (proven by M2)
+  - Windows: Through the free VB-CABLE, which the person installs.
+  - macOS: Our own audio plug-in, installed with a password.
+  - Linux: Built in with PipeWire or PulseAudio.
+- **Gamepad** (proven by G1)
+  - Windows: ViGEmBus 1.22.0, free, signed, no longer updated.
+  - macOS: No system support: keys and mouse mapping only.
+  - Linux: Built in after the one-time setup.
+- **PC sound on phone** (proven by A3)
+  - Windows: Built in.
+  - macOS: macOS 13 or later, needs Screen Recording permission.
+  - Linux: Built in.
+- **Second screen** (proven by D1)
+  - Windows: Virtual-Display-Driver, free and signed.
+  - macOS: Private Apple interface: may stop working after an update.
+  - Linux: Depends on the desktop.
+
+### Phones
+
+- **Camera**
+  - Android: Works with the screen off or another app open, with a notification.
+  - iPhone and iPad: Only while yfph is open.
+- **Mic**
+  - Android: Works in the background, with a notification.
+  - iPhone and iPad: Works in the background.
+- **No-install Bluetooth mode**
+  - Android: Android 9 or later. Some makers switch it off.
+  - iPhone and iPad: Not possible.
+- **Being controlled by the computer**
+  - Android: With Accessibility permission.
+  - iPhone and iPad: Not possible.
+- **Install**
+  - Android: APK.
+  - iPhone and iPad: Unsigned IPA through the person's own sideloading tool. With a free Apple ID it needs renewing every 7 days.
 
 **Windows mic:** an open-source signed driver exists, but people with Secure Boot report Windows
 refusing it (error 52). M2 tests it. If it loads with Secure Boot on, use it in place of VB-CABLE.
@@ -72,12 +100,12 @@ VB-CABLE belongs to VB-Audio: link to its page, never bundle it.
 
 ---
 
-# Screens
+## Screens
 
 Pictures: `prototype/screens/<Name>.png`. The words and layout there are part of this spec, and
 every control in them works. All of it ships together in one release.
 
-## Phone
+### Phone
 
 **Main (welcome).** Shown until the first device is paired. "Connect a computer" opens Pair. "Look
 around first" opens Home with nothing connected; tapping a role there opens Pair.
@@ -164,7 +192,7 @@ reachable, otherwise next time it appears).
 **Settings.** As pictured. Export and import presets, deck and settings as one `.yfph` file. "Help and
 fixes" is a list of problems with the exact fix for the connected system.
 
-## Computer
+### Computer
 
 **PCPair.** QR and six-digit code, both renewed every 5 minutes. A person without the app who scans it
 with a normal camera lands on the download page. Shown at first start and from "Add a device".
@@ -193,7 +221,7 @@ while something is live. Closing the window keeps yfph in the tray; the first ti
 **Setup helper.** Each thing that needs setup shows: what it is, why, one button that does it, and a
 test that proves it worked. Every setup has an "undo".
 
-## Camera screens
+### Camera screens
 
 **Multicam.** Every phone camera and the PC screen as tiles with name and battery. Tap a tile and it is what
 the call sees. Picture in picture puts a small one in a corner, moved by dragging. "Cut to whoever talks"
@@ -216,7 +244,7 @@ inside the area you draw), crying or barking, and low battery. "Last night" list
 **Shoot.** Time-lapse: every how long, for how long, and how long the film will be. Stop motion: a ghost of the
 last picture, speed, frame count. Remote: shutter from the computer, a countdown, or a raised hand.
 
-## Voice and sound screens
+### Voice and sound screens
 
 **Voice.** Me, Deep, High, Robot, Radio, Monster, Cave, Helium, Phone, Alien, Tune, Old film. Pitch, size,
 echo, grit. "Hear it first" before anyone else does. "Save as mine". It works on yfph Mic, so in every game,
@@ -233,7 +261,7 @@ Chrome", "Mute me". Everything stays on your devices.
 up by listening to each other. Phone to PC (Android). A mixer with a volume for every app, which speaker to
 use, mute the PC's own mic, and what is playing with its controls.
 
-## Mouse, keyboard and pen screens
+### Mouse, keyboard and pen screens
 
 **Jog.** A big wheel for video editors. Frame, second and shuttle. It ticks as it turns. Mark in, cut, play,
 ripple, undo, zoom, gain, export: the keys of the editor in front.
@@ -246,7 +274,7 @@ if this phone's maker switched it off.
 saved as a picture or PDF. Signature: lands in the document at the cursor. Pressure curve, ignore my palm, pen
 tilt, pointer before touching, and where it draws: main monitor, whole screen or one window. Keys at the side.
 
-## Gaming and music screens
+### Gaming and music screens
 
 **Gamepad.** Two sticks, triggers, bumpers, pad, four buttons, start and select, for either thumb. Tilt to aim,
 vibration, chat mic. The game sees an Xbox-style controller on Windows and Linux. On a Mac it sends keys and
@@ -265,7 +293,7 @@ drawing pad. "Buzzer locks after first press".
 **Pads.** Sixteen pads, piano, and DJ decks with crossfade, cue, sync, loop, filter and reverb. MIDI to any music
 app. Snap to scale, tempo, record as MIDI.
 
-## Screen screens
+### Screen screens
 
 **Screens.** Extend, mirror, or just one app. Drag the screens to match the desk. Touch as mouse, pen pressure,
 turn with the phone, sharpness, smoothness.
@@ -279,7 +307,7 @@ sound, keyboard, deck. Pinch to zoom.
 PC. Clock: time, weather only if the PC already shows it, next event, PC temperature. Light: warmth and
 brightness. "One to many" shows a screen to a class.
 
-## Control screens
+### Control screens
 
 **Stats.** Processor, graphics, memory, heat, network, disk, what uses the most, how long the PC is on. "Tell me
 above 85°". Lock, sleep, wake, restart, shut down now or in a while. "Lock when I walk away", "Wake when I get
@@ -294,7 +322,7 @@ two big buttons. Speed, hold to click, ignore shaky taps, big buttons, one-hande
 **Auto.** "When this happens, do that", in plain sentences. Triggers: an app opens, a game starts, I walk away, I tap
 a tag, the time, the battery. Plugins are listed under them, with what each may use.
 
-## More computer pages
+### More computer pages
 
 **PCScreens.** All screens drawn to scale, drag to arrange, settings for each, "Keep chat here always", "Sleep with
 the PC", video wall, share to a class (30 browsers, view only), send to a TV.
@@ -306,7 +334,7 @@ yfph's job.
 **PCAuto.** The automation editor: when, only if, do, then. "Run now". Plugins. The command line, with examples to
 copy: `yfph start webcam`, `yfph preset "Meeting"`, `yfph mute --toggle`.
 
-# Never
+## Never
 
 An account, a subscription, ads, tracking, copying a real person's voice, hiding that a camera or mic
 is on, or a "pro" version.

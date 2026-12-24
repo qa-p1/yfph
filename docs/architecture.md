@@ -1,5 +1,7 @@
 # yfph: how it is built
 
+How yfph is built: its parts, the link, the messages and each system.
+
 ## The shape
 
 ```
@@ -28,13 +30,11 @@
 
 ## Fixed choices
 
-| | |
-|---|---|
-| Flutter / Dart | 3.50.3 / 3.14 |
-| Rust | stable, 1.97 or later, edition 2021 |
-| App id | `io.github.qap1.yfph` |
-| Lowest systems | Android 7 (24), iOS 15, Windows 10 22H2, macOS 13, Ubuntu 22.04 or like it |
-| Licence | MIT |
+- **Flutter / Dart**: 3.50.3 / 3.14.
+- **Rust**: stable, 1.97 or later, edition 2021.
+- **App id**: `io.github.qap1.yfph`.
+- **Lowest systems**: Android 7 (24), iOS 15, Windows 10 22H2, macOS 13, Ubuntu 22.04 or like it.
+- **Licence**: MIT.
 
 **Dart packages** (these resolve together): `flutter_riverpod ^3.5.0`, `go_router ^18.2.1`,
 `flutter_webrtc ^1.8.0`, `flutter_rust_bridge 2.13.0`, `bonsoir ^7.1.5`, `mobile_scanner ^7.5.1`,
@@ -180,11 +180,9 @@ camera app only opens the download page. The in-app scanner reads the data itsel
 **Connecting.** The phone opens TCP to each address at once and keeps the first that answers. The first
 frame is not encrypted: `{"v":1,"mode":"qr"|"code"|"link","s":session}`.
 
-| Mode | Then | Prologue |
-|---|---|---|
-| `qr` | `Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s` with the QR secret. The phone also checks that the computer's key is `pk`. | `yfph/1/pair/<session>` |
-| `code` | The phone sends its SPAKE2 message, the computer answers with its own. The result, hashed with BLAKE3, is the secret for the same handshake. Session id and name come from discovery. | `yfph/1/pair/<session>` |
-| `link` | `Noise_XX_25519_ChaChaPoly_BLAKE2s`. Each side checks that the other's key is one it trusts, and closes the connection if not. | `yfph/1/link` |
+- `qr`: `Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s` with the QR secret. The phone also checks that the computer's key is `pk`. Prologue: `yfph/1/pair/<session>`.
+- `code`: The phone sends its SPAKE2 message, the computer answers with its own. The result, hashed with BLAKE3, is the secret for the same handshake. Session id and name come from discovery. Prologue: `yfph/1/pair/<session>`.
+- `link`: `Noise_XX_25519_ChaChaPoly_BLAKE2s`. Each side checks that the other's key is one it trusts, and closes the connection if not. Prologue: `yfph/1/link`.
 
 After a pairing handshake both send `hello`, both save the other as trusted, and the offer is used up.
 A wrong code fails the handshake; the third failure replaces the offer. At most one pairing attempt
@@ -214,34 +212,46 @@ JSON objects with a tag `t`. Unknown tags and unknown fields are ignored, so an 
 newer one. `hello.v` is the protocol version; a different major version shows "Update yfph on
 <device>".
 
-| Tag | Fields | Way |
-|---|---|---|
-| `hello` | `v, id, name, kind, app, can[]` | both |
-| `ping`, `pong` | `n` | both |
-| `bye` | `why`: `closing`, `forgotten`, `switched` | both |
-| `role.start`, `role.change` | `role, settings` | computer to phone asks; phone starts it |
-| `role.stop` | `role` | both |
-| `role.state` | `role, run, settings, used_by, problem` | both |
-| `rtc.offer` | `s, sdp` | both |
-| `rtc.answer` | `s, sdp, of` | both |
-| `rtc.ice` | `s, c, mid, line` | both |
-| `rtc.close` | `s, of` | both |
-| `in.move` | `dx, dy` | phone to computer |
-| `in.point` | `x, y` (0 to 1 on the picture), `on` (stream) | phone to computer |
-| `in.pen` | `x, y, on`, `p` pressure 0 to 1, `tx, ty` tilt in degrees, `e` eraser, `d` down, `n` near | phone to computer |
-| `in.scroll` | `dx, dy` | phone to computer |
-| `in.zoom` | `d` | phone to computer |
-| `in.button` | `b` (`left`, `right`, `middle`), `down` | phone to computer |
-| `in.key` | `code` (USB HID usage), `down` | phone to computer |
-| `in.combo` | `codes[]` | phone to computer |
-| `in.text` | `s`, `back` (characters to delete first) | phone to computer |
-| `in.media` | `k` (`play`, `next`, `prev`, `mute`, `up`, `down`) | phone to computer |
-| `deck.state`, `deck.put`, `deck.run` | deck; deck; `id, long` | computer owns the deck |
-| `presets.state`, `presets.put`, `preset.start`, `preset.stop` | list; list; `id`; none | phone owns presets |
-| `computer` | `ComputerInfo` | computer to phone, on change |
-| `phone` | `battery, charging, hot, cable` | phone to computer, on change |
-| `levels` | `role, v` | computer to phone, 20 a second, only while watched |
-| `ring`, `toast` | none; `code` | both |
+### Session
+
+- `hello`: `v, id, name, kind, app, can[]`. Way: both.
+- `ping`, `pong`: `n`. Way: both.
+- `bye`: `why`: `closing`, `forgotten`, `switched`. Way: both.
+
+### Roles
+
+- `role.start`, `role.change`: `role, settings`. Way: computer to phone asks; phone starts it.
+- `role.stop`: `role`. Way: both.
+- `role.state`: `role, run, settings, used_by, problem`. Way: both.
+
+### Video and sound
+
+- `rtc.offer`: `s, sdp`. Way: both.
+- `rtc.answer`: `s, sdp, of`. Way: both.
+- `rtc.ice`: `s, c, mid, line`. Way: both.
+- `rtc.close`: `s, of`. Way: both.
+
+### Input
+
+- `in.move`: `dx, dy`. Way: phone to computer.
+- `in.point`: `x, y` (0 to 1 on the picture), `on` (stream). Way: phone to computer.
+- `in.pen`: `x, y, on`, `p` pressure 0 to 1, `tx, ty` tilt in degrees, `e` eraser, `d` down, `n` near. Way: phone to computer.
+- `in.scroll`: `dx, dy`. Way: phone to computer.
+- `in.zoom`: `d`. Way: phone to computer.
+- `in.button`: `b` (`left`, `right`, `middle`), `down`. Way: phone to computer.
+- `in.key`: `code` (USB HID usage), `down`. Way: phone to computer.
+- `in.combo`: `codes[]`. Way: phone to computer.
+- `in.text`: `s`, `back` (characters to delete first). Way: phone to computer.
+- `in.media`: `k` (`play`, `next`, `prev`, `mute`, `up`, `down`). Way: phone to computer.
+
+### Deck, presets and state
+
+- `deck.state`, `deck.put`, `deck.run`: deck; deck; `id, long`. Way: computer owns the deck.
+- `presets.state`, `presets.put`, `preset.start`, `preset.stop`: list; list; `id`; none. Way: phone owns presets.
+- `computer`: `ComputerInfo`. Way: computer to phone, on change.
+- `phone`: `battery, charging, hot, cable`. Way: phone to computer, on change.
+- `levels`: `role, v`. Way: computer to phone, 20 a second, only while watched.
+- `ring`, `toast`: none; `code`. Way: both.
 
 Movement is in logical pixels as floats. The phone gathers movement and sends once per display frame.
 A computer accepts `in.*` only while the matching role is on for that phone. When a link closes, the
@@ -398,10 +408,8 @@ made, and the app says so once.
 
 ## Tests
 
-| Kind | Where | What |
-|---|---|---|
-| Rust unit and link tests | next to the code, `rust/*/tests` | Two `Hub`s in one process over real loopback TCP |
-| Engine with recorders | `rust/engine/tests` | `RecordingInput`, `RecordingCam`, `RecordingMic` stand in for the system |
-| Dart unit | `test/core` | Models, stores, gestures |
-| Screens | `test/phone`, `test/desk` | `FakeCore`, pictures from `test/support/shots.dart` |
-| Real system | `yfph-engine check` | Prints one line per ability: ok, needs setup, or the reason |
+- **Rust unit and link tests** (next to the code, `rust/*/tests`): Two `Hub`s in one process over real loopback TCP.
+- **Engine with recorders** (`rust/engine/tests`): `RecordingInput`, `RecordingCam`, `RecordingMic` stand in for the system.
+- **Dart unit** (`test/core`): Models, stores, gestures.
+- **Screens** (`test/phone`, `test/desk`): `FakeCore`, pictures from `test/support/shots.dart`.
+- **Real system** (`yfph-engine check`): Prints one line per ability: ok, needs setup, or the reason.

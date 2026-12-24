@@ -1,7 +1,7 @@
 # Findings
 
 What real machines and libraries did, with the date, system version and steps. Facts here win over
-the spec's platform tables.
+the spec's platform lists.
 
 ## Already checked
 
@@ -17,21 +17,51 @@ the spec's platform tables.
   which requires Xcode 26.1+ (iOS 26 SDK). GitHub Actions `macos-15` defaults to Xcode 16.4 and suffers
   runner queue starvation; `macos-latest` resolves to macOS 26 with Xcode 26.5 as default.
 
-## M1: Virtual camera facts table
+## M1: Virtual camera facts
 
-| System | Mechanism | Device name | Implementation status | Real-hardware checks |
-|---|---|---|---|---|
-| **Windows 11** | MIT COM `IMFMediaSource` DLL (`native/windows/vcam/vcam.cpp`) launched via `MFCreateVirtualCamera` (session lifetime, current user), receiving I420/NV12 over named pipe `\\.\pipe\yfph-cam` (SDDL: `SY`, `LS`, `AU`) with dark still fallback when pipe closes | `yfph Camera` | Implemented & pipe protocol tested (`vcam_proof --dry-run`) | Listed in `docs/device-tests.md` (Windows Camera, Chrome, Zoom, Teams, Discord, OBS) |
-| **Linux** | `v4l2loopback` with `exclusive_caps=1 card_label="yfph Camera"` (`/etc/modprobe.d/yfph-vcam.conf` + `/etc/modules-load.d/yfph-vcam.conf`) | `yfph Camera` | Implemented (`vcam/linux.rs`, `setup/vcam.rs` fake-root `run`+`undo` verified) | Listed in `docs/device-tests.md` (Chrome, Firefox, OBS, Flatpak on PipeWire) |
-| **macOS** | CoreMediaIO output into OBS Virtual Camera extension (works with OBS closed once enabled once) | `OBS Virtual Camera` | Implemented (`vcam/macos.rs`, `setup/vcam.rs`) | Listed in `docs/device-tests.md` (FaceTime, Chrome, Zoom, Safari) |
+### Windows 11
 
-## M2: Virtual microphone facts table
+- **Mechanism**: MIT COM `IMFMediaSource` DLL (`native/windows/vcam/vcam.cpp`) launched via `MFCreateVirtualCamera` (session lifetime, current user), receiving I420/NV12 over named pipe `\\.\pipe\yfph-cam` (SDDL: `SY`, `LS`, `AU`) with dark still fallback when pipe closes.
+- **Device name**: `yfph Camera`.
+- **Status**: Implemented & pipe protocol tested (`vcam_proof --dry-run`).
+- **Real-hardware checks**: Listed in `docs/device-tests.md` (Windows Camera, Chrome, Zoom, Teams, Discord, OBS).
 
-| System | Mechanism | Device name | Implementation status | Real-hardware checks |
-|---|---|---|---|---|
-| **Linux** | Two `pactl` modules: `module-null-sink sink_name=yfph_out` + `module-remap-source master=yfph_out.monitor source_name=yfph_mic` (`device.description="yfph Mic"`), stale modules cleaned on start and unloaded on exit; 20 ms `pacat` playback | `yfph Mic` | Implemented (`vmic/linux.rs`, `setup/vmic.rs`, `vmic_proof --dry-run`) | Listed in `docs/device-tests.md` (Chrome, Zoom, Discord; latency check) |
-| **macOS** | Original MIT CoreAudio HAL `AudioServerPlugIn` (`native/macos/vmic/yfph_audio_driver.c`, lock-free ring buffer loopback, zero GPL code — NOT BlackHole), installed to `/Library/Audio/Plug-Ins/HAL/yfph.driver` and loaded via `launchctl kickstart -kp system/com.apple.audio.coreaudiod` without reboot | `yfph Mic` | Implemented (`native/macos/vmic/`, `vmic/macos.rs`, `setup/vmic.rs`) | Listed in `docs/device-tests.md` (install/uninstall without reboot, Chrome/Zoom/Discord) |
-| **Windows** | Free VB-CABLE (`CABLE Input` playback via `cpal`, other apps pick `CABLE Output`), with fallback support for VirtualDrivers Virtual-Audio-Driver (note: Virtual-Audio-Driver requires signed release driver when Secure Boot is enabled; VB-CABLE is signed and works cleanly with Secure Boot on) | `CABLE Output` | Implemented (`vmic/windows.rs`, `setup/vmic.rs`) | Listed in `docs/device-tests.md` (Secure Boot check, Chrome/Zoom/Discord) |
+### Linux
+
+- **Mechanism**: `v4l2loopback` with `exclusive_caps=1 card_label="yfph Camera"` (`/etc/modprobe.d/yfph-vcam.conf` + `/etc/modules-load.d/yfph-vcam.conf`).
+- **Device name**: `yfph Camera`.
+- **Status**: Implemented (`vcam/linux.rs`, `setup/vcam.rs` fake-root `run`+`undo` verified).
+- **Real-hardware checks**: Listed in `docs/device-tests.md` (Chrome, Firefox, OBS, Flatpak on PipeWire).
+
+### macOS
+
+- **Mechanism**: CoreMediaIO output into OBS Virtual Camera extension (works with OBS closed once enabled once).
+- **Device name**: `OBS Virtual Camera`.
+- **Status**: Implemented (`vcam/macos.rs`, `setup/vcam.rs`).
+- **Real-hardware checks**: Listed in `docs/device-tests.md` (FaceTime, Chrome, Zoom, Safari).
+
+## M2: Virtual microphone facts
+
+### Linux
+
+- **Mechanism**: Two `pactl` modules: `module-null-sink sink_name=yfph_out` + `module-remap-source master=yfph_out.monitor source_name=yfph_mic` (`device.description="yfph Mic"`), stale modules cleaned on start and unloaded on exit; 20 ms `pacat` playback.
+- **Device name**: `yfph Mic`.
+- **Status**: Implemented (`vmic/linux.rs`, `setup/vmic.rs`, `vmic_proof --dry-run`).
+- **Real-hardware checks**: Listed in `docs/device-tests.md` (Chrome, Zoom, Discord; latency check).
+
+### macOS
+
+- **Mechanism**: Original MIT CoreAudio HAL `AudioServerPlugIn` (`native/macos/vmic/yfph_audio_driver.c`, lock-free ring buffer loopback, zero GPL code, not BlackHole), installed to `/Library/Audio/Plug-Ins/HAL/yfph.driver` and loaded via `launchctl kickstart -kp system/com.apple.audio.coreaudiod` without reboot.
+- **Device name**: `yfph Mic`.
+- **Status**: Implemented (`native/macos/vmic/`, `vmic/macos.rs`, `setup/vmic.rs`).
+- **Real-hardware checks**: Listed in `docs/device-tests.md` (install/uninstall without reboot, Chrome/Zoom/Discord).
+
+### Windows
+
+- **Mechanism**: Free VB-CABLE (`CABLE Input` playback via `cpal`, other apps pick `CABLE Output`), with fallback support for VirtualDrivers Virtual-Audio-Driver (note: Virtual-Audio-Driver requires signed release driver when Secure Boot is enabled; VB-CABLE is signed and works cleanly with Secure Boot on).
+- **Device name**: `CABLE Output`.
+- **Status**: Implemented (`vmic/windows.rs`, `setup/vmic.rs`).
+- **Real-hardware checks**: Listed in `docs/device-tests.md` (Secure Boot check, Chrome/Zoom/Discord).
 
 ## M3–M6: Media and DSP notes
 
@@ -46,11 +76,9 @@ the spec's platform tables.
 
 ## The cable
 
-| Phone | What to do | What happens |
-|---|---|---|
-| Android | Share the connection over USB | The usual link, over the addresses of the cable, which go first. |
-| Android with USB debugging, and `adb` on the computer | Plug it in | Nothing is shared and no network is needed: `adb` opens a door on the phone (port 47119) for the link, and one for each picture and sound, which then go over TCP. |
-| iPhone, iPad | Turn on Personal Hotspot | The usual link, over 172.20.10.x. |
+- **Android**: Share the connection over USB. The usual link, over the addresses of the cable, which go first.
+- **Android with USB debugging, and `adb` on the computer**: Plug it in. Nothing is shared and no network is needed: `adb` opens a door on the phone (port 47119) for the link, and one for each picture and sound, which then go over TCP.
+- **iPhone, iPad**: Turn on Personal Hotspot. The usual link, over 172.20.10.x.
 
 - An iPhone could also be reached through Apple's own USB service, but there the computer has to call the phone, and an app that is not
   open does not answer. So it is not offered.
@@ -248,7 +276,7 @@ the spec's platform tables.
 - **Webcam in 1080p at 30 pictures a second** on the same processor: unpacking takes 4.6 ms a picture, so about 14 % of a core. A phone that stands
   upright needs 9.2 ms more, for turning and for the soft sides. It was 15.1 ms before the picture was made smaller first and turned then. That
   is over the 25 % of the plan, and only then. (`cargo run --example speed`)
-- **Not measured:** everything in the Speed table that needs a real phone. The steps are in `docs/device-tests.md`, R2.
+- **Not measured:** every speed target that needs a real phone. The steps are in `docs/device-tests.md`, R2.
 
 ## Packages
 

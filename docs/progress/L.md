@@ -1,5 +1,7 @@
 # Progress: Group L (link, engine IPC, and phone bridge)
 
+What was built in this part, and what the next person must know.
+
 ## L1: Keys, trust and offers
 - Implemented `rust/core/src/{identity,trust,offer,error}.rs`: Curve25519 identity (`0600` on Unix, redacted `Debug`), atomic `TrustStore` (`trust.json`, corrupt -> `.broken`), uniform 6-digit `OsRng` offers with QR link `< 500` chars (`https://qa-p1.github.io/yfph/#p=...`) and prioritized `local_addrs()` (max 6).
 - Tests: 11 unit tests passing (`identity`, `trust`, `offer`).
