@@ -447,6 +447,12 @@ impl Hub {
         }
     }
 
+    /// Whether a link to it is open right now.
+    pub fn is_linked(&self, id: &DeviceId) -> bool {
+        let g = self.inner.links.lock().unwrap_or_else(|e| e.into_inner());
+        g.contains_key(id)
+    }
+
     /// What a device said it can do, when it was here since the start.
     pub fn can_of(&self, id: &DeviceId) -> Vec<RoleId> {
         let can = self.inner.can.lock().unwrap_or_else(|e| e.into_inner());

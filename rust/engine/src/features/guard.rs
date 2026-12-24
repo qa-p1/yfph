@@ -35,10 +35,25 @@ struct One {
     gone: Option<Instant>,
 }
 
+/// News for every other phone. One that was away for a moment gets it when it is back.
+struct Alert {
+    /// Where it happened.
+    phone: DeviceId,
+    v: Value,
+    at: Instant,
+    got: HashMap<DeviceId, Instant>,
+}
+
+/// Later it is no news any more. The films tell what happened.
+const NEWS: Duration = Duration::from_secs(120);
+/// A link that breaks is noticed only after some seconds. What was sent just before did not arrive.
+const NOTICED: Duration = Duration::from_secs(10);
+
 /// `watch {on}` tells `{cams, clips}`. `watch.set {phone, patch}` changes light, lullaby and
 /// alerts, `watch.say {phone, file}` plays a voice there, `watch.clip {id}` sends a film,
 /// `watch.show {id}` opens it here, `watch.remove {id}` deletes it, and `watch.listen {phone, on}`
-/// plays the room on this computer. Every device gets `watch.alert {phone, name, what, kind}`.
+/// plays the room on this computer. Every device gets `watch.alert {id, phone, name, what, kind}`,
+/// and may get the same one twice.
 pub struct Rooms {
     talk: Talk,
     host: Weak<MediaHost>,
@@ -50,6 +65,7 @@ pub struct Rooms {
     /// Rooms that this computer's speakers play.
     here: Mutex<HashSet<DeviceId>>,
     page: Mutex<Option<Arc<Watched>>>,
+    alerts: Mutex<Vec<Alert>>,
 }
 
 fn points(v: Option<&Value>) -> Vec<(f32, f32)> {
@@ -109,6 +125,7 @@ impl Rooms {
             all: Mutex::default(),
             here: Mutex::default(),
             page: Mutex::default(),
+            alerts: Mutex::default(),
         });
         let weak = Arc::downgrade(&me);
         host.on_watch_sound(Arc::new(move |id, pcm| {
@@ -137,6 +154,7 @@ impl Rooms {
                 every.tick().await;
                 let Some(me) = weak.upgrade() else { return };
                 me.follow();
+                me.deliver();
             }
         });
         me
@@ -304,18 +322,47 @@ impl Rooms {
     }
 
     fn alert(&self, id: &DeviceId, name: &str, what: &str, kind: &str) {
-        let v = json!({ "phone": id, "name": name, "what": what, "kind": kind });
+        let n = chrono::Utc::now().timestamp_micros();
+        let v = json!({ "id": format!("{n:x}"), "phone": id, "name": name, "what": what, "kind": kind });
         self.talk.tell(&String::new(), "watch.alert", v.clone());
-        let to: Vec<DeviceId> = self
+        self.alerts().push(Alert {
+            phone: id.clone(),
+            v,
+            at: Instant::now(),
+            got: HashMap::new(),
+        });
+        self.deliver();
+    }
+
+    fn alerts(&self) -> std::sync::MutexGuard<'_, Vec<Alert>> {
+        self.alerts.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Sends the news to every phone that did not get it yet.
+    fn deliver(&self) {
+        let mut all = self.alerts();
+        all.retain(|a| a.at.elapsed() < NEWS);
+        if all.is_empty() {
+            return;
+        }
+        let hub = &self.talk.hub;
+        let here: Vec<DeviceId> = self
             .state
             .borrow()
             .devices
             .iter()
-            .filter(|d| d.id != *id && d.link == LinkStatus::Connected && !d.kind.is_computer())
+            .filter(|d| {
+                d.link == LinkStatus::Connected && !d.kind.is_computer() && hub.is_linked(&d.id)
+            })
             .map(|d| d.id.clone())
             .collect();
-        for d in to {
-            self.talk.tell(&d, "watch.alert", v.clone());
+        for a in all.iter_mut() {
+            for d in here.iter().filter(|d| **d != a.phone) {
+                if !a.got.contains_key(d) {
+                    a.got.insert(d.clone(), Instant::now());
+                    self.talk.tell(d, "watch.alert", a.v.clone());
+                }
+            }
         }
     }
 
@@ -458,6 +505,11 @@ impl Feature for Watching {
     }
 
     fn on_gone(&self, who: &Who) {
+        for a in self.0.alerts().iter_mut() {
+            if a.got.get(who).is_some_and(|t| t.elapsed() < NOTICED) {
+                a.got.remove(who);
+            }
+        }
         let page = self
             .0
             .page

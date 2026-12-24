@@ -24,7 +24,6 @@ pub struct Motion {
     /// Pictures to wait after a change of light, or at the start.
     settle: u32,
     hits: u32,
-    pub dbg: String,
 }
 
 impl Default for Motion {
@@ -124,7 +123,6 @@ impl Motion {
             light: 0.0,
             settle: 0,
             hits: 0,
-            dbg: String::new(),
         }
     }
 
@@ -168,7 +166,6 @@ impl Motion {
             .map(|(c, (m, d))| (c - m).abs() > (d * 4.0).max(0.09))
             .collect();
         let share = on.iter().filter(|&&b| b).count() as f32 / on.len() as f32;
-        self.dbg = format!("jump {jump:.2} share {share:.2} settle {} hits {} largest {}", self.settle, self.hits, largest(&on));
         if jump > 0.18 || share > 0.45 {
             // The light changed, or the phone was moved.
             self.usual = c.iter().map(|&c| (c, 0.05)).collect();

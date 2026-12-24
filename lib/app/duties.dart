@@ -72,6 +72,7 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
   StreamSubscription<double>? _motion;
   final _steps = StepCounter();
   String? _linked;
+  final _alerts = <String>{};
 
   @override
   void initState() {
@@ -262,6 +263,9 @@ class _DutiesState extends ConsumerState<Duties> with WidgetsBindingObserver {
 
   /// Another phone watches a room, and something happened there.
   void _onAlert(ToldEvent e) {
+    // After a broken link the computer says it again, to be sure.
+    final id = e.v.str('id');
+    if (id.isNotEmpty && !_alerts.add(id)) return;
     final text = '${e.v.str('name')}: ${e.v.str('what')}';
     if (_core.now.me.kind.isPhone) {
       unawaited(

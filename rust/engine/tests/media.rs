@@ -721,6 +721,27 @@ async fn a_phone_watches_and_the_other_one_hears_of_it() {
         .all(|a| a["kind"] != "lost"));
 }
 
+/// A baby cries while the other phone changes its network.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_alert_reaches_a_phone_that_was_away_for_a_moment() {
+    let d = desk("alerts").await;
+    let room = d.phone("nursery").await;
+    let mine = d.phone("mine").await;
+    let mut here = d.session.subscribe_events();
+    room.role("role.start", "watch", json!({})).await;
+    until("told here", || {
+        d.session.hub().cut(&"mine".into());
+        std::iter::from_fn(|| here.try_recv().ok())
+            .any(|e| format!("{e:?}").contains("watch.alert"))
+    })
+    .await;
+    until("told there", || {
+        let g = mine.seen.lock().unwrap();
+        g.events.iter().any(|e| e["topic"] == "watch.alert")
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tag_starts_what_its_rule_says_but_no_script() {
     let d = desk("rules").await;
