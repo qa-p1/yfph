@@ -51,6 +51,9 @@ pub struct EngineInfo {
 #[derive(Deserialize)]
 struct AuthFrame {
     token: String,
+    /// Only a visit, as of the command line. It does not keep the engine running.
+    #[serde(default)]
+    visit: bool,
 }
 
 #[derive(Deserialize)]
@@ -277,6 +280,10 @@ async fn handle_client(shared: Arc<IpcShared>, mut stream: TcpStream) -> Result<
         return Err(CoreError::Refused);
     }
 
+    if auth.visit {
+        return run_authenticated_client(shared, stream).await;
+    }
+
     // Authenticated: track active client count & cancel any pending orphan timer.
     shared.had_client.store(true, Ordering::Relaxed);
     shared.active_clients.fetch_add(1, Ordering::AcqRel);
@@ -451,6 +458,9 @@ async fn run_authenticated_client(
                 if let Some(previews) = watch.preview {
                     let mut guard = watched_previews.lock().unwrap_or_else(|e| e.into_inner());
                     *guard = previews.into_iter().collect();
+                    if let Some(m) = shared.session.media() {
+                        m.watch_previews("", guard.clone());
+                    }
                 }
                 if let Some(levels) = watch.levels {
                     let mut guard = watched_levels.lock().unwrap_or_else(|e| e.into_inner());

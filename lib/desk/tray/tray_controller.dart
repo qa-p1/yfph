@@ -1,12 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:ui' show Rect, VoidCallback;
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:yf_kit/yf_kit.dart';
-import 'package:yfph/core/commands.dart';
-import 'package:yfph/core/core_api.dart';
-import 'package:yfph/core/models.dart';
 import 'package:yfph/core/store.dart';
 
 /// Persisted desktop window bounds and one-time tray close notice state (S11).
@@ -16,7 +12,6 @@ class DeskWindowState {
     this.y,
     this.width = 1120,
     this.height = 760,
-    this.startWithComputer = false,
     this.trayNoticeShown = false,
   });
 
@@ -24,7 +19,6 @@ class DeskWindowState {
   final double? y;
   final double width;
   final double height;
-  final bool startWithComputer;
   final bool trayNoticeShown;
 
   DeskWindowState copyWith({
@@ -32,14 +26,12 @@ class DeskWindowState {
     double? y,
     double? width,
     double? height,
-    bool? startWithComputer,
     bool? trayNoticeShown,
   }) => DeskWindowState(
     x: x ?? this.x,
     y: y ?? this.y,
     width: width ?? this.width,
     height: height ?? this.height,
-    startWithComputer: startWithComputer ?? this.startWithComputer,
     trayNoticeShown: trayNoticeShown ?? this.trayNoticeShown,
   );
 
@@ -48,7 +40,6 @@ class DeskWindowState {
     'y': ?y,
     'width': width,
     'height': height,
-    'start_with_computer': startWithComputer,
     'tray_notice_shown': trayNoticeShown,
   };
 
@@ -57,8 +48,37 @@ class DeskWindowState {
     y: (json['y'] as num?)?.toDouble(),
     width: (json['width'] as num?)?.toDouble() ?? 1120,
     height: (json['height'] as num?)?.toDouble() ?? 760,
-    startWithComputer: json['start_with_computer'] as bool? ?? false,
     trayNoticeShown: json['tray_notice_shown'] as bool? ?? false,
+  );
+}
+
+/// Where the window goes: where it was, if enough of it can be seen on one of [screens], or else the
+/// middle of the first. Never larger than its screen. The [screens] are without the bars of the system.
+Rect? placeWindow(DeskWindowState was, List<Rect> screens) {
+  if (screens.isEmpty) return null;
+  final (x, y) = (was.x, was.y);
+  Rect? on;
+  if (x != null && y != null) {
+    on = screens
+        .where(
+          (a) =>
+              x + was.width > a.left + 80 &&
+              x < a.right - 80 &&
+              y >= a.top - 10 &&
+              y < a.bottom - 80,
+        )
+        .firstOrNull;
+  }
+  final a = on ?? screens.first;
+  final (width, height) = (min(was.width, a.width), min(was.height, a.height));
+  if (on != null && width == was.width && height == was.height) {
+    return Rect.fromLTWH(x!, y!, width, height);
+  }
+  return Rect.fromLTWH(
+    a.left + (a.width - width) / 2,
+    a.top + (a.height - height) / 2,
+    width,
+    height,
   );
 }
 
@@ -94,11 +114,6 @@ class TrayController {
     required double height,
   }) async {
     _windowState = _windowState.copyWith(x: x, y: y, width: width, height: height);
-    await _store.write(_windowState.toJson());
-  }
-
-  Future<void> setStartWithComputer(bool enabled) async {
-    _windowState = _windowState.copyWith(startWithComputer: enabled);
     await _store.write(_windowState.toJson());
   }
 
@@ -162,132 +177,5 @@ class TrayController {
     try {
       if (_instanceFile.existsSync()) _instanceFile.deleteSync();
     } catch (_) {}
-  }
-}
-
-/// Tray popup panel matching `Tray.png` (live toggles, quick presets, volume, phones, Stop all).
-class TrayPopup extends ConsumerWidget {
-  const TrayPopup({super.key, this.onOpenSettings});
-
-  final VoidCallback? onOpenSettings;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
-    final p = context.yf;
-
-    final phones = state.devices.where((d) => d.kind.isPhone).toList();
-    final primaryPhone = phones.firstOrNull;
-    final primaryId = primaryPhone?.id ?? state.me.id;
-    final roles = state.roles[primaryId] ?? const <RoleId, RoleStatus>{};
-    final mic = roles[RoleId.mic];
-    final cam = roles[RoleId.camera];
-    final micOn = mic?.run == RoleRun.on && (mic?.settings['muted'] as bool? ?? false) == false;
-    final camOn = cam?.run == RoleRun.on;
-    final vol = ((state.computer?.volume ?? 0.64) * 100).round();
-
-    return Scaffold(
-      backgroundColor: p.bg,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(YfSpace.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: YfSpace.m,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const YfWordmark('yfph'),
-                  YfIconButton(
-                    icon: Ph.gearSix,
-                    label: 'Open settings',
-                    onTap: onOpenSettings ?? () {},
-                  ),
-                ],
-              ),
-              YfCard.rows([
-                YfSwitchRow(
-                  icon: Ph.microphone,
-                  title: micOn ? 'Mic is live' : 'Mic is off',
-                  detail: primaryPhone == null
-                      ? 'No phone connected'
-                      : '${primaryPhone.name}${mic?.usedBy != null ? ', in ${mic!.usedBy}' : ''}',
-                  value: micOn,
-                  onChanged: (v) {
-                    if (v) {
-                      core.run(StartRole(primaryId, RoleId.mic));
-                    } else {
-                      core.run(StopRole(primaryId, RoleId.mic));
-                    }
-                  },
-                ),
-                YfSwitchRow(
-                  icon: Ph.videoCamera,
-                  title: camOn ? 'Webcam is on' : 'Webcam is off',
-                  detail: primaryPhone == null
-                      ? 'No phone connected'
-                      : '${primaryPhone.name}, ${(cam?.settings['res'] as num?)?.toInt() ?? 1080}p',
-                  value: camOn,
-                  onChanged: (v) {
-                    if (v) {
-                      core.run(StartRole(primaryId, RoleId.camera));
-                    } else {
-                      core.run(StopRole(primaryId, RoleId.camera));
-                    }
-                  },
-                ),
-              ]),
-              // 2x2 quick preset buttons
-              for (final row in const [
-                [('meeting', 'Meeting', Ph.videoCamera), ('gaming', 'Gaming', Ph.gameController)],
-                [('presenting', 'Present', Ph.presentationChart), ('couch', 'Couch', Ph.couch)],
-              ])
-                Row(
-                  spacing: YfSpace.s,
-                  children: [
-                    for (final item in row)
-                      Expanded(
-                        child: YfQuietButton(
-                          label: item.$2,
-                          icon: item.$3,
-                          onPage: true,
-                          onTap: () => core.run(StartPreset(item.$1)),
-                        ),
-                      ),
-                  ],
-                ),
-              YfCard.rows([
-                YfSliderRow(
-                  label: 'Volume',
-                  icon: Ph.speakerHigh,
-                  value: vol.toDouble(),
-                  onChanged: (v) => core.run(SetVolume(v / 100.0)),
-                ),
-                for (final phone in phones.take(2))
-                  YfRow(
-                    icon: Ph.deviceMobile,
-                    title: phone.name,
-                    detail: [if (phone.battery != null) '${phone.battery}%', ?phone.via].join(', '),
-                    trailing: YfIconButton(
-                      icon: Ph.bellRinging,
-                      label: 'Ring ${phone.name}',
-                      size: 44,
-                      onTap: () => core.run(RingDevice(phone.id)),
-                    ),
-                  ),
-              ]),
-              YfQuietButton(
-                label: 'Stop all',
-                icon: Ph.stop,
-                danger: true,
-                onTap: () => core.run(const StopAll()),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }

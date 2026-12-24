@@ -32,10 +32,16 @@
 	<array>
 		<string>_yfph._tcp</string>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>yfph makes sure that it is you before it unlocks your computer.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>yfph uses your camera to scan pairing codes and stream your webcam to your paired computer.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>yfph uses your microphone to send audio to your paired computer.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>yfph saves a scan, a time-lapse or a drawing to your photos when you choose that.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>yfph shows the photos you choose on your computer or TV.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

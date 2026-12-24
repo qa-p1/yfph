@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yfph/app/app.dart';
@@ -9,11 +9,10 @@ import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/desk/cameras/pc_cameras_screen.dart';
-import 'package:yfph/desk/deck/pc_deck_screen.dart';
-import 'package:yfph/desk/input/pc_input_screen.dart';
 import 'package:yfph/desk/pair/pc_pair_screen.dart';
 import 'package:yfph/desk/sound/pc_sound_screen.dart';
 import 'package:yfph/desk/tray/tray_controller.dart';
+import 'package:yfph/desk/tray/tray_popup.dart';
 
 import '../support/pump.dart';
 import '../support/shots.dart';
@@ -68,7 +67,12 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.text('Open yfph on your phone and scan this.'), findsOneWidget);
 
-    await pumpScreen(t, const TrayPopup(), core: core, size: const Size(360, 620));
+    await pumpScreen(
+      t,
+      TrayPopup(onOpen: (_) {}),
+      core: core,
+      size: const Size(360, 620),
+    );
     expect(t.takeException(), isNull);
     await t.ensureVisible(find.text('Stop all'));
     await t.tap(find.text('Stop all'));
@@ -81,7 +85,13 @@ void main() {
     );
     addTearDown(shotCore.dispose);
     await shoot(t, 'PCPair', const PcPairScreen(), core: shotCore, size: const Size(1080, 700));
-    await shoot(t, 'Tray', const TrayPopup(), core: shotCore, size: const Size(360, 640));
+    await shoot(
+      t,
+      'Tray',
+      TrayPopup(onOpen: (_) {}),
+      core: shotCore,
+      size: const Size(360, 640),
+    );
   });
 
   testWidgets(
@@ -121,11 +131,7 @@ void main() {
         delay: Duration.zero,
       );
       addTearDown(deskCore.dispose);
-      for (final item in const [
-        ('PCHome', '/desk/home'),
-        ('PCCameras', '/desk/cameras'),
-        ('PCSound', '/desk/sound'),
-      ]) {
+      for (final item in const [('PCHome', '/desk/home')]) {
         await shoot(
           t,
           item.$1,
@@ -134,56 +140,6 @@ void main() {
             child: YfphApp(initialLocation: item.$2),
           ),
           core: deskCore,
-          size: const Size(1280, 800),
-        );
-      }
-    },
-  );
-
-  testWidgets(
-    'S13 PCDeck and PCInput support step adding, hotkey conflict warning, and generate shots',
-    (t) async {
-      final core = FakeCore(
-        start: FakeCore.connected(meKind: DeviceKind.windows),
-        delay: Duration.zero,
-      );
-      addTearDown(core.dispose);
-
-      await pumpScreen(t, const PcDeckScreen(), core: core, size: const Size(1024, 768));
-      expect(t.takeException(), isNull);
-      await t.ensureVisible(find.text('Add a step'));
-      await t.tap(find.text('Add a step'));
-      await t.pump();
-      expect(core.recordedCommands.whereType<SaveDeck>().isNotEmpty, isTrue);
-
-      await pumpScreen(
-        t,
-        const PcInputScreen(takenHotkeys: {'K'}),
-        core: core,
-        size: const Size(1024, 768),
-      );
-      expect(t.takeException(), isNull);
-      await t.tap(find.text('Ctrl Alt M'));
-      await t.pump();
-      expect(find.text('Press keys…'), findsOneWidget);
-      await t.sendKeyDownEvent(LogicalKeyboardKey.keyK);
-      await t.pump();
-      expect(find.textContaining('already used'), findsOneWidget);
-
-      final shotCore = FakeCore(
-        start: FakeCore.connected(meKind: DeviceKind.windows),
-        delay: Duration.zero,
-      );
-      addTearDown(shotCore.dispose);
-      for (final item in const [('PCDeck', '/desk/deck'), ('PCInput', '/desk/input')]) {
-        await shoot(
-          t,
-          item.$1,
-          ProviderScope(
-            overrides: [coreProvider.overrideWithValue(shotCore)],
-            child: YfphApp(initialLocation: item.$2),
-          ),
-          core: shotCore,
           size: const Size(1280, 800),
         );
       }

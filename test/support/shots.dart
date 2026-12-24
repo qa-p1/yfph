@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yfph/core/core_api.dart';
@@ -40,6 +41,7 @@ Future<void> shoot(
   CoreApi? core,
   Size size = const Size(390, 844),
   bool darkOnly = false,
+  List<Override> overrides = const [],
 }) async {
   await loadKitFonts();
   final modes = darkOnly ? const [true] : const [false, true];
@@ -51,6 +53,7 @@ Future<void> shoot(
       size: size,
       dark: dark,
       pixelRatio: 2.0,
+      overrides: overrides,
     );
     await t.pump(const Duration(milliseconds: 300));
     final box = t.renderObject<RenderRepaintBoundary>(find.byType(RepaintBoundary).first);

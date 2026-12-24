@@ -6,6 +6,7 @@ import 'package:yfph/app/router.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/phone/slides/talk_timer.dart';
 
 import '../support/shots.dart';
 
@@ -48,5 +49,8 @@ void main() {
       }
     }
     t.view.reset();
+    // The clock of a talk goes on when its page is left.
+    TalkTimer.instance.pause();
+    await t.pumpWidget(const SizedBox());
   });
 }

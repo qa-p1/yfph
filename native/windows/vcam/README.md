@@ -1,12 +1,19 @@
-# yfph Windows 11 Virtual Camera (`yfph_vcam.dll`)
+# The camera on Windows
 
-MIT-licensed Windows 11 Media Foundation virtual camera COM source registered under
-`HKLM\SOFTWARE\Classes\CLSID\{8E42B91F-6B2C-4E7A-9F14-7D8E12C4A501}` and started by
-`yfph-engine` through `MFCreateVirtualCamera`.
+`yfph_vcam.dll` is "yfph Camera", the camera that other apps can choose. MIT licence.
 
-- **Pipe:** `\\.\pipe\yfph-cam` (SDDL grants `SYSTEM`, `LOCAL SERVICE`, and `Authenticated Users`).
-- **Frame packet:** `[u32 magic 'YFPH'][u32 width][u32 height][u32 format (0=NV12, 1=I420)][u32 bytes][payload]`.
-- **When pipe is closed:** serves a dark still frame at 30 fps so host apps never freeze.
-- **Build:** `cmake -B build -A x64 && cmake --build build --config Release`
-- **Register (Admin):** `regsvr32 /s yfph_vcam.dll`
-- **Unregister (Admin):** `regsvr32 /u /s yfph_vcam.dll`
+- `source.cpp`: The camera of Windows 11: a media source that Windows' camera service loads. The engine puts it into the list with `MFCreateVirtualCamera`.
+- `dshow.cpp`: The camera of Windows 10: a DirectShow filter that each app loads itself, also 32-bit ones.
+- `frames.cpp`: Reads pictures from the engine over the pipe `\\.\pipe\yfph-cam` and fits them to the size that the app chose.
+- `dll.cpp`: Registers the camera: `regsvr32` picks the right one for the system.
+- `test.cpp`: Loads the library like an app and checks the pictures.
+- `old_headers.h`: What mingw lacks, for the test in Wine.
+
+A picture on the pipe is four numbers of 32 bits (`YFPH`, width, height, bytes) and then I420 without
+gaps. While nobody sends, apps see the dot of yfph on a dark ground.
+
+The camera service of Windows 11 may not read a person's folders, so the setup of yfph copies the
+library to `Program Files\yfph Camera`.
+
+`dart run tool/engine.dart build` builds it on Windows, and `test.yml` runs the test. With mingw and Wine
+both also work on Linux.

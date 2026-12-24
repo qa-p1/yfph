@@ -1,5 +1,7 @@
 # Progress: Group S (core screens)
 
+What was built in this part, and what the next person must know.
+
 ## S1: Shared parts
 - Implemented `lib/ui/{roles,mute_button,role_card,preset_tile,device_card,qr_card,key_row,deck_grid,failure_card,ask_sheet,parts}.dart`.
 - Verified `test/ui/parts_test.dart` (320px/1.6x, >=44px tap targets, light & dark shots inspected).

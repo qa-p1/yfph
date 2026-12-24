@@ -1,125 +1,413 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
-  <title>yfph Party</title>
-  <style>
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
-    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0B1020; color: #F2F4FB; display: flex; flex-direction: column; min-height: 100dvh; }
-    header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: #141B30; }
-    .badge { padding: 4px 10px; border-radius: 10px; background: #263462; color: #A8B8FF; font-weight: 700; font-size: 13px; }
-    main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 14px; }
-    .row { display: flex; gap: 12px; width: 100%; max-width: 520px; justify-content: center; }
-    button { border: 0; border-radius: 18px; min-height: 54px; min-width: 54px; padding: 14px 18px; font-size: 16px; font-weight: 700; cursor: pointer; background: #1E2744; color: #F2F4FB; }
-    button.accent { background: #8FA3FF; color: #0B1020; }
-    button.warn { background: #E35D3E; color: #FFF; }
-    button.big { flex: 1; min-height: 140px; font-size: 24px; border-radius: 26px; }
-    .buzzer { width: 220px; height: 220px; border-radius: 50%; background: #E35D3E; color: #FFF; font-size: 28px; }
-    .buzzer.locked { background: #26304E; color: #8B95B2; }
-    canvas { width: 100%; max-width: 480px; height: 260px; background: #141B30; border-radius: 22px; }
-    .hidden { display: none !important; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>yfph party</title>
+<style>
+@font-face { font-family: "Bricolage Grotesque"; src: url(/font) format("truetype"); font-weight: 200 800; font-display: swap; }
+:root {
+  --bg: #090D1A; --surface: #131930; --raised: #1C2442; --ink: #E8ECFA; --soft: #A9B2D0;
+  --accent: #8FA2FF; --on: #0E1530; --me: #2C4BE8; --onme: #fff;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  margin: 0; height: 100dvh; overflow: hidden; background: var(--bg); color: var(--ink);
+  font: 500 16px/1.4 "Bricolage Grotesque", ui-rounded, system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: flex; flex-direction: column; touch-action: none; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: none; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; min-height: 60px; }
+.logo { font-size: 24px; font-weight: 700; letter-spacing: -.04em; }
+.logo i { color: var(--accent); font-style: normal; }
+.who { background: var(--me); color: var(--onme); border-radius: 10px; padding: 4px 12px; font-weight: 700; white-space: nowrap; }
+.modes { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; touch-action: pan-x; scrollbar-width: none; }
+.modes[hidden] { display: none; }
+.modes button { flex: none; touch-action: pan-x; min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: 14px; background: var(--surface); font-weight: 600; font-size: 14px; white-space: nowrap; }
+.modes button[aria-pressed=true] { background: var(--accent); color: var(--on); }
+main { flex: 1; min-height: 0; position: relative; }
+main > section { position: absolute; inset: 0; padding: 12px; display: none; }
+body[data-mode=gamepad] #gamepad, body[data-mode=wheel] #wheel, body[data-mode=two] #two,
+body[data-mode=buzzer] #buzzer, body[data-mode=draw] #draw { display: grid; }
+.say { position: absolute; inset: 0; display: none; place-content: center; text-align: center; padding: 24px; gap: 6px; background: var(--bg); }
+.say h1 { margin: 0; font-size: 28px; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; }
+.say p { margin: 0; color: var(--soft); max-width: 32ch; justify-self: center; }
+.waits .say { display: grid; }
+.key { background: var(--raised); display: grid; place-items: center; font-weight: 700; font-size: 20px; border-radius: 18px; min-width: 0; min-height: 0; }
+.key.down { background: var(--accent); color: var(--on); transform: scale(.97); }
+.round { border-radius: 50%; aspect-ratio: 1; }
+
+#gamepad { grid-template: "l r" 1fr "a b" 3fr "s t" 3fr "m m" minmax(44px, .7fr) / 1fr 1fr; gap: 12px; }
+.pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.stick { position: relative; background: var(--surface); border-radius: 32px; touch-action: none; }
+.stick b { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px; border-radius: 50%; background: var(--raised); border: 3px solid var(--accent); pointer-events: none; }
+.cross { display: grid; place-self: center; width: min(100%, 30vh, 46vw); aspect-ratio: 1; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 4px; }
+.cross > :nth-child(1) { grid-area: 1 / 2; } .cross > :nth-child(2) { grid-area: 2 / 1; }
+.cross > :nth-child(3) { grid-area: 2 / 3; } .cross > :nth-child(4) { grid-area: 3 / 2; }
+.y { color: #FFD166; } .x { color: var(--accent); } .bb { color: #FF8A73; } .aa { color: #6FD6C5; }
+.y.down, .x.down, .bb.down, .aa.down { color: var(--on); }
+#gamepad .s { grid-area: s; } #gamepad .t { grid-area: t; }
+@media (orientation: landscape) {
+  header { flex-wrap: nowrap; }
+  #gamepad { grid-template: "l m r" 1fr "a s b" 4fr / 1fr 1.1fr 1fr; }
+  #gamepad .t { grid-area: s; justify-self: end; width: 50%; }
+  #gamepad .s { grid-area: s; place-self: center start; width: 48%; }
+  .cross { width: min(100%, 62vh); }
+}
+
+#wheel { grid-template: "w w" 1fr "b g" minmax(96px, 26%) / 1fr 1fr; gap: 12px; }
+#wheel .rim { grid-area: w; place-self: center; height: min(100%, 90vw); aspect-ratio: 1; border-radius: 50%; border: 26px solid var(--raised); position: relative; background: var(--surface); touch-action: none; }
+#wheel .rim::before { content: ""; position: absolute; left: 50%; top: -26px; width: 26px; height: 26px; margin-left: -13px; background: var(--accent); border-radius: 6px; }
+#wheel .rim::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 22px; margin-top: -11px; background: var(--raised); }
+@media (orientation: landscape) { #wheel { grid-template: "b w g" 1fr / 1fr 1.4fr 1fr; } }
+
+#two { grid-template-columns: 1fr 1fr; gap: 12px; }
+#two .key { font-size: 56px; border-radius: 32px; }
+#two .key:first-child { background: #1F7A6D; color: #fff; } #two .key:last-child { background: #C5341F; color: #fff; }
+#two .key.down { filter: brightness(1.35); }
+
+#buzzer { place-items: center; align-content: center; gap: 24px; text-align: center; }
+#bell { width: min(70vw, 56vh); aspect-ratio: 1; border-radius: 50%; background: var(--me); color: var(--onme); font-weight: 700; font-size: clamp(28px, 9vw, 56px); box-shadow: 0 14px 0 rgb(0 0 0 / .4); }
+#bell:active, #bell.mine { transform: translateY(10px); box-shadow: 0 4px 0 rgb(0 0 0 / .4); }
+#bell:disabled:not(.mine) { background: var(--raised); color: var(--soft); }
+#first { font-size: 24px; font-weight: 600; min-height: 1.4em; margin: 0; }
+
+#draw { place-items: center; }
+#paper { background: #fff; border-radius: 22px; touch-action: none; }
+@media (prefers-reduced-motion: no-preference) { .key, #bell { transition: transform .06s; } }
+</style>
 </head>
-<body>
-  <header>
-    <strong id="playerLabel">Joining yfph Party…</strong>
-    <span class="badge" id="modeBadge">Gamepad</span>
-  </header>
-  <main>
-    <div id="status">Connecting…</div>
-    <div id="mode-gamepad" class="row hidden">
-      <button data-btn="left">◀</button>
-      <button data-btn="up">▲</button>
-      <button data-btn="down">▼</button>
-      <button data-btn="right">▶</button>
-      <button class="accent" data-btn="a">A</button>
-      <button class="warn" data-btn="b">B</button>
+<body class="waits" data-mode="gamepad">
+<header>
+  <span class="logo">yfph<i>.</i></span>
+  <span class="who" id="who" hidden></span>
+  <div class="modes" id="modes" role="group" aria-label="What you play with" hidden>
+    <button type="button" data-pick="gamepad">Gamepad</button>
+    <button type="button" data-pick="wheel">Wheel</button>
+    <button type="button" data-pick="two">Two buttons</button>
+    <button type="button" data-pick="buzzer">Buzzer</button>
+    <button type="button" data-pick="draw">Drawing</button>
+  </div>
+</header>
+<main>
+  <section id="gamepad" aria-label="Gamepad">
+    <div class="pair" style="grid-area:l"><button class="key" data-trigger="lt">LT</button><button class="key" data-bit="256">LB</button></div>
+    <div class="pair" style="grid-area:r"><button class="key" data-bit="512">RB</button><button class="key" data-trigger="rt">RT</button></div>
+    <div class="stick" style="grid-area:a" data-stick="l" role="application" aria-label="Left stick"><b></b></div>
+    <div class="cross" style="grid-area:b">
+      <button class="key round y" data-bit="32768">Y</button><button class="key round x" data-bit="16384">X</button>
+      <button class="key round bb" data-bit="8192">B</button><button class="key round aa" data-bit="4096">A</button>
     </div>
-    <div id="mode-two_buttons" class="row hidden">
-      <button class="big accent" data-btn="left">Left</button>
-      <button class="big warn" data-btn="right">Right</button>
+    <div class="cross s">
+      <button class="key" data-bit="1" aria-label="Up">↑</button><button class="key" data-bit="4" aria-label="Left">←</button>
+      <button class="key" data-bit="8" aria-label="Right">→</button><button class="key" data-bit="2" aria-label="Down">↓</button>
     </div>
-    <div id="mode-buzzer" class="hidden">
-      <button id="buzzBtn" class="buzzer">BUZZ</button>
-    </div>
-    <div id="mode-draw" class="hidden">
-      <canvas id="drawCanvas" width="480" height="260"></canvas>
-    </div>
-    <div id="tiltRow" class="row hidden">
-      <button id="tiltBtn">Tilt steer</button>
-    </div>
-  </main>
-  <script>
-    (function () {
-      const qs = new URLSearchParams(location.search);
-      const key = qs.get('k') || '';
-      let token = sessionStorage.getItem('yfph_party_token') || '';
-      if (!token) {
-        token = Math.random().toString(36).slice(2) + Date.now().toString(36);
-        sessionStorage.setItem('yfph_party_token', token);
+    <div class="stick t" data-stick="r" role="application" aria-label="Right stick"><b></b></div>
+    <div class="pair" style="grid-area:m"><button class="key" data-bit="32">Back</button><button class="key" data-bit="16">Start</button></div>
+  </section>
+  <section id="wheel" aria-label="Wheel">
+    <div class="rim" id="rim" role="application" aria-label="Steering wheel"></div>
+    <button class="key" style="grid-area:b" data-trigger="lt">Brake</button>
+    <button class="key" style="grid-area:g" data-trigger="rt">Gas</button>
+  </section>
+  <section id="two" aria-label="Two buttons">
+    <button class="key" data-bit="4096">A</button><button class="key" data-bit="8192">B</button>
+  </section>
+  <section id="buzzer">
+    <p id="first" role="status"></p>
+    <button id="bell" type="button">Press!</button>
+  </section>
+  <section id="draw"><canvas id="paper" role="img" aria-label="Your drawing"></canvas></section>
+  <div class="say" role="status"><h1 id="title">Joining</h1><p id="more"></p></div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const key = new URLSearchParams(location.search).get('k') || '';
+  // The colours of the players, the same as in the app and on the board.
+  const colours = [
+    ['#2C4BE8', '#fff'], ['#FFD166', '#0E1530'], ['#1F7A6D', '#fff'], ['#C5341F', '#fff'],
+    ['#4B3A8C', '#fff'], ['#F2A86B', '#0E1530'], ['#0E1530', '#fff'], ['#C7D2FF', '#0E1530'],
+  ];
+  const inks = ['#2C4BE8', '#FFD166', '#1F7A6D', '#C5341F', '#4B3A8C', '#F2A86B', '#0E1530', '#C7D2FF'];
+
+  let me;
+  try {
+    me = localStorage.getItem('party-' + key);
+  } catch { /* a private window keeps nothing */ }
+  if (!me) {
+    me = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem('party-' + key, me); } catch { /* then a reload is a new player */ }
+  }
+
+  let ws, n = 0, mode = 'gamepad', wait = 400, over = false;
+  const tell = (v) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(v)); };
+
+  function say(title, more) {
+    $('title').textContent = title;
+    $('more').textContent = more || '';
+    document.body.classList.add('waits');
+  }
+
+  // --- what a controller does
+  const calm = () => ({ buttons: 0, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0 });
+  let pad = calm(), sent = '', at = 0, soon = 0;
+  const plays = () => mode === 'gamepad' || mode === 'wheel' || mode === 'two';
+
+  function send(force) {
+    const s = JSON.stringify(pad);
+    if (!force && s === sent) return;
+    const now = performance.now();
+    if (now - at < 12) {
+      if (!soon) soon = setTimeout(() => { soon = 0; send(force); }, 12);
+      return;
+    }
+    at = now;
+    sent = s;
+    if (plays()) tell({ t: 'pad', ...pad });
+  }
+  // What is held is said again, or the computer lets go of it.
+  setInterval(() => { if (plays() && sent && sent !== JSON.stringify(calm())) send(true); }, 180);
+
+  function letGo() {
+    pad = calm();
+    document.querySelectorAll('.down').forEach((e) => e.classList.remove('down'));
+    document.querySelectorAll('.stick b').forEach((b) => { b.style.transform = ''; });
+    send();
+  }
+  addEventListener('blur', letGo);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
+
+  const tick = () => { if (navigator.vibrate) navigator.vibrate(8); };
+
+  document.querySelectorAll('.key').forEach((e) => {
+    const bit = Number(e.dataset.bit || 0), trigger = e.dataset.trigger;
+    const set = (on) => {
+      e.classList.toggle('down', on);
+      if (bit) pad.buttons = on ? pad.buttons | bit : pad.buttons & ~bit;
+      if (trigger) pad[trigger] = on ? 255 : 0;
+      send();
+    };
+    e.addEventListener('pointerdown', (ev) => { ev.preventDefault(); e.setPointerCapture(ev.pointerId); tick(); set(true); });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => e.addEventListener(t, () => set(false)));
+    e.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && !ev.repeat) set(true); });
+    e.addEventListener('keyup', () => set(false));
+  });
+
+  const axis = (v) => Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+
+  document.querySelectorAll('.stick').forEach((e) => {
+    const side = e.dataset.stick, knob = e.firstElementChild;
+    let from = null;
+    // The stick is where the thumb lands.
+    e.addEventListener('pointerdown', (ev) => {
+      if (from) return;
+      ev.preventDefault();
+      e.setPointerCapture(ev.pointerId);
+      const r = e.getBoundingClientRect();
+      from = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, dx: ev.clientX - r.left - r.width / 2, dy: ev.clientY - r.top - r.height / 2 };
+      knob.style.transform = `translate(${from.dx}px, ${from.dy}px)`;
+    });
+    e.addEventListener('pointermove', (ev) => {
+      if (!from || ev.pointerId !== from.id) return;
+      const reach = 56;
+      let x = ev.clientX - from.x, y = ev.clientY - from.y;
+      const far = Math.hypot(x, y);
+      if (far > reach) { x *= reach / far; y *= reach / far; }
+      knob.style.transform = `translate(${from.dx + x}px, ${from.dy + y}px)`;
+      pad[side + 'x'] = axis(x / reach);
+      pad[side + 'y'] = axis(-y / reach);
+      send();
+    });
+    const end = (ev) => {
+      if (!from || ev.pointerId !== from.id) return;
+      from = null;
+      knob.style.transform = '';
+      pad[side + 'x'] = pad[side + 'y'] = 0;
+      send();
+    };
+    ['pointerup', 'pointercancel'].forEach((t) => e.addEventListener(t, end));
+  });
+
+  // --- the wheel, turned with a finger
+  {
+    const rim = $('rim');
+    let turn = 0, last = null, back = 0;
+    const angle = (ev) => {
+      const r = rim.getBoundingClientRect();
+      return Math.atan2(ev.clientY - r.top - r.height / 2, ev.clientX - r.left - r.width / 2) * 180 / Math.PI;
+    };
+    const show = () => {
+      rim.style.transform = `rotate(${turn}deg)`;
+      pad.lx = axis(turn / 110);
+      send();
+    };
+    rim.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      rim.setPointerCapture(ev.pointerId);
+      cancelAnimationFrame(back);
+      last = angle(ev);
+    });
+    rim.addEventListener('pointermove', (ev) => {
+      if (last === null) return;
+      const now = angle(ev);
+      let d = now - last;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      last = now;
+      turn = Math.max(-110, Math.min(110, turn + d));
+      show();
+    });
+    const home = () => {
+      turn = Math.abs(turn) < 1 ? 0 : turn * .8;
+      show();
+      if (turn) back = requestAnimationFrame(home);
+    };
+    ['pointerup', 'pointercancel'].forEach((t) => rim.addEventListener(t, () => { last = null; home(); }));
+  }
+
+  // --- the buzzer
+  function bell(winner, lock) {
+    const mine = winner === n;
+    $('first').textContent = !winner ? '' : mine ? 'You were first!' : `Player ${winner} was first`;
+    $('bell').textContent = mine ? 'Yours' : 'Press!';
+    $('bell').classList.toggle('mine', !!winner && mine);
+    $('bell').disabled = !!winner && lock !== false;
+    if (winner && navigator.vibrate) navigator.vibrate(mine ? [60, 40, 120] : 40);
+  }
+  $('bell').addEventListener('pointerdown', (e) => { e.preventDefault(); tick(); tell({ t: 'buzz' }); });
+  $('bell').addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) tell({ t: 'buzz' }); });
+
+  // --- the drawing
+  const paper = $('paper'), pen = paper.getContext('2d');
+  const lines = [];
+  let line = null, id = Date.now() % 9000000, unsent = [];
+  function fit() {
+    const r = $('draw').getBoundingClientRect();
+    const w = Math.min(r.width - 24, (r.height - 24) * 1.5);
+    if (w <= 0) return;
+    const dots = devicePixelRatio || 1;
+    paper.style.width = w + 'px';
+    paper.style.height = w / 1.5 + 'px';
+    paper.width = w * dots;
+    paper.height = w / 1.5 * dots;
+    lines.forEach((l) => stroke(l, 0));
+  }
+  function stroke(l, from) {
+    const s = paper.width;
+    pen.strokeStyle = pen.fillStyle = inks[n - 1] || inks[0];
+    pen.lineCap = 'round';
+    pen.lineWidth = .008 * .9 * s;
+    if (l.length === 2) {
+      pen.beginPath();
+      pen.arc(l[0] * s, l[1] * s, pen.lineWidth / 2, 0, 7);
+      pen.fill();
+      return;
+    }
+    pen.beginPath();
+    for (let i = Math.max(from - 2, 0); i < l.length; i += 2) pen.lineTo(l[i] * s, l[i + 1] * s);
+    pen.stroke();
+  }
+  const round = (v) => Math.round(v * 10000) / 10000;
+  const point = (e) => {
+    const r = paper.getBoundingClientRect();
+    return [round((e.clientX - r.left) / r.width), round((e.clientY - r.top) / r.width)];
+  };
+  const flush = () => { if (unsent.length) { tell({ t: 'more', id, p: unsent }); unsent = []; } };
+  paper.addEventListener('pointerdown', (e) => {
+    if (line) return;
+    e.preventDefault();
+    paper.setPointerCapture(e.pointerId);
+    id++;
+    line = point(e);
+    line.finger = e.pointerId;
+    lines.push(line);
+    stroke(line, 0);
+    tell({ t: 'line', id, w: .008, p: [...line] });
+  });
+  paper.addEventListener('pointermove', (e) => {
+    if (!line || e.pointerId !== line.finger) return;
+    const from = line.length;
+    for (const c of e.getCoalescedEvents ? e.getCoalescedEvents() : [e]) {
+      const p = point(c);
+      line.push(...p);
+      unsent.push(...p);
+    }
+    stroke(line, from);
+    if (unsent.length > 8) flush();
+  });
+  ['pointerup', 'pointercancel'].forEach((t) => paper.addEventListener(t, () => { flush(); line = null; }));
+  addEventListener('resize', fit);
+
+  // --- the talk with the computer
+  document.querySelectorAll('[data-pick]').forEach((b) =>
+    b.addEventListener('click', () => tell({ t: 'pick', mode: b.dataset.pick })));
+
+  function show(v) {
+    const other = n && mode !== v.mode;
+    n = v.n;
+    const [bg, on] = colours[n - 1] || colours[0];
+    document.documentElement.style.setProperty('--me', bg);
+    document.documentElement.style.setProperty('--onme', on);
+    $('who').textContent = 'Player ' + n;
+    $('who').hidden = false;
+    $('modes').hidden = !v.pick;
+    document.querySelectorAll('[data-pick]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.pick === v.mode));
+    if (other) letGo();
+    mode = v.mode;
+    document.body.dataset.mode = mode;
+    if (v.started) {
+      document.body.classList.remove('waits');
+    } else {
+      say('You are in', 'It starts in a moment.');
+    }
+    bell(v.winner);
+    if (mode === 'draw') requestAnimationFrame(fit);
+    stay();
+  }
+
+  // The screen stays on where the browser allows it.
+  let lock;
+  async function stay() {
+    try { lock = lock || await navigator.wakeLock.request('screen'); } catch { lock = null; }
+  }
+
+  function open() {
+    ws = new WebSocket(`ws://${location.host}/play?k=${encodeURIComponent(key)}&me=${me}`);
+    ws.onmessage = (e) => {
+      wait = 400;
+      const v = JSON.parse(e.data);
+      if (v.t === 'you') show(v);
+      if (v.t === 'buzz') bell(v.n, v.lock);
+      if (v.t === 'again') { bell(0); lines.length = 0; fit(); }
+      if (v.t === 'rumble' && navigator.vibrate) navigator.vibrate(v.v ? Math.min(400, v.v * 2) : 0);
+    };
+    ws.onclose = (e) => {
+      const why = {
+        4001: ['This code is old', 'Scan the one that is shown now.'],
+        4002: ['The party is full', 'Eight can play. Try again when somebody leaves.'],
+        4003: ['You were taken out', 'Ask the one with the code.'],
+        4004: ['You play in another tab', 'Close this one.'],
+        4005: ['The party is over', 'Thanks for playing.'],
+      }[e.code];
+      if (why) {
+        over = true;
+        say(...why);
+        return;
       }
-      // Browsers on plain HTTP block DeviceMotion/Orientation; hide tilt option there.
-      if (location.protocol === 'https:') {
-        document.getElementById('tiltRow').classList.remove('hidden');
-      }
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${location.host}/play?k=${encodeURIComponent(key)}&t=${encodeURIComponent(token)}`);
-      const status = document.getElementById('status');
-      const playerLabel = document.getElementById('playerLabel');
-      const modeBadge = document.getElementById('modeBadge');
-      const buzzBtn = document.getElementById('buzzBtn');
-      const modes = ['gamepad', 'two_buttons', 'buzzer', 'draw'];
-      function showMode(m) {
-        modeBadge.textContent = m.replace('_', ' ');
-        for (const id of modes) {
-          document.getElementById('mode-' + id).classList.toggle('hidden', id !== m);
-        }
-      }
-      ws.onmessage = (ev) => {
-        const msg = JSON.parse(ev.data);
-        if (msg.type === 'welcome') {
-          playerLabel.textContent = 'Player ' + msg.player;
-          status.textContent = 'Connected';
-          showMode(msg.mode || 'gamepad');
-        } else if (msg.type === 'mode') {
-          showMode(msg.mode);
-        } else if (msg.type === 'buzz_result') {
-          buzzBtn.classList.add('locked');
-          status.textContent = 'Player ' + msg.winner + ' buzzed first!';
-        } else if (msg.type === 'buzz_reset') {
-          buzzBtn.classList.remove('locked');
-          status.textContent = 'Ready';
-        } else if (msg.type === 'kicked') {
-          status.textContent = 'Removed by host';
-        }
-      };
-      ws.onclose = () => { status.textContent = 'Disconnected'; };
-      document.querySelectorAll('button[data-btn]').forEach((el) => {
-        const btn = el.dataset.btn;
-        const send = (down) => ws.readyState === 1 && ws.send(JSON.stringify({ type: 'btn', btn, down }));
-        el.addEventListener('pointerdown', () => send(true));
-        el.addEventListener('pointerup', () => send(false));
-        el.addEventListener('pointercancel', () => send(false));
-      });
-      buzzBtn.addEventListener('pointerdown', () => {
-        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'buzz' }));
-      });
-      const canvas = document.getElementById('drawCanvas');
-      const ctx = canvas.getContext('2d');
-      let drawing = false;
-      canvas.addEventListener('pointerdown', (e) => { drawing = true; ctx.beginPath(); });
-      canvas.addEventListener('pointerup', () => { drawing = false; });
-      canvas.addEventListener('pointermove', (e) => {
-        if (!drawing) return;
-        const r = canvas.getBoundingClientRect();
-        const x = (e.clientX - r.left) / r.width;
-        const y = (e.clientY - r.top) / r.height;
-        ctx.fillStyle = '#8FA3FF';
-        ctx.fillRect(x * canvas.width, y * canvas.height, 4, 4);
-        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'draw', x, y }));
-      });
-    })();
-  </script>
+      say('Not connected', 'Stay in the same Wi-Fi. It goes on by itself.');
+      setTimeout(() => { if (!over) open(); }, wait);
+      wait = Math.min(wait * 1.6, 4000);
+    };
+  }
+  setInterval(() => tell({ t: 'here' }), 5000);
+  open();
+})();
+</script>
 </body>
 </html>

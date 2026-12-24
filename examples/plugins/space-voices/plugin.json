@@ -1,0 +1,9 @@
+{
+  "id": "space-voices",
+  "name": "Space voices",
+  "version": "1.0",
+  "icon": "planet",
+  "about": "Six new voices",
+  "permissions": [],
+  "voices": "voices.json"
+}

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:yfph/core/failure.dart';
 export 'package:yfph/core/failure.dart';
@@ -44,6 +46,7 @@ enum RoleId {
   gamepad('gamepad'),
   pcSound('pc_sound'),
   phoneSound('phone_sound'),
+  phoneScreen('phone_screen'),
   party('party'),
   screen('screen'),
   remote('remote'),
@@ -907,6 +910,7 @@ class CoreState {
     this.runningPreset,
     this.computer,
     this.setup = const [],
+    this.settings = const {},
     this.problem,
   });
 
@@ -956,6 +960,7 @@ class CoreState {
         for (final s in (json['setup'] as List<Object?>? ?? const []))
           if (s is Map<String, Object?>) SetupItem.fromJson(s),
       ],
+      settings: _mapOf(json['settings']),
       problem: json['problem'] is Map<String, Object?>
           ? AppFailure.fromJson(json['problem'] as Map<String, Object?>)
           : null,
@@ -972,6 +977,9 @@ class CoreState {
   final String? runningPreset;
   final ComputerInfo? computer;
   final List<SetupItem> setup;
+
+  /// Everything the pages remember, by name.
+  final Map<String, Object?> settings;
   final AppFailure? problem;
 
   bool get anyRoleLive => roles.values.any(
@@ -992,6 +1000,7 @@ class CoreState {
     ComputerInfo? computer,
     bool clearComputer = false,
     List<SetupItem>? setup,
+    Map<String, Object?>? settings,
     AppFailure? problem,
     bool clearProblem = false,
   }) => CoreState(
@@ -1005,6 +1014,7 @@ class CoreState {
     runningPreset: clearRunningPreset ? null : (runningPreset ?? this.runningPreset),
     computer: clearComputer ? null : (computer ?? this.computer),
     setup: setup ?? this.setup,
+    settings: settings ?? this.settings,
     problem: clearProblem ? null : (problem ?? this.problem),
   );
 
@@ -1022,6 +1032,7 @@ class CoreState {
     if (runningPreset != null) 'running_preset': runningPreset,
     if (computer != null) 'computer': computer!.toJson(),
     'setup': [for (final s in setup) s.toJson()],
+    if (settings.isNotEmpty) 'settings': settings,
     if (problem != null) 'problem': problem!.toJson(),
   };
 
@@ -1037,6 +1048,7 @@ class CoreState {
         other.runningPreset != runningPreset ||
         other.computer != computer ||
         !listEquals(other.setup, setup) ||
+        jsonEncode(other.settings) != jsonEncode(settings) ||
         other.problem != problem ||
         other.roles.length != roles.length) {
       return false;
@@ -1059,6 +1071,7 @@ class CoreState {
     runningPreset,
     computer,
     Object.hashAll(setup),
+    settings.length,
     problem,
   );
 }
@@ -1092,6 +1105,11 @@ sealed class CoreEvent {
     'rtc' => RtcSignalEvent(
       deviceId: json['device_id'] as String? ?? '',
       message: WireMessage.fromJson(_mapOf(json['msg'])),
+    ),
+    'told' => ToldEvent(
+      from: json['from'] as String? ?? '',
+      topic: json['topic'] as String? ?? '',
+      v: _mapOf(json['v']),
     ),
     _ => ToastEvent(code: json['t'] as String? ?? 'unknown'),
   };
@@ -1137,6 +1155,19 @@ final class RtcSignalEvent extends CoreEvent {
   Map<String, Object?> toJson() => {'t': 'rtc', 'device_id': deviceId, 'msg': message.toJson()};
 }
 
+/// News from one feature, like the numbers of the PC monitor. See `lib/core/talk.dart`.
+final class ToldEvent extends CoreEvent {
+  const ToldEvent({required this.topic, required this.v, this.from = ''});
+
+  /// The device it comes from. Empty: this computer's own engine.
+  final String from;
+  final String topic;
+  final Map<String, Object?> v;
+
+  @override
+  Map<String, Object?> toJson() => {'t': 'told', 'from': from, 'topic': topic, 'v': v};
+}
+
 @immutable
 sealed class InputEvent {
   const InputEvent();
@@ -1149,6 +1180,58 @@ final class MoveInput extends InputEvent {
   final double dy;
   @override
   WireMessage toWire() => InMoveMessage(dx: dx, dy: dy);
+}
+
+/// Puts the pointer on a point of the picture this phone looks at, 0 to 1 both ways.
+final class PointInput extends InputEvent {
+  const PointInput(this.x, this.y, {required this.on});
+  final double x;
+  final double y;
+
+  /// The stream, like `remote`.
+  final String on;
+  @override
+  WireMessage toWire() => InPointMessage(x: x, y: y, on: on);
+}
+
+/// A pen above or on a point of the picture.
+final class PenInput extends InputEvent {
+  const PenInput(
+    this.x,
+    this.y, {
+    required this.on,
+    this.pressure = 0,
+    this.tiltX = 0,
+    this.tiltY = 0,
+    this.eraser = false,
+    this.down = false,
+    this.near = true,
+  });
+  final double x;
+  final double y;
+  final String on;
+  final double pressure;
+
+  /// Degrees to the right.
+  final double tiltX;
+
+  /// Degrees towards the person.
+  final double tiltY;
+  final bool eraser;
+  final bool down;
+  final bool near;
+  @override
+  WireMessage toWire() => InPenMessage(
+    x: x,
+    y: y,
+    on: on,
+    p: pressure,
+    tx: tiltX,
+    ty: tiltY,
+    e: eraser,
+    d: down,
+    n: near,
+  );
 }
 
 final class ScrollInput extends InputEvent {
@@ -1254,6 +1337,7 @@ sealed class WireMessage {
       'rtc.answer' => RtcAnswerMessage(
         s: json['s'] as String? ?? '',
         sdp: json['sdp'] as String? ?? '',
+        of: json['of'] as String?,
       ),
       'rtc.ice' => RtcIceMessage(
         s: json['s'] as String? ?? '',
@@ -1261,10 +1345,26 @@ sealed class WireMessage {
         mid: json['mid'] as String?,
         line: (json['line'] as num?)?.toInt(),
       ),
-      'rtc.close' => RtcCloseMessage(s: json['s'] as String? ?? ''),
+      'rtc.close' => RtcCloseMessage(s: json['s'] as String? ?? '', of: json['of'] as String?),
       'in.move' => InMoveMessage(
         dx: (json['dx'] as num?)?.toDouble() ?? 0,
         dy: (json['dy'] as num?)?.toDouble() ?? 0,
+      ),
+      'in.point' => InPointMessage(
+        x: (json['x'] as num?)?.toDouble() ?? 0,
+        y: (json['y'] as num?)?.toDouble() ?? 0,
+        on: json['on'] as String? ?? '',
+      ),
+      'in.pen' => InPenMessage(
+        x: (json['x'] as num?)?.toDouble() ?? 0,
+        y: (json['y'] as num?)?.toDouble() ?? 0,
+        on: json['on'] as String? ?? '',
+        p: (json['p'] as num?)?.toDouble() ?? 0,
+        tx: (json['tx'] as num?)?.toDouble() ?? 0,
+        ty: (json['ty'] as num?)?.toDouble() ?? 0,
+        e: json['e'] == true,
+        d: json['d'] == true,
+        n: json['n'] == true,
       ),
       'in.scroll' => InScrollMessage(
         dx: (json['dx'] as num?)?.toDouble() ?? 0,
@@ -1312,6 +1412,7 @@ sealed class WireMessage {
         battery: (json['battery'] as num?)?.toInt(),
         charging: json['charging'] as bool? ?? false,
         hot: json['hot'] as bool? ?? false,
+        cable: json['cable'] as bool? ?? false,
       ),
       'levels' => LevelsMessage(
         role: RoleId.fromWire(json['role'] as String?),
@@ -1497,17 +1598,21 @@ final class RtcOfferMessage extends WireMessage {
 }
 
 final class RtcAnswerMessage extends WireMessage {
-  const RtcAnswerMessage({required this.s, required this.sdp});
+  const RtcAnswerMessage({required this.s, required this.sdp, this.of});
   final String s;
   final String sdp;
+
+  /// The `ice-ufrag` of the offer that it answers.
+  final String? of;
   @override
   String get tag => 'rtc.answer';
   @override
-  Map<String, Object?> toJson() => {'t': tag, 's': s, 'sdp': sdp};
+  Map<String, Object?> toJson() => {'t': tag, 's': s, 'sdp': sdp, if (of != null) 'of': of};
   @override
-  bool operator ==(Object other) => other is RtcAnswerMessage && other.s == s && other.sdp == sdp;
+  bool operator ==(Object other) =>
+      other is RtcAnswerMessage && other.s == s && other.sdp == sdp && other.of == of;
   @override
-  int get hashCode => Object.hash(s, sdp);
+  int get hashCode => Object.hash(s, sdp, of);
 }
 
 final class RtcIceMessage extends WireMessage {
@@ -1538,16 +1643,19 @@ final class RtcIceMessage extends WireMessage {
 }
 
 final class RtcCloseMessage extends WireMessage {
-  const RtcCloseMessage({required this.s});
+  const RtcCloseMessage({required this.s, this.of});
   final String s;
+
+  /// The `ice-ufrag` of the offer that the connection began with.
+  final String? of;
   @override
   String get tag => 'rtc.close';
   @override
-  Map<String, Object?> toJson() => {'t': tag, 's': s};
+  Map<String, Object?> toJson() => {'t': tag, 's': s, if (of != null) 'of': of};
   @override
-  bool operator ==(Object other) => other is RtcCloseMessage && other.s == s;
+  bool operator ==(Object other) => other is RtcCloseMessage && other.s == s && other.of == of;
   @override
-  int get hashCode => s.hashCode;
+  int get hashCode => Object.hash(s, of);
 }
 
 final class InMoveMessage extends WireMessage {
@@ -1562,6 +1670,67 @@ final class InMoveMessage extends WireMessage {
   bool operator ==(Object other) => other is InMoveMessage && other.dx == dx && other.dy == dy;
   @override
   int get hashCode => Object.hash(dx, dy);
+}
+
+final class InPointMessage extends WireMessage {
+  const InPointMessage({required this.x, required this.y, required this.on});
+  final double x;
+  final double y;
+  final String on;
+  @override
+  String get tag => 'in.point';
+  @override
+  Map<String, Object?> toJson() => {'t': tag, 'x': x, 'y': y, 'on': on};
+  @override
+  bool operator ==(Object other) =>
+      other is InPointMessage && other.x == x && other.y == y && other.on == on;
+  @override
+  int get hashCode => Object.hash(x, y, on);
+}
+
+final class InPenMessage extends WireMessage {
+  const InPenMessage({
+    required this.x,
+    required this.y,
+    required this.on,
+    this.p = 0,
+    this.tx = 0,
+    this.ty = 0,
+    this.e = false,
+    this.d = false,
+    this.n = false,
+  });
+  final double x;
+  final double y;
+  final String on;
+  final double p;
+  final double tx;
+  final double ty;
+  final bool e;
+  final bool d;
+  final bool n;
+  @override
+  String get tag => 'in.pen';
+  @override
+  Map<String, Object?> toJson() => {
+    't': tag,
+    'x': x,
+    'y': y,
+    'on': on,
+    'p': p,
+    'tx': tx,
+    'ty': ty,
+    'e': e,
+    'd': d,
+    'n': n,
+  };
+  @override
+  bool operator ==(Object other) =>
+      other is InPenMessage &&
+      (other.x, other.y, other.on, other.p, other.tx, other.ty, other.e, other.d, other.n) ==
+          (x, y, on, p, tx, ty, e, d, n);
+  @override
+  int get hashCode => Object.hash(x, y, on, p, tx, ty, e, d, n);
 }
 
 final class InScrollMessage extends WireMessage {
@@ -1773,10 +1942,11 @@ final class ComputerMessage extends WireMessage {
 }
 
 final class PhoneMessage extends WireMessage {
-  const PhoneMessage({this.battery, this.charging = false, this.hot = false});
+  const PhoneMessage({this.battery, this.charging = false, this.hot = false, this.cable = false});
   final int? battery;
   final bool charging;
   final bool hot;
+  final bool cable;
   @override
   String get tag => 'phone';
   @override
@@ -1785,15 +1955,17 @@ final class PhoneMessage extends WireMessage {
     if (battery != null) 'battery': battery,
     'charging': charging,
     'hot': hot,
+    'cable': cable,
   };
   @override
   bool operator ==(Object other) =>
       other is PhoneMessage &&
       other.battery == battery &&
       other.charging == charging &&
-      other.hot == hot;
+      other.hot == hot &&
+      other.cable == cable;
   @override
-  int get hashCode => Object.hash(battery, charging, hot);
+  int get hashCode => Object.hash(battery, charging, hot, cable);
 }
 
 final class LevelsMessage extends WireMessage {
@@ -1885,4 +2057,19 @@ int _deepHash(Object? v) {
   }
   if (v is List) return Object.hashAll([for (final x in v) _deepHash(x)]);
   return v.hashCode;
+}
+
+/// The ways a phone's camera can be the webcam of the computer.
+extension Webcams on CoreState {
+  static const _ways = [RoleId.camera, RoleId.scan, RoleId.avatar];
+
+  /// Which of them the phone [id] does now, if any. An avatar can also be only data.
+  (RoleId, RoleStatus)? webcam(String? id) {
+    for (final r in _ways) {
+      final s = roles[id]?[r];
+      if (s == null || (r == RoleId.avatar && s.settings['send_as'] == 'vtuber')) continue;
+      if (const {RoleRun.on, RoleRun.starting, RoleRun.paused}.contains(s.run)) return (r, s);
+    }
+    return null;
+  }
 }

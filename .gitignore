@@ -51,3 +51,4 @@ app.*.map.json
 rust/target/
 reference/pairing/target/
 build/shots/
+tool/cache/

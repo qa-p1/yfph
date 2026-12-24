@@ -13,19 +13,120 @@ axum = { version = "0.8", features = ["ws"] }
 base64 = "0.23"
 biquad = "0.6"
 clap = { version = "4", features = ["derive"] }
+cosmic-text = "0.19"
 cpal = "0.18"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 log = "0.4"
 mdns-sd = "0.23"
+if-addrs = "0.16"
 nnnoiseless = { version = "0.5", default-features = false }
+openh264 = "0.9"
+opus = "0.4"
+midir = "0.11"
+mp4 = "0.14"
+rusty_aac = "2.3"
+oxideav-vp8 = { version = "0.2", default-features = false }
 rand = "0.8"
 rtrb = "0.4"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+socket2 = "0.6"
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
+symphonia = { version = "0.5", default-features = false, features = ["aac", "isomp4", "mp3", "ogg", "vorbis", "wav", "pcm", "flac", "adpcm"] }
 sysinfo = "0.40"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 yfph_core = { path = "../core" }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+rten = "0.28"
+rten-tensor = "0.28"
+ureq = "3"
+sha2 = "0.11"
+mlua = { version = "0.12", features = ["lua54", "vendored", "serde"] }
+whisper-rs = "0.16"
+x509-parser = "0.18"
+zip = { version = "8", default-features = false, features = ["deflate"] }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+arboard = { version = "3.7", features = ["wayland-data-control"] }
+dirs = "7.0.0"
+chrono = "0.4.46"
+chrono-tz = "0.10.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.13"
+libc = "0.2"
+x11rb = { version = "0.13", features = ["composite", "damage", "randr", "shape", "shm", "xfixes", "xinput"] }
+xkeysym = "0.2"
+zbus = { version = "5", default-features = false, features = ["tokio", "blocking-api"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"
+objc2-screen-capture-kit = "0.3"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+vigem-client = { version = "0.1", features = ["unstable_xtarget_notification"] }
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Graphics",
+    "Graphics_Capture",
+    "Graphics_DirectX",
+    "Graphics_DirectX_Direct3D11",
+    "Media_Control",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_Shutdown",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Capture",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Data_Xml_Dom",
+    "UI_Notifications",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+yfph_bridge = { path = "../bridge" }

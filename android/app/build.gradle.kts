@@ -14,6 +14,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    signingConfigs {
+        System.getenv("YFPH_KEYSTORE")?.takeIf { it.isNotEmpty() }?.let { path ->
+            create("own") {
+                storeFile = file(path)
+                storePassword = System.getenv("YFPH_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("YFPH_KEY_ALIAS")
+                keyPassword = System.getenv("YFPH_KEY_PASSWORD")
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "io.github.qap1.yfph"
         minSdk = 24
@@ -24,8 +35,9 @@ android {
 
     buildTypes {
         release {
-            // Release builds use debug signing until a keystore is supplied via env.
-            signingConfig = signingConfigs.getByName("debug")
+            // yfph is given out as a file, not through a store. With YFPH_KEYSTORE set, the maker's own key
+            // signs it, so that updates install over it. Without it, this machine's debug key does.
+            signingConfig = signingConfigs.findByName("own") ?: signingConfigs.getByName("debug")
         }
     }
 }
@@ -38,4 +50,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Reads printed and handwritten text on the phone itself.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

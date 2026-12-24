@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/ui/deck_board.dart';
 import 'package:yfph/ui/parts.dart';
 
 import '../support/pump.dart';
@@ -58,7 +59,7 @@ Widget _allPartsPage({VoidCallback? onFix, ValueChanged<bool>? onAskResult}) {
         locked: const {'alt'},
         onTap: (_) {},
       ),
-      DeckGrid(buttons: fake.deck.pages.first.buttons.take(4).toList(), columns: 4, onTap: (_) {}),
+      DeckBoard(buttons: fake.deck.pages.first.buttons.take(4).toList(), onTap: (_) {}),
       FailureCard(failure: AppFailure.of(FailureCode.needsSetup), onFix: onFix ?? () {}),
       Builder(
         builder: (context) => YfQuietButton(

@@ -172,6 +172,7 @@ fn core_state_and_events_roundtrip() {
     roles.insert("phone-1".to_owned(), phone_roles);
 
     let state = CoreState {
+        settings: Default::default(),
         me: Device {
             id: "phone-1".into(),
             name: "My phone".into(),
@@ -344,10 +345,11 @@ fn forward_compat_and_optional_field_omission() {
         battery: None,
         charging: false,
         hot: false,
+        cable: false,
     };
     assert_eq!(
         serde_json::to_value(&phone).expect("encode Phone"),
-        json!({ "t": "phone", "charging": false, "hot": false })
+        json!({ "t": "phone", "charging": false, "hot": false, "cable": false })
     );
 
     let ice = Message::RtcIce {
@@ -384,6 +386,7 @@ fn enum_wire_names_match_spec() {
         (RoleId::Gamepad, "gamepad"),
         (RoleId::PcSound, "pc_sound"),
         (RoleId::PhoneSound, "phone_sound"),
+        (RoleId::PhoneScreen, "phone_screen"),
         (RoleId::Party, "party"),
         (RoleId::Screen, "screen"),
         (RoleId::Remote, "remote"),
@@ -428,4 +431,17 @@ fn enum_wire_names_match_spec() {
             code
         );
     }
+}
+
+#[test]
+fn everyone_starts_with_a_deck_and_presets() {
+    use yfph_core::model::{built_in_deck, built_in_presets};
+    let presets = built_in_presets();
+    assert!(presets.len() >= 7 && presets.iter().all(|p| p.built_in && !p.roles.is_empty()));
+    let deck = built_in_deck(false);
+    assert_eq!(deck.pages.len(), 4);
+    assert_eq!(deck.pages[0].buttons.len(), 15);
+    let undo = |d: &yfph_core::model::Deck| d.pages[2].buttons[0].tap[0].args["codes"][0].clone();
+    assert_eq!(undo(&deck), 224);
+    assert_eq!(undo(&built_in_deck(true)), 227);
 }

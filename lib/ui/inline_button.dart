@@ -47,10 +47,13 @@ class InlineButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: YfSpace.l, vertical: YfSpace.s),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
             spacing: YfSpace.s,
             children: [
               if (icon != null) Icon(icon, size: 18, color: fg),
-              Text(label, style: YfType.strong.copyWith(color: fg)),
+              Flexible(
+                child: Text(label, style: YfType.strong.copyWith(color: fg)),
+              ),
             ],
           ),
         ),

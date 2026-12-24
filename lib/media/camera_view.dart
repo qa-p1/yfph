@@ -16,11 +16,23 @@ class CameraView extends ConsumerStatefulWidget {
     required this.deviceId,
     this.fit = BoxFit.cover,
     this.staleTimeout = const Duration(seconds: 2),
+    this.label = 'Live camera preview',
+    this.waiting,
+    this.onSize,
   });
 
   final String deviceId;
   final BoxFit fit;
   final Duration staleTimeout;
+
+  /// What a screen reader says of the picture.
+  final String label;
+
+  /// Shown until the first picture is there.
+  final Widget? waiting;
+
+  /// The picture has this many points now.
+  final ValueChanged<Size>? onSize;
 
   @override
   ConsumerState<CameraView> createState() => _CameraViewState();
@@ -43,6 +55,9 @@ class _CameraViewState extends ConsumerState<CameraView> {
           return;
         }
         final prev = _image;
+        if (prev?.width != img.width || prev?.height != img.height) {
+          widget.onSize?.call(Size(img.width.toDouble(), img.height.toDouble()));
+        }
         setState(() {
           _image = img;
           _stale = false;
@@ -92,7 +107,7 @@ class _CameraViewState extends ConsumerState<CameraView> {
     final c = context.yf;
     if (_image != null && !_stale) {
       return Semantics(
-        label: 'Live camera preview',
+        label: widget.label,
         child: RawImage(
           image: _image,
           fit: widget.fit,
@@ -101,6 +116,7 @@ class _CameraViewState extends ConsumerState<CameraView> {
         ),
       );
     }
+    if (widget.waiting case final w?) return w;
     return Semantics(
       label: 'Camera preview waiting',
       child: ColoredBox(

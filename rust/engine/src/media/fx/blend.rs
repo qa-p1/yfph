@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::media::fx::segment::{MASK_H, MASK_W};
+use crate::media::fx::segment::Mask;
 use crate::media::rtc::Frame;
 
 /// Quarter-res (or eighth-res when downgraded) separable box blur on a planar buffer.
@@ -78,74 +78,55 @@ pub fn blur_plane_downsampled(
     (small, sw, sh)
 }
 
-/// Blends the person (`mask == 255`) over a quarter-res blurred copy of `frame`.
-pub fn apply_background_blur(frame: &mut Frame, mask: &[u8], strength: f32, scale_div: usize) {
-    let w = frame.width as usize;
-    let h = frame.height as usize;
-    let uv_w = w.div_ceil(2);
-    let uv_h = h.div_ceil(2);
-    let radius = ((strength.clamp(0.05, 1.0) * 6.0).round() as usize).max(1);
+fn mix(front: u8, back: u8, a: u8) -> u8 {
+    let a = u16::from(a);
+    ((u16::from(front) * a + u16::from(back) * (255 - a) + 127) / 255) as u8
+}
 
-    let (by, bw, bh) = blur_plane_downsampled(&frame.y, w, h, scale_div, radius);
-    let (bu, buw, buh) =
-        blur_plane_downsampled(&frame.u, uv_w, uv_h, scale_div.max(2), radius.max(1));
-    let (bv, bvw, bvh) =
-        blur_plane_downsampled(&frame.v, uv_w, uv_h, scale_div.max(2), radius.max(1));
-
-    // Blend luma plane: foreground pixel kept verbatim when mask == 255, background blurred when mask == 0.
-    for y in 0..h {
-        let my = (y * MASK_H) / h;
-        let by_row = ((y * bh) / h) * bw;
-        let row = y * w;
-        let m_row = my * MASK_W;
-        for x in 0..w {
-            let mx = (x * MASK_W) / w;
-            let alpha = mask[m_row + mx] as u16;
-            if alpha == 255 {
-                continue;
-            }
-            let bg = by[by_row + (x * bw) / w] as u16;
-            if alpha == 0 {
-                frame.y[row + x] = bg as u8;
-            } else {
-                let fg = frame.y[row + x] as u16;
-                frame.y[row + x] = ((fg * alpha + bg * (255 - alpha)) / 255) as u8;
-            }
-        }
-    }
-
-    for y in 0..uv_h {
-        let my = (y * MASK_H) / uv_h;
-        let bu_row = ((y * buh) / uv_h) * buw;
-        let bv_row = ((y * bvh) / uv_h) * bvw;
-        let row = y * uv_w;
-        let m_row = my * MASK_W;
-        for x in 0..uv_w {
-            let mx = (x * MASK_W) / uv_w;
-            let alpha = mask[m_row + mx] as u16;
-            if alpha == 255 {
-                continue;
-            }
-            let u_bg = bu[bu_row + (x * buw) / uv_w] as u16;
-            let v_bg = bv[bv_row + (x * bvw) / uv_w] as u16;
-            if alpha == 0 {
-                frame.u[row + x] = u_bg as u8;
-                frame.v[row + x] = v_bg as u8;
-            } else {
-                let u_fg = frame.u[row + x] as u16;
-                let v_fg = frame.v[row + x] as u16;
-                frame.u[row + x] = ((u_fg * alpha + u_bg * (255 - alpha)) / 255) as u8;
-                frame.v[row + x] = ((v_fg * alpha + v_bg * (255 - alpha)) / 255) as u8;
+/// Blurs everything that is not the person.
+pub fn apply_background_blur(frame: &mut Frame, mask: &Mask, strength: f32, scale_div: usize) {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let radius = ((strength.clamp(0.05, 1.0) * 9.0).round() as usize).max(1);
+    let (uv_w, uv_h) = (w.div_ceil(2), h.div_ceil(2));
+    let half = (scale_div / 2).max(2);
+    for (plane, m, w, h, div) in [
+        (&mut frame.y, &mask.y, w, h, scale_div),
+        (&mut frame.u, &mask.uv, uv_w, uv_h, half),
+        (&mut frame.v, &mask.uv, uv_w, uv_h, half),
+    ] {
+        let (small, sw, sh) = blur_plane_downsampled(plane, w, h, div, radius);
+        let places: Vec<(usize, usize, u32)> = (0..w).map(|x| between(x, w, sw)).collect();
+        for y in 0..h {
+            let (y0, y1, ty) = between(y, h, sh);
+            let row = y * w;
+            for x in 0..w {
+                let a = m[row + x];
+                if a == 255 {
+                    continue;
+                }
+                let (x0, x1, tx) = places[x];
+                let line = |r: usize| {
+                    u32::from(small[r * sw + x0]) * (256 - tx) + u32::from(small[r * sw + x1]) * tx
+                };
+                let back = ((line(y0) * (256 - ty) + line(y1) * ty) >> 16) as u8;
+                plane[row + x] = mix(plane[row + x], back, a);
             }
         }
     }
 }
 
-/// Loads a PNG/JPEG background image and converts it to planar I420 at `(width, height)`.
+/// Which two small pixels a big one lies between, and how far, in 256 steps.
+fn between(i: usize, n: usize, s: usize) -> (usize, usize, u32) {
+    let p = (((i * 2 + 1) * s * 128) / n).saturating_sub(128);
+    let a = (p / 256).min(s - 1);
+    (a, (a + 1).min(s - 1), (p % 256) as u32)
+}
+
+/// Loads a PNG/JPEG background image and makes it `(width, height)` big. What does not fit is cut off.
 pub fn load_background_i420(path: &Path, width: u32, height: u32) -> Result<Frame, String> {
     let img = image::open(path)
         .map_err(|e| format!("Could not read background image: {e}"))?
-        .resize_exact(width, height, image::imageops::FilterType::Triangle)
+        .resize_to_fill(width, height, image::imageops::FilterType::Triangle)
         .to_rgb8();
 
     let w = width as usize;
@@ -185,43 +166,18 @@ pub fn load_background_i420(path: &Path, width: u32, height: u32) -> Result<Fram
     })
 }
 
-/// Replaces pixels outside the person `mask` with `bg` (same dimensions as `frame`).
-pub fn apply_background_image(frame: &mut Frame, mask: &[u8], bg: &Frame) {
-    let w = frame.width as usize;
-    let h = frame.height as usize;
+/// Puts `bg`, which is as big as the picture, behind the person.
+pub fn apply_background_image(frame: &mut Frame, mask: &Mask, bg: &Frame) {
     if bg.width != frame.width || bg.height != frame.height {
         return;
     }
-    let uv_w = w.div_ceil(2);
-    let uv_h = h.div_ceil(2);
-
-    for y in 0..h {
-        let m_row = ((y * MASK_H) / h) * MASK_W;
-        let row = y * w;
-        for x in 0..w {
-            let alpha = mask[m_row + (x * MASK_W) / w] as u16;
-            if alpha == 255 {
-                continue;
-            }
-            let bg_y = bg.y[row + x] as u16;
-            let fg_y = frame.y[row + x] as u16;
-            frame.y[row + x] = ((fg_y * alpha + bg_y * (255 - alpha)) / 255) as u8;
-        }
-    }
-    for y in 0..uv_h {
-        let m_row = ((y * MASK_H) / uv_h) * MASK_W;
-        let row = y * uv_w;
-        for x in 0..uv_w {
-            let alpha = mask[m_row + (x * MASK_W) / uv_w] as u16;
-            if alpha == 255 {
-                continue;
-            }
-            let fg_u = frame.u[row + x] as u16;
-            let fg_v = frame.v[row + x] as u16;
-            let bg_u = bg.u[row + x] as u16;
-            let bg_v = bg.v[row + x] as u16;
-            frame.u[row + x] = ((fg_u * alpha + bg_u * (255 - alpha)) / 255) as u8;
-            frame.v[row + x] = ((fg_v * alpha + bg_v * (255 - alpha)) / 255) as u8;
+    for (front, back, m) in [
+        (&mut frame.y, &bg.y, &mask.y),
+        (&mut frame.u, &bg.u, &mask.uv),
+        (&mut frame.v, &bg.v, &mask.uv),
+    ] {
+        for ((f, b), a) in front.iter_mut().zip(back).zip(m) {
+            *f = mix(*f, *b, *a);
         }
     }
 }

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
+import 'package:yfph/core/fake_answers.dart';
 import 'package:yfph/core/models.dart';
 
 /// In-memory [CoreApi] holding the prototype's story for tests, screenshots, and `YFPH_FAKE=1`.
@@ -25,6 +26,13 @@ class FakeCore implements CoreApi {
 
   final List<Command> recordedCommands = [];
   final List<InputEvent> recordedInputs = [];
+
+  /// Lets the other side tell something by itself.
+  void say(String topic, Map<String, Object?> v, [String from = 'pc']) =>
+      emitEvent(ToldEvent(from: from, topic: topic, v: v));
+
+  /// What the other side answers, by topic. Tests add their own.
+  final Map<String, Answer> answers = fakeAnswers();
 
   final _stateController = StreamController<CoreState>.broadcast();
   final _eventController = StreamController<CoreEvent>.broadcast();
@@ -54,7 +62,7 @@ class FakeCore implements CoreApi {
             tap: [
               DeckStep(kind: 'app', args: {'name': 'OBS', 'path': 'obs'}),
               DeckStep(kind: 'wait', args: {'ms': 3000}),
-              DeckStep(kind: 'obs', args: {'do': 'stream', 'name': 'toggle'}),
+              DeckStep(kind: 'obs', args: {'do': 'start_stream'}),
             ],
           ),
           DeckButton(
@@ -90,7 +98,7 @@ class FakeCore implements CoreApi {
             icon: 'microphone',
             color: 'pine',
             tap: [
-              DeckStep(kind: 'media', args: {'k': 'mute'}),
+              DeckStep(kind: 'yfph', args: {'do': 'mute'}),
             ],
           ),
           DeckButton(
@@ -99,7 +107,7 @@ class FakeCore implements CoreApi {
             icon: 'camera',
             color: 'night',
             tap: [
-              DeckStep(kind: 'obs', args: {'do': 'mute', 'name': 'Camera'}),
+              DeckStep(kind: 'yfph', args: {'do': 'camera'}),
             ],
           ),
           DeckButton(
@@ -108,7 +116,7 @@ class FakeCore implements CoreApi {
             icon: 'musicNotes',
             color: 'night',
             tap: [
-              DeckStep(kind: 'sound', args: {'path': 'applause', 'volume': 0.8}),
+              DeckStep(kind: 'sound', args: {'id': 'applause', 'name': 'Applause'}),
             ],
           ),
           DeckButton(
@@ -383,7 +391,7 @@ class FakeCore implements CoreApi {
           link: LinkStatus.connected,
           battery: 64,
           via: 'Wi-Fi',
-          can: _allPhoneRoles.difference({RoleId.phoneSound}),
+          can: _allPhoneRoles.difference({RoleId.phoneSound, RoleId.phoneScreen}),
         ),
       ],
       found: const [
@@ -690,8 +698,35 @@ class FakeCore implements CoreApi {
       case SetVolume(:final v):
         final info = _state.computer ?? const ComputerInfo();
         emitState(_state.copyWith(computer: info.copyWith(volume: v.clamp(0.0, 1.0))));
-      case SaveSettings():
-        emitEvent(const ToastEvent(code: 'settings.saved', message: 'Settings saved'));
+      case SaveSettings(:final map):
+        emitState(_state.copyWith(settings: {..._state.settings, ...map}));
+      case Tell(:final topic, :final v, :final to):
+        if (topic == 'director') {
+          emitState(
+            _state.copyWith(
+              roles: {
+                for (final e in _state.roles.entries)
+                  e.key: {
+                    for (final r in e.value.entries)
+                      r.key: r.key == RoleId.camera
+                          ? r.value.copyWith(settings: {...r.value.settings, ...v}..remove('q'))
+                          : r.value,
+                  },
+              },
+            ),
+          );
+        }
+        if (topic == 'phone.notes' && v['on'] == true) {
+          for (final n in fakeNotes) {
+            say('note', n, to);
+          }
+        }
+        final answer = answers[topic]?.call(v);
+        if (answer != null) {
+          emitEvent(
+            ToldEvent(from: to, topic: topic, v: {...answer, if (v['q'] != null) 'q': v['q']}),
+          );
+        }
       case Quit():
         emitEvent(const ToastEvent(code: 'quit', message: 'Closing yfph'));
       case UnknownCommand():

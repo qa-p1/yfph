@@ -188,8 +188,17 @@ tagged_wire_enum! {
         "ping" => Ping {
             n: u64,
         },
+        // `at` is the clock of the side that answers, in milliseconds.
         "pong" => Pong {
             n: u64,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            at: Option<f64>,
+        },
+        // Ten milliseconds of sound for phones that play together: left and right in turn, 16 bits each,
+        // as base64. `at` is when it belongs, on the clock of the computer.
+        "snd" => Sound {
+            at: f64,
+            pcm: String,
         },
         "bye" => Bye {
             why: ByeReason,
@@ -221,9 +230,13 @@ tagged_wire_enum! {
             s: String,
             sdp: String,
         },
+        // `of` is the `ice-ufrag` of the offer: a late answer or goodbye must not reach the connection
+        // that came after it.
         "rtc.answer" => RtcAnswer {
             s: String,
             sdp: String,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            of: Option<String>,
         },
         "rtc.ice" => RtcIce {
             s: String,
@@ -235,10 +248,38 @@ tagged_wire_enum! {
         },
         "rtc.close" => RtcClose {
             s: String,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            of: Option<String>,
         },
         "in.move" => InMove {
             dx: f64,
             dy: f64,
+        },
+        // A place on the picture of the stream `on`, from 0 to 1.
+        "in.point" => InPoint {
+            x: f64,
+            y: f64,
+            #[serde(default)]
+            on: String,
+        },
+        // The same with a pen: pressure 0 to 1, tilt in degrees, eraser, down, near.
+        "in.pen" => InPen {
+            x: f64,
+            y: f64,
+            #[serde(default)]
+            p: f32,
+            #[serde(default)]
+            tx: f32,
+            #[serde(default)]
+            ty: f32,
+            #[serde(default)]
+            e: bool,
+            #[serde(default)]
+            d: bool,
+            #[serde(default)]
+            n: bool,
+            #[serde(default)]
+            on: String,
         },
         "in.scroll" => InScroll {
             dx: f64,
@@ -300,6 +341,9 @@ tagged_wire_enum! {
             charging: bool,
             #[serde(default)]
             hot: bool,
+            /// The link goes over a cable, which only the phone knows for sure.
+            #[serde(default)]
+            cable: bool,
         },
         "levels" => Levels {
             role: RoleId,
@@ -310,12 +354,27 @@ tagged_wire_enum! {
         "toast" => Toast {
             code: String,
         },
+        "tell" => Tell {
+            topic: String,
+            #[serde(default)]
+            v: JsonMap,
+        },
     }
 }
 
 tagged_wire_enum! {
     /// Commands sent from the Flutter UI to the phone bridge or desktop engine.
+    ///
+    /// `Tell` is for one feature. An empty `to` is the engine of this computer, or on a phone the
+    /// active computer.
     pub enum Command ("command") {
+        "tell" => Tell {
+            #[serde(default)]
+            to: DeviceId,
+            topic: String,
+            #[serde(default)]
+            v: JsonMap,
+        },
         "pair.show" => ShowPairing,
         "pair.hide" => HidePairing,
         "pair.link" => PairWithLink {
@@ -324,6 +383,9 @@ tagged_wire_enum! {
         "pair.code" => PairWithCode {
             device: FoundDevice,
             code: String,
+        },
+        "device.seen" => Seen {
+            devices: Vec<FoundDevice>,
         },
         "device.use" => UseDevice {
             id: DeviceId,

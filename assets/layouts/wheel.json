@@ -1,14 +1,14 @@
 {
   "id": "wheel",
-  "name": "Wheel",
+  "name": "Steering wheel",
   "parts": [
-    { "kind": "wheel", "x": 0.03, "y": 0.18, "w": 0.30, "h": 0.68 },
-    { "kind": "button", "x": 0.36, "y": 0.34, "w": 0.18, "h": 0.16, "args": { "label": "Handbrake" } },
-    { "kind": "button", "x": 0.36, "y": 0.54, "w": 0.18, "h": 0.16, "args": { "label": "Camera" } },
-    { "kind": "button", "x": 0.36, "y": 0.74, "w": 0.18, "h": 0.16, "args": { "label": "Horn" } },
-    { "kind": "pedal", "x": 0.58, "y": 0.18, "w": 0.12, "h": 0.58, "args": { "label": "Clutch" } },
-    { "kind": "pedal", "x": 0.72, "y": 0.18, "w": 0.12, "h": 0.58, "args": { "label": "Brake" } },
-    { "kind": "pedal", "x": 0.86, "y": 0.18, "w": 0.12, "h": 0.58, "args": { "label": "Gas" } },
-    { "kind": "gears", "x": 0.64, "y": 0.80, "w": 0.28, "h": 0.16 }
+    {"kind": "wheel", "x": 0.03, "y": 0.2, "w": 0.285, "h": 0.64},
+    {"kind": "button", "x": 0.36, "y": 0.41, "w": 0.165, "h": 0.15, "args": {"label": "Handbrake", "do": "a", "icon": "hand"}},
+    {"kind": "button", "x": 0.36, "y": 0.585, "w": 0.165, "h": 0.15, "args": {"label": "Camera", "do": "rb", "icon": "videoCamera"}},
+    {"kind": "button", "x": 0.36, "y": 0.76, "w": 0.165, "h": 0.15, "args": {"label": "Horn", "do": "lThumb", "icon": "megaphone"}},
+    {"kind": "pedal", "x": 0.595, "y": 0.2, "w": 0.105, "h": 0.56, "args": {"label": "Clutch", "do": "lb"}},
+    {"kind": "pedal", "x": 0.712, "y": 0.2, "w": 0.115, "h": 0.56, "args": {"label": "Brake", "do": "lt"}},
+    {"kind": "pedal", "x": 0.84, "y": 0.2, "w": 0.133, "h": 0.56, "args": {"label": "Gas", "do": "rt"}},
+    {"kind": "gears", "x": 0.66, "y": 0.79, "w": 0.25, "h": 0.18}
   ]
 }

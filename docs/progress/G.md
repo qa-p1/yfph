@@ -1,5 +1,7 @@
 # Group G: Games and presenting
 
+What was built in this part, and what the next person must know.
+
 ## G1: Gamepad
 - **Files:** `rust/engine/src/gamepad/{mod,windows,linux,keys}.rs`, `lib/media/pad_sender.dart`, `lib/phone/gamepad/gamepad_screen.dart`
 - **Summary:** Implemented `PadState` (18-byte unordered datagram, standard Xbox bit layout, 8% radial dead zone), `PadSession` (late packet drop + 500 ms neutral release timeout), Windows ViGEmBus 1.22.0 XUSB report mapping, Linux `uinput` Xbox controller, `KeyMapPad` for macOS/keymap mode, and `GamepadScreen` (`Gamepad-dark.png`).
@@ -16,3 +18,9 @@
 ## G4: Party mode
 - **Files:** `rust/engine/src/party/mod.rs`, `web/party/index.html`, `lib/phone/party/party_screen.dart`
 - **Summary:** Implemented local `axum` HTTP + WebSocket Party server running only while active, 16-byte session key gate (HTTP 403 on wrong/missing key), max 8 players with reload player-number persistence, arrival-ordered buzzer lock, zero-framework HTML/JS controller hiding tilt on HTTP, clean TCP listener teardown on stop, and `PartyScreen` (`Party-dark.png`).
+
+## G4 again: Party
+
+`rust/engine/src/party/`, `features/party.rs`, `web/party/index.html`, `lib/phone/party/`. Every friend gets a controller of their own; quiz buzzer, drawing and wheel work in
+the browser. Tested: joining with the code, the buzzer race, pads that let go when somebody leaves, the port closing with the role; the page
+looked at in a real browser, upright and sideways. Not tried: a phone of a friend, a game.

@@ -25,20 +25,30 @@ class Tilt {
   double maxSteerDegrees;
   double restAngleDegrees;
 
-  /// Converts gyroscope angular velocity into aim delta `(dx, dy)` in normalized stick units.
+  /// How the phone is turned while it is held: which side of it is up.
+  bool rightSideUp = true;
+
+  /// Converts how fast the phone turns into a push of the aiming stick, right and down positive.
+  /// The phone is held sideways.
   Offset aim(GyroReading e) {
     const deadRad = 0.015; // ~0.85 deg/s hand-jitter floor
-    final dx = e.y.abs() < deadRad ? 0.0 : (e.y * aimSensitivity).clamp(-1.0, 1.0);
-    final dy = e.x.abs() < deadRad ? 0.0 : (-e.x * aimSensitivity).clamp(-1.0, 1.0);
-    return Offset(dx, dy);
+    final side = rightSideUp ? 1.0 : -1.0;
+    double push(double v) => v.abs() < deadRad ? 0 : (v * aimSensitivity).clamp(-1.0, 1.0);
+    return Offset(push(-e.x * side), push(e.y * side));
   }
 
   /// Converts landscape accelerometer gravity vector into steering in `[-1.0, 1.0]`.
   /// Resting hold (`restAngleDegrees`) returns `0.0`; `±maxSteerDegrees` returns `±1.0`.
   double steer(AccelReading e) {
-    final deg = math.atan2(e.y, e.x) * (180.0 / math.pi) - restAngleDegrees;
+    final deg = degrees(e);
     if (deg.abs() < 1.5) return 0.0;
     return (deg / maxSteerDegrees).clamp(-1.0, 1.0);
+  }
+
+  /// How far the phone is turned from its resting hold, right positive, from -180 to 180.
+  double degrees(AccelReading e) {
+    final deg = math.atan2(e.y, e.x) * (180.0 / math.pi) - restAngleDegrees;
+    return (deg + 540) % 360 - 180;
   }
 
   /// Calibrates the current resting hold as straight ahead (`0.0`).

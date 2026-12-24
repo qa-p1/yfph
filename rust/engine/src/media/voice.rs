@@ -31,6 +31,8 @@ pub struct MicSettings {
     pub voice: f32,
     /// -1.0 .. 1.0 (high shelf ~5.0 kHz)
     pub bright: f32,
+    /// How loud others hear it, 0.0 .. 1.5.
+    pub level: f32,
 }
 
 impl Default for MicSettings {
@@ -44,6 +46,7 @@ impl Default for MicSettings {
             bass: 0.0,
             voice: 0.0,
             bright: 0.0,
+            level: 1.0,
         }
     }
 }
@@ -202,6 +205,7 @@ impl VoiceChain {
             || self.settings.voice.abs() > 1e-4
             || self.settings.bright.abs() > 1e-4;
 
+        let level = self.settings.level.clamp(0.0, 1.5);
         let mut sum_sq = 0.0f32;
         for sample in block.iter_mut() {
             if (self.mute_gain - mute_target).abs() <= mute_step {
@@ -227,6 +231,8 @@ impl VoiceChain {
                 v = self.eq_mid.run(v);
                 v = self.eq_high.run(v);
             }
+
+            v *= level;
 
             // Soft-knee limiter strictly bounded to [-0.98, 0.98].
             if v.abs() > 0.85 {
@@ -263,15 +269,22 @@ fn block_rms(block: &[f32]) -> f32 {
     (sum / block.len().max(1) as f32).sqrt()
 }
 
-/// Adaptive 20 ms jitter/clock-drift buffer with micro-resampling so hours-long calls never drift
-/// outside [10 ms, 40 ms] even under ±100 ppm clock skew (M6).
+/// Between a sender and a sound card whose clocks are never quite the same. Keeps about
+/// `target` of sound waiting, plays a hair faster or slower to stay there, and waits longer on a
+/// shaky network.
 pub struct DriftBuffer {
     buf: std::collections::VecDeque<f32>,
-    target_samples: usize,
-    max_samples: usize,
-    frac_pos: f64,
-    last_sample: f32,
+    least: usize,
+    target: usize,
+    frac: f64,
+    last: f32,
+    /// Collecting sound before playing starts.
+    filling: bool,
+    calm: usize,
 }
+
+/// The longest it will wait.
+const MOST_WAIT: usize = SAMPLE_RATE as usize * 120 / 1_000;
 
 impl Default for DriftBuffer {
     fn default() -> Self {
@@ -281,51 +294,77 @@ impl Default for DriftBuffer {
 
 impl DriftBuffer {
     pub fn new(target_ms: usize) -> Self {
-        let target_samples = (SAMPLE_RATE as usize * target_ms) / 1000;
-        let max_samples = target_samples * 4;
+        let target = (SAMPLE_RATE as usize * target_ms) / 1_000;
         Self {
-            buf: std::collections::VecDeque::with_capacity(max_samples),
-            target_samples,
-            max_samples,
-            frac_pos: 0.0,
-            last_sample: 0.0,
+            buf: std::collections::VecDeque::with_capacity(MOST_WAIT * 2),
+            least: target,
+            target,
+            frac: 0.0,
+            last: 0.0,
+            filling: true,
+            calm: 0,
         }
     }
 
     pub fn push(&mut self, samples: &[f32]) {
-        for &s in samples {
-            if self.buf.len() >= self.max_samples {
-                let _ = self.buf.pop_front();
-            }
-            self.buf.push_back(s);
+        self.buf.extend(samples);
+        // Far too much waits, for example after the computer slept: jump to now.
+        let most = self.target * 3 + BLOCK_LEN;
+        if self.buf.len() > most {
+            self.buf.drain(..self.buf.len() - self.target);
         }
     }
 
-    /// Pulls `out.len()` resampled mono samples, gently adapting playback ratio around 1.0 to keep
-    /// buffered latency centered at `target_samples` (20 ms).
+    /// Fills `out` for a sound card at 48 kHz.
     pub fn pull(&mut self, out: &mut [f32]) {
-        let len = self.buf.len() as f64;
-        let target = self.target_samples as f64;
-        // Proportional rate controller: ±0.25% max pitch-imperceptible rate nudge (±2500 ppm easily tracks ±100 ppm).
-        let err = (len - target) / target;
-        let ratio = (1.0 + (err * 0.0025).clamp(-0.005, 0.005)).clamp(0.995, 1.005);
+        self.pull_at(out, 1.0);
+    }
 
-        for slot in out.iter_mut() {
-            if self.buf.is_empty() {
-                *slot = 0.0;
-                continue;
+    /// Fills `out`, taking `step` samples for each one written (48 000 / rate of the card).
+    pub fn pull_at(&mut self, out: &mut [f32], step: f64) {
+        if self.filling {
+            if self.buf.len() < self.target {
+                out.fill(0.0);
+                return;
             }
-            while self.frac_pos >= 1.0 {
-                self.last_sample = self.buf.pop_front().unwrap_or(self.last_sample);
-                self.frac_pos -= 1.0;
-                if self.buf.is_empty() {
-                    break;
-                }
+            self.filling = false;
+        }
+        let target = self.target as f64;
+        // Up to 0.5 % faster or slower. Nobody hears that.
+        let err = (self.buf.len() as f64 - target) / target;
+        let ratio = step * (1.0 + (err * 0.0025).clamp(-0.005, 0.005));
+        for (i, slot) in out.iter_mut().enumerate() {
+            while self.frac >= 1.0 {
+                let Some(v) = self.buf.pop_front() else {
+                    // Ran dry: fade out, and wait a little longer next time.
+                    let left = 64.min(out.len() - i);
+                    for (k, s) in out[i..].iter_mut().enumerate() {
+                        *s = if k < left {
+                            self.last * (1.0 - k as f32 / left as f32)
+                        } else {
+                            0.0
+                        };
+                    }
+                    self.last = 0.0;
+                    self.frac = 0.0;
+                    self.filling = true;
+                    self.calm = 0;
+                    self.target = (self.target * 3 / 2).min(MOST_WAIT.max(self.least));
+                    return;
+                };
+                self.last = v;
+                self.frac -= 1.0;
             }
-            let next = self.buf.front().copied().unwrap_or(self.last_sample);
-            let t = self.frac_pos as f32;
-            *slot = self.last_sample * (1.0 - t) + next * t;
-            self.frac_pos += ratio;
+            let next = self.buf.front().copied().unwrap_or(self.last);
+            let t = self.frac as f32;
+            *slot = self.last * (1.0 - t) + next * t;
+            self.frac += ratio;
+        }
+        self.calm += out.len();
+        // Twenty quiet seconds: try to be quicker again.
+        if self.calm > SAMPLE_RATE as usize * 20 && self.target > self.least {
+            self.calm = 0;
+            self.target = (self.target * 9 / 10).max(self.least);
         }
     }
 
@@ -334,6 +373,6 @@ impl DriftBuffer {
     }
 
     pub fn buffered_ms(&self) -> f32 {
-        (self.buf.len() as f32 * 1000.0) / SAMPLE_RATE as f32
+        (self.buf.len() as f32 * 1_000.0) / SAMPLE_RATE as f32
     }
 }

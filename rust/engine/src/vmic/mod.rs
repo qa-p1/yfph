@@ -48,6 +48,22 @@ pub fn system_vmic() -> Result<Box<dyn VMic>, VMicError> {
     }
 }
 
+/// The app that listens to our microphone right now, when the system tells.
+pub fn used_by() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        linux::used_by()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows::used_by()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        None
+    }
+}
+
 /// Deterministic in-memory [`VMic`] recorder for engine tests.
 #[derive(Debug, Default)]
 pub struct RecordingMic {

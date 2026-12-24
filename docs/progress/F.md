@@ -1,5 +1,7 @@
 # Progress: Group F (Foundation)
 
+What was built in this part, and what the next person must know.
+
 ## F1: Project, checks and builds
 - **Commit:** `67c9681` (`chore: bootstrap Flutter project, Rust workspace, icons, checks and CI`)
 - **Tests:** 5 Flutter tests (`check_imports_test.dart`, `widget_test.dart`), 1 Rust test (`version.rs`), `yf_kit: OK`, 0 analyze/clippy issues.

@@ -1,6 +1,6 @@
 # yf_kit
 
-The look every YF app shares: colours, type, icons and components. Apps differ in colour and in
+The look every yf app shares: colours, type, icons and components. Apps differ in colour and in
 nothing else. It has no logic, no state management and no dependencies beyond Flutter.
 
 yfdm's copy is the original. Every other app holds an identical copy in `packages/yf_kit`.
@@ -29,27 +29,38 @@ on phosphoricons.com in camelCase, so `video-camera` is `Ph.videoCamera`.
 
 ## Components
 
-| Need | Use |
-| --- | --- |
-| The main action | `YfPrimaryButton` (one per screen) |
-| Any other action | `YfQuietButton`; `onPage: true` outside a card, `danger: true` for stop and delete |
-| An action with only an icon | `YfIconButton` |
-| A custom tappable thing | `YfPress` |
-| A block of content | `YfCard`, `YfCard.rows`; `progress:` fills it with the tide |
-| A line in a card | `YfRow`, `YfSwitchRow`, `YfSliderRow` |
-| A heading between cards | `YfSection` |
-| 2 to 4 modes | `YfSegmented` |
-| 3 or more options | `YfChips` |
-| A coloured preset, pad or deck button | `YfTile` with a `YfSwatch` |
-| A small fact | `YfPill`; `onPicture: true` over video |
-| Camera, mic or screen in use | `YfLive` |
-| Sound level | `YfMeter` |
-| Progress | `YfTide` |
-| Nothing here yet | `YfEmpty` |
-| The logo | `YfWordmark` |
-| A page | `YfPage` |
-| Desktop sidebar | `YfShell` |
-| Sheet, toast | `showYfSheet`, `showYfToast` |
+Each line gives what you need, then the component to use.
+
+### Buttons
+
+- **The main action:** `YfPrimaryButton` (one per screen).
+- **Any other action:** `YfQuietButton`; `onPage: true` outside a card, `danger: true` for stop and delete.
+- **An action with only an icon:** `YfIconButton`.
+- **A custom tappable thing:** `YfPress`.
+- **A coloured preset, pad or deck button:** `YfTile` with a `YfSwatch`.
+
+### Cards, rows and input
+
+- **A block of content:** `YfCard`, `YfCard.rows`; `progress:` fills it with the tide.
+- **A line in a card:** `YfRow`, `YfSwitchRow`, `YfSliderRow`.
+- **A heading between cards:** `YfSection`.
+- **2 to 4 modes:** `YfSegmented`.
+- **3 or more options:** `YfChips`.
+
+### Status and feedback
+
+- **A small fact:** `YfPill`; `onPicture: true` over video.
+- **Camera, mic or screen in use:** `YfLive`.
+- **Sound level:** `YfMeter`.
+- **Progress:** `YfTide`.
+- **Nothing here yet:** `YfEmpty`.
+- **Sheet, toast:** `showYfSheet`, `showYfToast`.
+
+### Pages and brand
+
+- **A page:** `YfPage`.
+- **Desktop sidebar:** `YfShell`.
+- **The logo:** `YfWordmark`.
 
 `test/gallery.dart` shows them together. `flutter test` writes pictures of it to `build/gallery`.
 

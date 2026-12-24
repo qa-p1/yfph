@@ -1,14 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:flutter/services.dart';
+import 'package:app_settings/app_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
+import 'package:yfph/core/cable.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/ui/parts.dart';
+import 'package:yfph/ui/qr_view.dart';
 
 enum PairTab { scan, usb, code }
 
@@ -17,14 +20,12 @@ class PairScreen extends ConsumerStatefulWidget {
   const PairScreen({
     super.key,
     this.initialTab = PairTab.scan,
-    this.cameraAllowed = true,
-    this.cameraViewBuilder,
+    this.cable = const Cable(),
     this.notFoundTimeout = const Duration(seconds: 6),
   });
 
   final PairTab initialTab;
-  final bool cameraAllowed;
-  final Widget Function(BuildContext, void Function(String code) onScan)? cameraViewBuilder;
+  final Cable cable;
   final Duration notFoundTimeout;
 
   @override
@@ -32,42 +33,64 @@ class PairScreen extends ConsumerStatefulWidget {
 }
 
 class _PairScreenState extends ConsumerState<PairScreen> {
-  late PairTab _tab;
-  late bool _cameraAllowed;
-  bool _permissionRequested = false;
+  late PairTab _tab = widget.initialTab;
   bool _busy = false;
+  bool _asking = false;
   bool _pairedSuccess = false;
   bool _timedOutSearch = false;
   AppFailure? _failure;
   FoundDevice? _selectedDevice;
-  final _digits = List<TextEditingController>.generate(6, (_) => TextEditingController());
-  final _focusNodes = List<FocusNode>.generate(6, (_) => FocusNode());
+  final _code = GlobalKey<CodeFieldState>();
+
+  /// Null while no cable is in.
+  List<FoundDevice>? _onCable;
+  Timer? _cableTimer;
   Timer? _searchTimer;
 
   @override
   void initState() {
     super.initState();
-    _cameraAllowed = widget.cameraAllowed;
-    _tab = _cameraAllowed ? widget.initialTab : PairTab.code;
     _searchTimer = Timer(widget.notFoundTimeout, () {
       if (mounted) setState(() => _timedOutSearch = true);
     });
+    _cableTimer = Timer.periodic(const Duration(seconds: 1), (_) => _lookForCable());
   }
 
   @override
   void dispose() {
     _searchTimer?.cancel();
-    for (final c in _digits) {
-      c.dispose();
-    }
-    for (final f in _focusNodes) {
-      f.dispose();
-    }
+    _cableTimer?.cancel();
     super.dispose();
   }
 
+  Future<void> _lookForCable() async {
+    if (_tab != PairTab.usb) return;
+    final got = await widget.cable.look(ref.read(coreProvider).now.found);
+    if (!mounted || _tab != PairTab.usb) return;
+    setState(() {
+      _onCable = got;
+      if (got != null && got.isNotEmpty) {
+        _selectedDevice = got.first;
+        _tab = PairTab.code;
+      }
+    });
+  }
+
   Future<void> _submitLink(String link) async {
-    if (_busy) return;
+    if (_busy || _asking) return;
+    final name = _nameIn(link);
+    // A code that is not from yfph goes on, to be refused with the reason.
+    if (name != null && ref.keptNow('ask_new', true)) {
+      _asking = true;
+      final yes = await ask(
+        context,
+        title: 'Connect to $name?',
+        detail: 'It can then use what you switch on here: camera, mic, mouse and more.',
+        yes: 'Connect',
+      );
+      _asking = false;
+      if (!yes || !mounted) return;
+    }
     setState(() {
       _busy = true;
       _failure = null;
@@ -84,9 +107,22 @@ class _PairScreenState extends ConsumerState<PairScreen> {
     }
   }
 
-  Future<void> _submitCode(List<FoundDevice> found) async {
-    final code = _digits.map((c) => c.text).join();
-    if (code.length != 6 || _busy) return;
+  /// The computer's name, which its code carries.
+  static String? _nameIn(String link) {
+    final at = link.indexOf('#p=');
+    if (at < 0) return null;
+    try {
+      final v = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(link.substring(at + 3)))),
+      );
+      return v is Map ? v['n'] as String? : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<void> _submitCode(String code, List<FoundDevice> found) async {
+    if (_busy) return;
     final target = _selectedDevice ?? (found.length == 1 ? found.first : null);
     if (target == null) {
       setState(
@@ -105,7 +141,10 @@ class _PairScreenState extends ConsumerState<PairScreen> {
       await ref.read(coreProvider).run(PairWithCode(target, code));
       await _finishSuccess();
     } on AppFailure catch (e) {
-      if (mounted) setState(() => _failure = e);
+      if (mounted) {
+        setState(() => _failure = e);
+        _code.currentState?.clear();
+      }
     } catch (_) {
       if (mounted) setState(() => _failure = AppFailure.of(FailureCode.unknown));
     } finally {
@@ -118,31 +157,6 @@ class _PairScreenState extends ConsumerState<PairScreen> {
     setState(() => _pairedSuccess = true);
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (mounted) context.go('/home');
-  }
-
-  void _onDigitChanged(int index, String value, List<FoundDevice> found) {
-    final clean = value.replaceAll(RegExp(r'\D'), '');
-    if (clean.length > 1) {
-      for (var i = 0; i < 6; i++) {
-        _digits[i].text = i < clean.length ? clean[i] : '';
-      }
-      if (clean.length >= 6) {
-        _focusNodes[5].unfocus();
-        _submitCode(found);
-      } else {
-        _focusNodes[clean.length].requestFocus();
-      }
-      return;
-    }
-    _digits[index].text = clean;
-    if (clean.isNotEmpty && index < 5) {
-      _focusNodes[index + 1].requestFocus();
-    } else if (clean.isEmpty && index > 0) {
-      _focusNodes[index - 1].requestFocus();
-    }
-    if (_digits.every((c) => c.text.length == 1)) {
-      _submitCode(found);
-    }
   }
 
   @override
@@ -262,99 +276,86 @@ class _PairScreenState extends ConsumerState<PairScreen> {
     );
   }
 
-  Widget _buildScanCard(BuildContext context, YfPalette p) {
-    if (!_cameraAllowed) {
-      return YfCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: YfSpace.m,
-          children: [
-            const YfRow(
-              icon: Ph.camera,
-              title: 'Camera permission needed',
-              detail: 'yfph uses your camera to read the code shown on your computer.',
-            ),
-            YfPrimaryButton(
-              label: _permissionRequested ? 'Use Type code instead' : 'Allow camera',
-              icon: Ph.camera,
-              onTap: () {
-                if (_permissionRequested) {
-                  setState(() => _tab = PairTab.code);
-                } else {
-                  setState(() {
-                    _permissionRequested = true;
-                    _cameraAllowed = true;
-                  });
-                }
-              },
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: YfSpace.m,
-      children: [
-        YfCard(
-          padding: const EdgeInsets.all(YfSpace.xl),
-          child: AspectRatio(
-            aspectRatio: 0.92,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(YfRadii.card),
-              child: widget.cameraViewBuilder != null
-                  ? widget.cameraViewBuilder!(context, _submitLink)
-                  : Container(
-                      color: p.raised,
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.all(YfSpace.xl),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          QrCard(
-                            offer: PairOffer(
-                              link: 'https://qa-p1.github.io/yfph/#p=eyJ2IjoxLCJzIjoiZmFrZSJ9',
-                              code: '482917',
-                              expires: DateTime.utc(2026, 12, 22, 12, 5),
-                            ),
-                            size: 168,
-                            label: 'QR scanner viewfinder',
-                          ),
-                          Positioned.fill(
-                            child: IgnorePointer(
-                              child: CustomPaint(painter: _ScannerCornersPainter(p.accent)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+  Widget _buildScanCard(BuildContext context, YfPalette p) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: YfSpace.m,
+    children: [
+      YfCard(
+        color: p.raised,
+        padding: const EdgeInsets.all(YfSpace.xl),
+        child: AspectRatio(
+          aspectRatio: 0.97,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(YfRadii.quiet),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ref.watch(qrViewProvider)(
+                  onCode: _submitLink,
+                  onRefused: () => setState(() => _tab = PairTab.code),
+                ),
+                IgnorePointer(child: CustomPaint(painter: _ScannerCornersPainter(p.accent))),
+              ],
             ),
           ),
         ),
-        Text(
-          'Point at the code in yfph on your computer',
-          textAlign: TextAlign.center,
-          style: YfType.strong.copyWith(color: p.ink),
-        ),
-      ],
-    );
-  }
+      ),
+      Text(
+        'Point at the code in yfph on your computer',
+        textAlign: TextAlign.center,
+        style: YfType.strong.copyWith(color: p.ink),
+      ),
+    ],
+  );
 
   Widget _buildUsbCard(BuildContext context, YfPalette p) {
+    final ios = ref.read(coreProvider).now.me.kind == DeviceKind.ios;
+    final cable = _onCable != null;
+    final steps = ios
+        ? const [
+            'Plug this iPhone into the computer.',
+            'If it asks, tap Trust on the iPhone.',
+            'Turn on Personal Hotspot in Settings, so that the two can talk over the cable.',
+            'Open yfph on the computer.',
+          ]
+        : const [
+            'Plug this phone into the computer.',
+            'Turn on USB tethering, so that the two can talk over the cable.',
+            'Open yfph on the computer.',
+          ];
     return YfCard(
-      progress: _busy ? null : 0.35,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: YfSpace.m,
         children: [
-          const YfRow(
-            icon: Ph.usb,
-            title: 'Waiting for the cable',
-            detail: 'Plug in a USB cable and turn on USB tethering or tap Allow on this phone.',
+          YfRow(
+            icon: cable ? Ph.checkCircle : Ph.usb,
+            title: cable ? 'The cable works' : 'Waiting for the cable',
+            detail: cable
+                ? 'Open yfph on the computer now.'
+                : 'It goes on by itself when the cable is in.',
           ),
+          for (final (i, s) in steps.indexed)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: YfSpace.m,
+              children: [
+                Text('${i + 1}', style: YfType.number.copyWith(color: p.accentText)),
+                Expanded(
+                  child: Text(s, style: YfType.body.copyWith(color: p.ink)),
+                ),
+              ],
+            ),
+          if (!cable)
+            YfQuietButton(
+              label: ios ? 'Open settings' : 'Open tethering settings',
+              icon: Ph.gear,
+              onTap: () => AppSettings.openAppSettings(
+                type: ios ? AppSettingsType.settings : AppSettingsType.hotspot,
+              ),
+            ),
           Text(
-            'Wired links give the lowest delay for webcam, second screen and gamepad.',
+            'A cable has the shortest delay for the webcam, the second screen and games.',
             style: YfType.caption.copyWith(color: p.inkSoft),
           ),
         ],
@@ -362,52 +363,24 @@ class _PairScreenState extends ConsumerState<PairScreen> {
     );
   }
 
-  Widget _buildCodeCard(BuildContext context, YfPalette p, List<FoundDevice> found) {
-    return YfCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: YfSpace.l,
-        children: [
-          Text(
-            _selectedDevice != null
-                ? 'Type the six digits shown on ${_selectedDevice!.name}'
-                : 'Type the six digits shown on your computer',
-            style: YfType.strong.copyWith(color: p.ink),
-          ),
-          Row(
-            spacing: YfSpace.s,
-            children: [
-              for (var i = 0; i < 6; i++)
-                Expanded(
-                  child: Semantics(
-                    label: 'Digit ${i + 1} of 6',
-                    child: TextField(
-                      key: ValueKey('pair_digit_$i'),
-                      controller: _digits[i],
-                      focusNode: _focusNodes[i],
-                      textAlign: TextAlign.center,
-                      keyboardType: TextInputType.number,
-                      style: YfType.heading.copyWith(color: p.ink),
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: const InputDecoration(
-                        contentPadding: EdgeInsets.symmetric(vertical: YfSpace.m),
-                      ),
-                      onChanged: (v) => _onDigitChanged(i, v, found),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          YfPrimaryButton(
-            label: 'Pair with code',
-            icon: Ph.plug,
-            busy: _busy,
-            onTap: _digits.every((c) => c.text.length == 1) ? () => _submitCode(found) : null,
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildCodeCard(BuildContext context, YfPalette p, List<FoundDevice> found) => YfCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: YfSpace.l,
+      children: [
+        Text(
+          'Type the six digits shown on ${_selectedDevice?.name ?? 'your computer'}',
+          style: YfType.strong.copyWith(color: p.ink),
+        ),
+        CodeField(
+          key: _code,
+          enabled: !_busy,
+          onFull: (code) => _submitCode(code, ref.read(coreProvider).now.found),
+        ),
+        if (_busy) const LinearProgressIndicator(),
+      ],
+    ),
+  );
 
   String _kindName(DeviceKind kind) => switch (kind) {
     DeviceKind.windows => 'Windows',

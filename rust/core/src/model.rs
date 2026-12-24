@@ -55,6 +55,8 @@ pub enum RoleId {
     Gamepad,
     PcSound,
     PhoneSound,
+    /// The phone's own screen, seen and used on the computer.
+    PhoneScreen,
     Party,
     Screen,
     Remote,
@@ -419,6 +421,32 @@ pub struct Preset {
     pub nfc: Option<String>,
 }
 
+/// The presets that everyone starts with.
+pub fn built_in_presets() -> Vec<Preset> {
+    serde_json::from_str(include_str!("../../../assets/presets.json")).unwrap_or_default()
+}
+
+/// The deck that everyone starts with. On a Mac the Command key does what Ctrl does elsewhere.
+pub fn built_in_deck(mac: bool) -> Deck {
+    let raw = include_str!("../../../assets/deck.json");
+    let mut deck: Deck = serde_json::from_str(raw).unwrap_or_default();
+    if mac {
+        for step in deck
+            .pages
+            .iter_mut()
+            .flat_map(|p| &mut p.buttons)
+            .flat_map(|b| &mut b.tap)
+        {
+            if let Some(codes) = step.args.get_mut("codes").and_then(|c| c.as_array_mut()) {
+                for c in codes.iter_mut().filter(|c| **c == 224) {
+                    *c = 227.into();
+                }
+            }
+        }
+    }
+    deck
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoreState {
     pub me: Device,
@@ -440,6 +468,9 @@ pub struct CoreState {
     pub computer: Option<ComputerInfo>,
     #[serde(default)]
     pub setup: Vec<SetupItem>,
+    /// Everything the pages remember, by name.
+    #[serde(default, skip_serializing_if = "JsonMap::is_empty")]
+    pub settings: JsonMap,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<AppFailure>,
 }
@@ -459,4 +490,13 @@ pub enum CoreEvent {
     KeyframeNeeded { s: String },
     #[serde(rename = "rtc")]
     RtcSignal { device_id: DeviceId, msg: Message },
+    /// News from one feature. `from` is empty when it comes from this computer's own engine.
+    #[serde(rename = "told")]
+    Told {
+        #[serde(default)]
+        from: DeviceId,
+        topic: String,
+        #[serde(default)]
+        v: JsonMap,
+    },
 }

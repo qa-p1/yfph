@@ -2,13 +2,16 @@
   "id": "flight",
   "name": "Flight stick",
   "parts": [
-    { "kind": "throttle", "x": 0.04, "y": 0.16, "w": 0.16, "h": 0.72, "args": { "label": "Throttle" } },
-    { "kind": "button", "x": 0.24, "y": 0.22, "w": 0.15, "h": 0.18, "args": { "label": "Flaps up" } },
-    { "kind": "button", "x": 0.24, "y": 0.44, "w": 0.15, "h": 0.18, "args": { "label": "Flaps down" } },
-    { "kind": "button", "x": 0.24, "y": 0.66, "w": 0.15, "h": 0.18, "args": { "label": "Gear" } },
-    { "kind": "stick", "x": 0.44, "y": 0.20, "w": 0.30, "h": 0.64, "args": { "side": "flight" } },
-    { "kind": "button", "x": 0.78, "y": 0.22, "w": 0.18, "h": 0.20, "args": { "label": "Fire" } },
-    { "kind": "button", "x": 0.78, "y": 0.48, "w": 0.18, "h": 0.20, "args": { "label": "Brake" } },
-    { "kind": "button", "x": 0.78, "y": 0.74, "w": 0.18, "h": 0.18, "args": { "label": "View" } }
+    {"kind": "throttle", "x": 0.04, "y": 0.2, "w": 0.12, "h": 0.62, "args": {"label": "Throttle", "do": "rt"}},
+    {"kind": "button", "x": 0.04, "y": 0.85, "w": 0.12, "h": 0.14, "args": {"label": "Brake", "do": "lt"}},
+    {"kind": "button", "x": 0.2, "y": 0.2, "w": 0.15, "h": 0.17, "args": {"label": "Flaps up", "do": "dpadUp"}},
+    {"kind": "button", "x": 0.2, "y": 0.41, "w": 0.15, "h": 0.17, "args": {"label": "Flaps down", "do": "dpadDown"}},
+    {"kind": "button", "x": 0.2, "y": 0.62, "w": 0.15, "h": 0.17, "args": {"label": "Gear", "do": "a"}},
+    {"kind": "stick", "x": 0.4, "y": 0.2, "w": 0.32, "h": 0.6, "args": {"do": "left"}},
+    {"kind": "slide", "x": 0.2, "y": 0.85, "w": 0.52, "h": 0.14, "args": {"label": "Yaw", "do": "rightX"}},
+    {"kind": "button", "x": 0.77, "y": 0.2, "w": 0.19, "h": 0.19, "args": {"label": "Fire", "do": "x"}},
+    {"kind": "button", "x": 0.77, "y": 0.43, "w": 0.19, "h": 0.19, "args": {"label": "Missile", "do": "b"}},
+    {"kind": "button", "x": 0.77, "y": 0.66, "w": 0.19, "h": 0.14, "args": {"label": "View", "do": "rThumb"}},
+    {"kind": "button", "x": 0.77, "y": 0.85, "w": 0.19, "h": 0.14, "args": {"label": "Menu", "do": "start"}}
   ]
 }

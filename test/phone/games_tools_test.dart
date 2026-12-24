@@ -1,27 +1,31 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yfph/core/air_mouse.dart';
-import 'package:yfph/core/bluetooth_keyboard.dart';
+import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/jog_wheel.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/core/shortcuts.dart';
+import 'package:yfph/ui/shortcut_parts.dart';
 import 'package:yfph/core/pad/layout.dart';
 import 'package:yfph/core/pad/tilt.dart';
 import 'package:yfph/media/pad_sender.dart';
-import 'package:yfph/phone/bluetooth/bluetooth_screen.dart';
 import 'package:yfph/phone/gamepad/gamepad_screen.dart';
 import 'package:yfph/phone/jog/jog_screen.dart';
 import 'package:yfph/phone/layouts/layouts_screen.dart';
 import 'package:yfph/phone/party/party_screen.dart';
+import 'package:yfph/phone/stats/is_it_you.dart';
 import 'package:yfph/phone/stats/stats_screen.dart';
-import 'package:yfph/phone/wheel/wheel_screen.dart';
 
 import '../support/pump.dart';
 import '../support/shots.dart';
+
+ShortcutBook _book() => ShortcutBook.parse(File('assets/shortcuts.json').readAsStringSync());
 
 void main() {
   test('G1 PadState encodes/decodes 18-byte datagram and applies 8% dead zone', () {
@@ -113,29 +117,6 @@ void main() {
     expect(am.isStopped, isTrue);
   });
 
-  test('K2 BluetoothKeyboard HID report bytes for A, Shift+Tab, move(-5,3), volUp, and non-US', () {
-    // "A" -> Left Shift (0x02) + usage 0x04
-    final aRes = BluetoothKeyboard.encodeTextReports('A');
-    expect(aRes.unmappable, isEmpty);
-    expect(aRes.reports.first, equals([0x02, 0x00, 0x04, 0, 0, 0, 0, 0]));
-
-    // Shift+Tab -> Left Shift (0x02) + Tab (0x2B)
-    final st = BluetoothKeyboard.encodeCombo(modifiers: 0x02, usage: 0x2B);
-    expect(st, equals([0x02, 0x00, 0x2B, 0, 0, 0, 0, 0]));
-
-    // Mouse move (-5, 3) -> buttons 0, dx 0xFB (-5 two's complement), dy 0x03, wheel 0
-    final mv = BluetoothKeyboard.encodeMouseReport(dx: -5, dy: 3);
-    expect(mv, equals([0x00, 0xFB, 0x03, 0x00]));
-
-    // Volume Up -> Consumer usage 0x00E9 little-endian [0xE9, 0x00]
-    final vu = BluetoothKeyboard.encodeMediaReport(MediaKey.up);
-    expect(vu, equals([0xE9, 0x00]));
-
-    // Non-US characters reported cleanly
-    final intl = BluetoothKeyboard.encodeTextReports('Café ☕');
-    expect(intl.unmappable, containsAll(['é', '☕']));
-  });
-
   test('K3 JogWheelMath ticks every 15 degrees and accelerates faster turns', () {
     final jog = JogWheelMath();
     expect(jog.feed(deltaDegrees: 10, dt: const Duration(milliseconds: 100)), 0);
@@ -153,9 +134,15 @@ void main() {
     addTearDown(core.dispose);
 
     await pumpScreen(t, const GamepadScreen(), core: core, size: const Size(320, 568), text: 1.6);
-    expect(find.text('Racer'), findsOneWidget);
+    expect(find.text('Gamepad'), findsOneWidget);
 
-    await pumpScreen(t, const WheelScreen(), core: core, size: const Size(320, 568), text: 1.6);
+    await pumpScreen(
+      t,
+      const GamepadScreen(layoutId: 'wheel'),
+      core: core,
+      size: const Size(320, 568),
+      text: 1.6,
+    );
     expect(find.text('Steering wheel'), findsOneWidget);
 
     await pumpScreen(t, const LayoutsScreen(), core: core, size: const Size(320, 568), text: 1.6);
@@ -164,33 +151,101 @@ void main() {
     await pumpScreen(t, const PartyScreen(), core: core, size: const Size(320, 568), text: 1.6);
     expect(find.text('Party mode'), findsOneWidget);
 
-    await pumpScreen(t, const BluetoothScreen(), core: core, size: const Size(320, 568), text: 1.6);
-    expect(find.text('No-install mode'), findsOneWidget);
-
     await pumpScreen(t, const JogScreen(), core: core, size: const Size(320, 568), text: 1.6);
     expect(find.text('Jog wheel'), findsOneWidget);
 
-    // StatsScreen: missing GPU hides its tile; Restart opens 10s cancel banner and Cancel clears it
-    await pumpScreen(
-      t,
-      const StatsScreen(stats: PcStatsData(gpuPct: null)),
-      core: core,
-      size: const Size(320, 568),
-      text: 1.6,
-    );
+    // Stats: what a computer cannot measure is left out; Restart can be cancelled.
+    core.answers['stats'] = (_) => const {'cpu': 12, 'memory': 40, 'net_mb_s': 1};
+    core.answers['power'] = (_) => const {'do': 'restart', 'in': 9};
+    await pumpScreen(t, const StatsScreen(), core: core, size: const Size(320, 568), text: 1.6);
     expect(find.text('Processor'), findsOneWidget);
     expect(find.text('Graphics'), findsNothing);
-    await t.scrollUntilVisible(
-      find.text('Restart'),
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await t.tap(find.text('Restart'));
-    await t.pump();
-    expect(find.text('Cancel'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Cancel'), 120, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Restarts in 9 s'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pump();
-    expect(find.text('Cancel'), findsNothing);
+    expect(core.recordedCommands.whereType<Tell>().map((c) => c.topic), contains('power.cancel'));
+  });
+
+  testWidgets('unlocking needs a fingerprint, and a computer that allows it', (t) async {
+    final core = FakeCore(start: FakeCore.connected(), delay: Duration.zero);
+    addTearDown(core.dispose);
+    var mine = false;
+    final over = [isItYouProvider.overrideWithValue((_) async => mine)];
+    List<Object?> asked() => [
+      for (final c in core.recordedCommands.whereType<Tell>())
+        if (c.topic == 'power.do') c.v['do'],
+    ];
+    Future<void> tap() async {
+      final it = find.text('Unlock');
+      await t.scrollUntilVisible(it, 120, scrollable: find.byType(Scrollable).first);
+      await t.ensureVisible(it);
+      await t.pump();
+      await t.tap(it);
+      await t.pump(const Duration(milliseconds: 100));
+    }
+
+    await pumpScreen(t, const StatsScreen(), core: core, overrides: over);
+    expect(find.text('Unlock', skipOffstage: false), findsNothing);
+
+    core.answers['power'] = (_) => const {'unlock': true};
+    await pumpScreen(t, const StatsScreen(), core: core, overrides: over);
+    await tap();
+    expect(asked(), isEmpty);
+    expect(find.text('This needs your fingerprint or face.'), findsOneWidget);
+    mine = true;
+    await tap();
+    expect(asked(), ['unlock']);
+  });
+
+  testWidgets('the jog wheel presses the keys of the editor in front', (t) async {
+    final base = FakeCore.connected();
+    final core = FakeCore(
+      start: base.copyWith(
+        computer: const ComputerInfo(frontApp: 'resolve.exe', frontAppName: 'DaVinci Resolve'),
+      ),
+      delay: Duration.zero,
+    );
+    addTearDown(core.dispose);
+    final over = [shortcutBookProvider.overrideWith((_) => _book())];
+    await pumpScreen(t, const JogScreen(), core: core, overrides: over);
+    await t.pump();
+    expect(find.textContaining('to the front'), findsNothing);
+    List<List<int>> pressed() => [
+      for (final e in core.recordedInputs)
+        if (e is ComboInput) e.codes,
+    ];
+    final dial = t.getRect(find.byKey(const ValueKey('jog_wheel')));
+    Future<void> turn(double from, double to) async {
+      Offset at(double deg) => dial.center + Offset.fromDirection(deg * math.pi / 180, 110);
+      final g = await t.startGesture(at(from));
+      await g.moveTo(at(from + (to > from ? 12 : -12)));
+      await g.moveTo(at((from + to) / 2));
+      await g.moveTo(at(to));
+      await g.up();
+      await t.pump();
+    }
+
+    await turn(0, 60);
+    expect(pressed(), isNotEmpty);
+    expect(pressed().every((c) => c.length == 1 && c.single == 79), isTrue);
+    expect(find.textContaining('frames'), findsOneWidget);
+
+    core.recordedInputs.clear();
+    await t.tap(find.text('Shuttle'));
+    await t.pump();
+    await turn(0, 110);
+    // From standing: a stop, forward twice, and a stop when the finger leaves.
+    expect(pressed().first, [14]);
+    expect(pressed().last, [14]);
+    expect(pressed().where((c) => c.single == 15).length, inInclusiveRange(1, 3));
+
+    core.recordedInputs.clear();
+    await t.ensureVisible(find.text('Mark in'));
+    await t.tap(find.text('Mark in'));
+    expect(pressed(), [
+      [12],
+    ]);
   });
 
   testWidgets('Group G & K screens generate prototype comparison shots', (t) async {
@@ -208,15 +263,21 @@ void main() {
     await shoot(
       t,
       'Wheel',
-      const WheelScreen(),
+      const GamepadScreen(layoutId: 'wheel'),
       core: core,
       darkOnly: true,
       size: const Size(844, 390),
     );
     await shoot(t, 'Layouts', const LayoutsScreen(), core: core, darkOnly: true);
     await shoot(t, 'Party', const PartyScreen(), core: core, darkOnly: true);
-    await shoot(t, 'Bluetooth', const BluetoothScreen(), core: core);
-    await shoot(t, 'Jog', const JogScreen(), core: core, darkOnly: true);
+    await shoot(
+      t,
+      'Jog',
+      const JogScreen(),
+      core: core,
+      darkOnly: true,
+      overrides: [shortcutBookProvider.overrideWith((_) => _book())],
+    );
     await shoot(t, 'Stats', const StatsScreen(), core: core, darkOnly: true);
   });
 }

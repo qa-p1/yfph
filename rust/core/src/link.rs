@@ -1,11 +1,12 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
+use crate::clock::{now_ms, Clock};
 use crate::hub::HubEvent;
 use crate::message::Message;
 use crate::model::{ByeReason, DeviceId};
@@ -20,6 +21,23 @@ pub const PING_INTERVAL: Duration = Duration::from_secs(2);
 /// Maximum silence before declaring the link lost.
 pub const PONG_TIMEOUT: Duration = Duration::from_secs(6);
 
+/// Between pings while something plays by the clock of the other side.
+const BRISK: Duration = Duration::from_millis(200);
+
+/// What a link knows about the clock of the other side.
+#[derive(Default)]
+struct Times {
+    clock: Mutex<Clock>,
+    /// The number of the last ping, and when it went out.
+    asked: Mutex<(u64, f64)>,
+    /// Pings go out quickly until this time.
+    brisk: Mutex<f64>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[derive(Debug)]
 enum Outbound {
     Msg(Message),
@@ -32,9 +50,21 @@ pub struct ActiveLink {
     pub generation: u64,
     tx: mpsc::Sender<Outbound>,
     shutdown: watch::Sender<bool>,
+    times: Arc<Times>,
 }
 
 impl ActiveLink {
+    /// What to add to [`now_ms`] to get the clock of the other side. `None` until it is known.
+    pub fn offset(&self) -> Option<f64> {
+        let c = lock(&self.times.clock);
+        c.is_ready().then(|| c.offset())
+    }
+
+    /// Asks for the time more often during the next two seconds.
+    pub fn watch_clock(&self) {
+        *lock(&self.times.brisk) = now_ms() + 2_000.0;
+    }
+
     /// Queues a message without waiting. If 512 messages are queued, closes the link (`link_lost`).
     pub fn send(&self, msg: Message) {
         match self.tx.try_send(Outbound::Msg(msg)) {
@@ -80,6 +110,7 @@ where
     let last_inbound_ms = Arc::new(AtomicU64::new(0));
     let lost_emitted = Arc::new(AtomicBool::new(false));
     let on_lost = Arc::new(on_lost);
+    let times = Arc::new(Times::default());
 
     // Reader task
     {
@@ -90,6 +121,7 @@ where
         let lost_emitted = Arc::clone(&lost_emitted);
         let on_lost = Arc::clone(&on_lost);
         let events_tx = events_tx.clone();
+        let times = Arc::clone(&times);
 
         tokio::spawn(async move {
             loop {
@@ -118,13 +150,22 @@ where
                 match msg {
                     Message::Ping { n } => {
                         if let Err(mpsc::error::TrySendError::Full(_)) =
-                            out_tx.try_send(Outbound::Msg(Message::Pong { n }))
+                            out_tx.try_send(Outbound::Msg(Message::Pong {
+                                n,
+                                at: Some(now_ms()),
+                            }))
                         {
                             log::warn!("outbound queue full while replying pong; closing link");
                             break;
                         }
                     }
-                    Message::Pong { .. } => {}
+                    Message::Pong { n, at } => {
+                        let back = now_ms();
+                        let (asked, sent) = *lock(&times.asked);
+                        if let (true, Some(at)) = (asked == n, at) {
+                            lock(&times.clock).hear(sent, at, back);
+                        }
+                    }
                     Message::Bye { why } => {
                         let _ = events_tx
                             .send(HubEvent::Message(peer_id.clone(), Message::Bye { why }))
@@ -158,10 +199,12 @@ where
         let last_inbound_ms = Arc::clone(&last_inbound_ms);
         let lost_emitted = Arc::clone(&lost_emitted);
         let on_lost = Arc::clone(&on_lost);
+        let times = Arc::clone(&times);
 
         tokio::spawn(async move {
-            let mut ping_ticker = tokio::time::interval_at(started + PING_INTERVAL, PING_INTERVAL);
+            let mut ping_ticker = tokio::time::interval(BRISK);
             ping_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut last_ping = started;
             let mut ping_seq: u64 = 0;
 
             loop {
@@ -189,6 +232,11 @@ where
                         }
                     }
                     _ = ping_ticker.tick() => {
+                        let brisk = *lock(&times.brisk) > crate::clock::now_ms();
+                        if !brisk && last_ping.elapsed() + BRISK / 2 < PING_INTERVAL {
+                            continue;
+                        }
+                        last_ping = Instant::now();
                         let now_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                         let last_ms = last_inbound_ms.load(Ordering::Relaxed);
                         let timeout_ms = u64::try_from(PONG_TIMEOUT.as_millis()).unwrap_or(6_000);
@@ -197,6 +245,7 @@ where
                             break;
                         }
                         ping_seq = ping_seq.saturating_add(1);
+                        *lock(&times.asked) = (ping_seq, crate::clock::now_ms());
                         if let Err(err) = writer.write_message(&Message::Ping { n: ping_seq }).await {
                             log::debug!("ping write failed for {}: {err}", peer_id);
                             break;
@@ -218,5 +267,6 @@ where
         generation,
         tx: out_tx,
         shutdown: shutdown_tx,
+        times,
     }
 }

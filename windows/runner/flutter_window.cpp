@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <algorithm>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -27,8 +28,12 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  // Started with the computer: only the tray.
+  const auto& words = project_.dart_entrypoint_arguments();
+  const bool hidden =
+      std::find(words.begin(), words.end(), "--hidden") != words.end();
+  flutter_controller_->engine()->SetNextFrameCallback([this, hidden]() {
+    if (!hidden) this->Show();
   });
 
   // Flutter can complete the first frame before the "show window" callback is

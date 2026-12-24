@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,9 +13,9 @@ use yfph_core::error::CoreError;
 use yfph_core::hub::{Hub, HubConfig, HubEvent};
 use yfph_core::message::{Command, Message};
 use yfph_core::model::{
-    AppFailure, ByeReason, ComputerInfo, CoreEvent, CoreState, Deck, Device, DeviceId, DeviceKind,
-    FailureCode, JsonMap, LinkStatus, Me, PairOffer, Preset, RoleId, RoleRun, RoleStatus,
-    SetupItem,
+    built_in_deck, built_in_presets, AppFailure, ByeReason, ComputerInfo, CoreEvent, CoreState,
+    Deck, Device, DeviceId, DeviceKind, FailureCode, JsonMap, LinkStatus, Me, PairOffer, Preset,
+    RoleId, RoleRun, RoleStatus, SetupItem, SetupState,
 };
 use yfph_core::offer::{Offer, OFFER_TTL_SECS};
 use yfph_core::reconnect::Reconnector;
@@ -24,7 +24,14 @@ use yfph_core::roles::{RoleAction, RoleManager};
 use crate::apps::current_front_app;
 use crate::deck::{DeckActionHost, DeckRunOutcome, DeckRunner, SystemDeckHost};
 use crate::discovery::Announcer;
-use crate::input::{is_input_role, system_input, InputSink, RecordingInput};
+use crate::features::{
+    access, auto, avatar, clip, deck, dictate, edge, files, guard, home, keys, look, pads, party,
+    pc, phone, scan, screens, shoot, slides, sound, tv, wall, Feature, Features, Press, Run, Talk,
+    TypeText,
+};
+use crate::input::{is_input_role, system_input, InputSink, Pen, RecordingInput};
+use crate::media::host::{HostOut, MediaHost, Parts};
+use crate::media::screen::Place;
 use crate::setup::{all_setups, Setup};
 
 const DECK_FILE: &str = "deck.json";
@@ -75,11 +82,64 @@ struct SessionInner {
     quit_tx: watch::Sender<bool>,
     offer_timer: Mutex<Option<JoinHandle<()>>>,
     bg_tasks: Mutex<Vec<JoinHandle<()>>>,
+    media: Option<Arc<MediaHost>>,
+    to_media: mpsc::UnboundedSender<ToMedia>,
+    features: Features,
+}
+
+/// What the media host must hear about, in the order it happened.
+enum ToMedia {
+    Roles(BTreeMap<DeviceId, BTreeMap<RoleId, RoleStatus>>),
+    Rtc(DeviceId, Message),
+    Lost(DeviceId),
+}
+
+/// What the media host found out. Handled on a task of its own, because the host must never wait
+/// for the session.
+enum FromMedia {
+    Send(DeviceId, Message),
+    Note(DeviceId, RoleId, Option<String>, Option<AppFailure>),
+    Change(DeviceId, RoleId, JsonMap),
+    Notice(String),
+}
+
+struct SessionOut {
+    tx: mpsc::UnboundedSender<FromMedia>,
+    levels: broadcast::Sender<LevelsPush>,
+    preview: broadcast::Sender<PreviewFrame>,
+}
+
+impl HostOut for SessionOut {
+    fn send(&self, to: &DeviceId, msg: Message) {
+        let _ = self.tx.send(FromMedia::Send(to.clone(), msg));
+    }
+    fn note(
+        &self,
+        id: &DeviceId,
+        role: RoleId,
+        used_by: Option<String>,
+        problem: Option<AppFailure>,
+    ) {
+        let _ = self
+            .tx
+            .send(FromMedia::Note(id.clone(), role, used_by, problem));
+    }
+    fn levels(&self, role: RoleId, v: Vec<f64>) {
+        let _ = self.levels.send(LevelsPush { role, v });
+    }
+    fn preview(&self, f: PreviewFrame) {
+        let _ = self.preview.send(f);
+    }
+    fn change(&self, id: &DeviceId, role: RoleId, settings: JsonMap) {
+        let _ = self.tx.send(FromMedia::Change(id.clone(), role, settings));
+    }
+    fn notice(&self, text: String) {
+        let _ = self.tx.send(FromMedia::Notice(text));
+    }
 }
 
 struct SessionState {
     core: CoreState,
-    settings: JsonMap,
     roles: RoleManager,
     connected: HashSet<DeviceId>,
     reconnectors: HashMap<DeviceId, Reconnector>,
@@ -95,7 +155,12 @@ pub struct Session {
 impl Session {
     /// Starts a new [`Session`] using native OS input, setup, and deck host implementations.
     pub async fn start(cfg: SessionConfig) -> Result<Arc<Self>, CoreError> {
-        Self::start_with_backends(cfg, None, None, None).await
+        let mut parts = crate::parts::system_parts();
+        let cables = crate::usb::Cables::default();
+        parts.peer.cable = Some(cables.door());
+        let me = Self::start_with_parts(cfg, None, None, None, Some(parts)).await?;
+        cables.follow(crate::usb::ADB, me.local_port());
+        Ok(me)
     }
 
     /// Starts a new [`Session`] with optional injected backends (e.g. `RecordingInput` in tests).
@@ -104,6 +169,24 @@ impl Session {
         input_override: Option<Box<dyn InputSink>>,
         deck_host_override: Option<Arc<dyn DeckActionHost>>,
         setups_override: Option<Vec<Box<dyn Setup>>>,
+    ) -> Result<Arc<Self>, CoreError> {
+        Self::start_with_parts(
+            cfg,
+            input_override,
+            deck_host_override,
+            setups_override,
+            None,
+        )
+        .await
+    }
+
+    /// Starts a new [`Session`]. Without `parts` there is no camera, microphone or sound.
+    pub async fn start_with_parts(
+        cfg: SessionConfig,
+        input_override: Option<Box<dyn InputSink>>,
+        deck_host_override: Option<Arc<dyn DeckActionHost>>,
+        setups_override: Option<Vec<Box<dyn Setup>>>,
+        parts: Option<Parts>,
     ) -> Result<Arc<Self>, CoreError> {
         fs::create_dir_all(&cfg.dir)?;
 
@@ -130,9 +213,19 @@ impl Session {
             None
         };
 
-        let deck: Deck = load_json_or_default(&cfg.dir, DECK_FILE);
-        let presets: Vec<Preset> = load_json_or_default(&cfg.dir, PRESETS_FILE);
+        let first = |file: &str| !cfg.dir.join(file).exists();
+        let deck: Deck = if first(DECK_FILE) && hub.identity().me().kind.is_computer() {
+            built_in_deck(cfg!(target_os = "macos"))
+        } else {
+            load_json_or_default(&cfg.dir, DECK_FILE)
+        };
+        let presets: Vec<Preset> = if first(PRESETS_FILE) {
+            built_in_presets()
+        } else {
+            load_json_or_default(&cfg.dir, PRESETS_FILE)
+        };
         let settings: JsonMap = load_json_or_default(&cfg.dir, SETTINGS_FILE);
+        follow_settings(&settings);
 
         let me_info = hub.identity().me();
         let me_device = Device {
@@ -167,7 +260,8 @@ impl Session {
             },
         };
         let input = Arc::new(Mutex::new(input_sink));
-        let deck_host = deck_host_override.unwrap_or_else(|| Arc::new(SystemDeckHost::new()));
+        let system_host = Arc::new(SystemDeckHost::new());
+        let deck_host = deck_host_override.unwrap_or_else(|| Arc::clone(&system_host) as _);
         let deck_runner = Arc::new(DeckRunner::new(deck.clone(), Arc::clone(&input), deck_host));
 
         let devices = devices_from_trust(&hub, &HashSet::new(), None, &[]);
@@ -184,6 +278,7 @@ impl Session {
             running_preset: None,
             computer,
             setup: setup_items,
+            settings,
             problem: None,
         };
 
@@ -194,6 +289,23 @@ impl Session {
         let (quit_tx, _) = watch::channel(false);
 
         let is_computer = me_info.kind.is_computer();
+        if parts.is_some() {
+            crate::media::loopback::prepare(&cfg.dir);
+        }
+        let sounds_dir = parts.as_ref().map(|p| p.sounds.clone());
+        let (from_media, from_media_rx) = mpsc::unbounded_channel();
+        let (to_media, to_media_rx) = mpsc::unbounded_channel();
+        let media = parts.map(|mut p| {
+            p.backgrounds.push(cfg.dir.join("backgrounds"));
+            MediaHost::start(
+                p,
+                Arc::new(SessionOut {
+                    tx: from_media,
+                    levels: levels_tx.clone(),
+                    preview: preview_tx.clone(),
+                }),
+            )
+        });
         let inner = Arc::new(SessionInner {
             dir: cfg.dir,
             hub,
@@ -203,7 +315,6 @@ impl Session {
             deck_runner,
             state: Mutex::new(SessionState {
                 core,
-                settings,
                 roles: RoleManager::new(),
                 connected: HashSet::new(),
                 reconnectors: HashMap::new(),
@@ -215,14 +326,218 @@ impl Session {
             quit_tx,
             offer_timer: Mutex::new(None),
             bg_tasks: Mutex::new(Vec::new()),
+            media,
+            to_media,
+            features: Features::default(),
         });
 
         let session = Arc::new(Self {
             inner: Arc::clone(&inner),
         });
 
+        let talk = Talk::new(
+            Arc::clone(&inner.hub),
+            inner.event_tx.clone(),
+            inner.dir.clone(),
+        );
+        let run: Run = {
+            let weak = Arc::downgrade(&session);
+            let rt = talk.rt.clone();
+            Arc::new(move |cmd| {
+                let Some(me) = weak.upgrade() else { return };
+                rt.spawn(async move {
+                    if let Err(f) = me.run_command(cmd).await {
+                        log::debug!("feature: {}", f.message);
+                    }
+                });
+            })
+        };
+        let press: Press = {
+            let input = Arc::clone(&inner.input);
+            Arc::new(move |codes| {
+                let mut sink = input.lock().unwrap_or_else(|e| e.into_inner());
+                for &c in codes {
+                    sink.key(c, true);
+                }
+                for &c in codes.iter().rev() {
+                    sink.key(c, false);
+                }
+            })
+        };
+        let write: TypeText = {
+            let input = Arc::clone(&inner.input);
+            Arc::new(move |s, back| {
+                let mut sink = input.lock().unwrap_or_else(|e| e.into_inner());
+                sink.text(s, back);
+            })
+        };
+        let mut all: Vec<Arc<dyn Feature>> = vec![
+            Arc::new(clip::Clip::new(&talk, Arc::clone(&press))),
+            Arc::new(home::Photos::new(&talk, dirs::picture_dir())),
+            Arc::new(home::Agenda::new(&talk)),
+            Arc::new(wall::Wall::new(&talk, Arc::clone(&run))),
+            Arc::new(files::Files::new(&talk)),
+            Arc::new(sound::Mixer::new(&talk)),
+            Arc::new(sound::NowPlaying::new(&talk)),
+            Arc::new(pc::Monitor::new(&talk)),
+            Arc::new(pc::Power::new(&talk, pc::real_power())),
+            Arc::new(pc::Apps(talk.clone())),
+            Arc::new(pc::AskSetup(talk.clone())),
+            Arc::new(scan::Scans::new(
+                &talk,
+                scan::folder(&talk),
+                Arc::new(crate::apps::system::open),
+            )),
+            Arc::new(screens::ScreenList::new(&talk, inner.media.as_ref())),
+            Arc::new(screens::Rest::new(&talk)),
+        ];
+        let own = Arc::new(deck::Own {
+            state: inner.state_tx.subscribe(),
+            run: Arc::clone(&run),
+            host: inner.media.as_ref().map(Arc::downgrade).unwrap_or_default(),
+            talk: talk.clone(),
+        });
+        {
+            let own = Arc::clone(&own);
+            system_host.set_own(Box::new(move |what, id| own.act(what, id)));
+        }
+        all.push(Arc::new(deck::DeckFeature::new(
+            &talk,
+            &inner.deck_runner,
+            &own,
+        )));
+        let sounds = inner
+            .media
+            .as_ref()
+            .zip(sounds_dir)
+            .map(|(m, dir)| sound::Sounds::new(&talk, dir, m.microphone()));
+        // Tests must not take keys of the computer they run on.
+        if is_computer && cfg.announce {
+            all.push(Arc::new(keys::HotkeysFeature::new(
+                &talk,
+                &own,
+                sounds.as_ref(),
+                |fired| crate::hotkeys::system(fired, std::env::current_exe().ok()),
+            )));
+        }
+        if let Some(m) = &inner.media {
+            let p = party::Parties::new(&talk, inner.state_tx.subscribe(), m.pads());
+            all.push(Arc::new(party::PartyFeature(p)));
+            all.push(Arc::new(avatar::Avatars::new(&talk, m)));
+        }
+        // Tests stay silent.
+        if is_computer && cfg.announce {
+            all.push(Arc::new(pads::PadsFeature(pads::real(&talk))));
+            let world = tv::Home {
+                dir: inner.dir.clone(),
+                name: format!("yfph on {}", inner.hub.identity().me().name),
+            };
+            let host = inner.media.as_ref().map(Arc::downgrade).unwrap_or_default();
+            let tvs = tv::Tvs::new(&talk, Box::new(world), host);
+            if let Some(m) = &inner.media {
+                let easy = access::Access::new(
+                    &talk,
+                    Box::new(access::Computer {
+                        host: Arc::downgrade(m),
+                    }),
+                    Arc::clone(&inner.input),
+                    Arc::clone(&press),
+                    Arc::clone(&write),
+                );
+                easy.listen_to(m);
+                all.push(Arc::new(access::AccessFeature(easy, talk.clone())));
+                let desk = dictate::Computer {
+                    host: Arc::downgrade(m),
+                    write,
+                    press: Arc::clone(&press),
+                    run: Arc::clone(&run),
+                    tvs: Arc::downgrade(&tvs),
+                    program: std::env::current_exe().ok(),
+                    over: Default::default(),
+                    apps: Default::default(),
+                };
+                let d = dictate::Dictate::new(&talk, Box::new(desk));
+                d.listen_to(m);
+                all.push(Arc::new(dictate::DictateFeature(d)));
+            }
+            all.push(Arc::new(tv::TvFeature(tvs)));
+        }
+        if is_computer {
+            let found = cfg.announce.then(crate::discovery::Finder::start).flatten();
+            let real = cfg.announce;
+            let edge = edge::Edge::new(
+                &talk,
+                inner.state_tx.subscribe(),
+                Arc::clone(&inner.input),
+                Box::new(move |got| {
+                    if real {
+                        crate::edge::system(got)
+                    } else {
+                        Err("Not in a test.")
+                    }
+                }),
+                Box::new(edge::desktop),
+                found,
+            );
+            if real {
+                edge.keep_near(&inner.hub);
+            }
+            all.push(Arc::new(edge::EdgeFeature(edge)));
+        }
+        let autos = is_computer.then(|| {
+            auto::Autos::new(
+                &talk,
+                &inner.deck_runner,
+                &own,
+                press,
+                sounds.as_ref(),
+                cfg.announce,
+            )
+        });
+        if let Some(a) = &autos {
+            let plugins = Arc::clone(a.plugins());
+            system_host.set_plugins(Box::new(move |id, step, args| plugins.step(id, step, args)));
+            all.push(Arc::new(auto::PluginsFeature(Arc::clone(a))));
+            all.push(Arc::new(keys::Notify));
+            all.push(Arc::new(auto::AutoFeature(Arc::clone(a))));
+        }
+        if let (Some(media), Some(sounds)) = (&inner.media, sounds) {
+            let tap = Arc::clone(&sounds);
+            system_host.set_sounds(Box::new(move |id| tap.tap(id).map_err(|f| f.message)));
+            all.push(Arc::new(sound::SoundsFeature(sounds)));
+            all.push(look::Look::new(&talk, media, inner.preview_tx.subscribe()));
+            all.push(Arc::new(sound::Speakers::new(&talk, media)));
+            all.push(Arc::new(look::Director::new(&talk, media)));
+            all.push(Arc::new(wall::ClassShare::new(&talk, media)));
+            all.push(Arc::new(slides::Slides::new(
+                &talk,
+                media,
+                std::env::current_exe().ok(),
+            )));
+            all.push(Arc::new(phone::PhoneView::new(
+                &talk,
+                media,
+                phone::folders(&talk),
+            )));
+            all.push(Arc::new(guard::Watching(guard::Rooms::new(
+                &talk,
+                media,
+                inner.state_tx.subscribe(),
+                phone::folders(&talk),
+                media.models(),
+            ))));
+            all.push(Arc::new(shoot::Shoot::new(
+                &talk,
+                phone::folders(&talk),
+                media.models(),
+            )));
+            all.push(Arc::new(sound::HearFirst::new(&talk, media.microphone())));
+        }
+        inner.features.set(all);
+
         spawn_hub_event_loop(Arc::clone(&inner), hub_rx);
         spawn_role_tick_loop(Arc::clone(&inner));
+        spawn_media_loops(&inner, to_media_rx, from_media_rx);
         if is_computer && cfg.announce {
             spawn_front_app_loop(Arc::clone(&inner));
         }
@@ -233,6 +548,11 @@ impl Session {
     /// Returns a reference to this session's [`DeckRunner`].
     pub fn deck_runner(&self) -> &Arc<DeckRunner> {
         &self.inner.deck_runner
+    }
+
+    /// The camera, microphone and sound of this computer.
+    pub fn media(&self) -> Option<&Arc<MediaHost>> {
+        self.inner.media.as_ref()
     }
 
     /// Returns a snapshot of the current [`CoreState`].
@@ -347,6 +667,8 @@ impl Session {
                 on_local_paired(&self.inner, &peer_id);
                 Ok(())
             }
+            // Phones look for computers, not the other way round.
+            Command::Seen { .. } => Ok(()),
             Command::UseDevice { id } => {
                 if self.inner.hub.trust_store().get(&id).is_none() {
                     return Err(AppFailure::of(FailureCode::NotFound));
@@ -419,6 +741,10 @@ impl Session {
             } => {
                 let actions = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if !guard.connected.contains(&phone_id) {
+                        // Nobody would hear it, and it would look like starting for ever.
+                        return Err(AppFailure::of(FailureCode::LinkLost));
+                    }
                     let actions = guard.roles.start(&phone_id, role, settings, Instant::now());
                     guard.core.roles = guard.roles.snapshot();
                     broadcast_core(&self.inner, &guard.core);
@@ -581,9 +907,9 @@ impl Session {
                     let mut actions = Vec::new();
                     if let Some(peer_id) = target {
                         let now = Instant::now();
-                        for pr in preset.roles {
-                            actions.extend(guard.roles.start(&peer_id, pr.role, pr.settings, now));
-                        }
+                        actions = guard
+                            .roles
+                            .start_preset(&peer_id, &preset.roles, false, now);
                     }
                     guard.core.running_preset = Some(id);
                     guard.core.roles = guard.roles.snapshot();
@@ -597,7 +923,7 @@ impl Session {
                 release_input(&self.inner);
                 let actions = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
-                    let actions = guard.roles.stop_all();
+                    let actions = guard.roles.stop_preset();
                     guard.core.running_preset = None;
                     guard.core.roles = guard.roles.snapshot();
                     broadcast_core(&self.inner, &guard.core);
@@ -607,32 +933,22 @@ impl Session {
                 Ok(())
             }
             Command::RunSetup { id } => {
-                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
-                    return Err(AppFailure::of(FailureCode::NotFound));
-                };
-                let res = setup.run().map_err(AppFailure::from);
-                refresh_setup_items(&self.inner);
-                res
+                let done = self.do_setup(id.clone(), |s| s.run()).await;
+                if done.is_ok() {
+                    self.watch_setup(id);
+                }
+                done
             }
-            Command::UndoSetup { id } => {
-                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
-                    return Err(AppFailure::of(FailureCode::NotFound));
-                };
-                let res = setup.undo().map_err(AppFailure::from);
-                refresh_setup_items(&self.inner);
-                res
-            }
-            Command::TestSetup { id } => {
-                let Some(setup) = self.inner.setups.iter().find(|s| s.id() == id) else {
-                    return Err(AppFailure::of(FailureCode::NotFound));
-                };
-                let res = setup.test().map_err(AppFailure::from);
-                refresh_setup_items(&self.inner);
-                res
-            }
+            Command::UndoSetup { id } => self.do_setup(id, |s| s.undo()).await,
+            Command::TestSetup { id } => self.do_setup(id, |s| s.test()).await,
             Command::SetVolume { v } => {
                 let clamped = v.clamp(0.0, 1.0);
-                let _ = self.inner.deck_runner.host().set_volume(clamped);
+                let runner = Arc::clone(&self.inner.deck_runner);
+                tokio::task::spawn_blocking(move || {
+                    if let Err(e) = runner.host().set_volume(clamped) {
+                        log::warn!("volume: {e}");
+                    }
+                });
                 let (info, peers) = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     let info = guard
@@ -659,13 +975,26 @@ impl Session {
                 let merged = {
                     let mut guard = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
                     for (k, v) in map {
-                        guard.settings.insert(k, v);
+                        guard.core.settings.insert(k, v);
                     }
-                    guard.settings.clone()
+                    self.inner.state_tx.send_replace(guard.core.clone());
+                    guard.core.settings.clone()
                 };
+                follow_settings(&merged);
                 write_json_atomic(&self.inner.dir, SETTINGS_FILE, &merged)
                     .map_err(AppFailure::from)?;
                 Ok(())
+            }
+            Command::Tell { to, topic, v } => {
+                if !to.is_empty() {
+                    self.inner.hub.send(&to, Message::Tell { topic, v });
+                    return Ok(());
+                }
+                if self.inner.features.on_tell(&to, &topic, v) {
+                    Ok(())
+                } else {
+                    Err(AppFailure::of(FailureCode::NotSupported))
+                }
             }
             Command::Quit => {
                 self.shutdown_gracefully();
@@ -676,6 +1005,46 @@ impl Session {
                 Ok(())
             }
         }
+    }
+
+    /// Setups ask for passwords and download things, so they get a thread.
+    async fn do_setup(
+        &self,
+        id: String,
+        work: fn(&dyn Setup) -> Result<(), AppFailure>,
+    ) -> Result<(), AppFailure> {
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || {
+            let setup = inner
+                .setups
+                .iter()
+                .find(|s| s.id() == id)
+                .ok_or_else(|| AppFailure::of(FailureCode::NotFound))?;
+            let res = work(setup.as_ref());
+            refresh_setup_items(&inner);
+            res
+        })
+        .await
+        .unwrap_or_else(|_| Err(AppFailure::of(FailureCode::Refused)))
+    }
+
+    /// Some setups go on in the settings of the system, so the list looks again until it is done.
+    fn watch_setup(&self, id: String) {
+        let inner = Arc::downgrade(&self.inner);
+        tokio::task::spawn_blocking(move || {
+            for _ in 0..60 {
+                let Some(inner) = inner.upgrade() else { return };
+                let ready = |s: &SetupItem| s.id == id && s.state == SetupState::Ok;
+                refresh_setup_items(&inner);
+                let guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.core.setup.iter().any(ready) || *inner.quit_tx.borrow() {
+                    return;
+                }
+                drop(guard);
+                drop(inner);
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
     }
 
     /// Gracefully stops roles, releases any held input, notifies connected peers with `Bye(Closing)`,
@@ -708,7 +1077,7 @@ impl Session {
             );
         }
 
-        let _ = self.inner.quit_tx.send(true);
+        self.inner.quit_tx.send_replace(true);
         stop_bg_tasks(&self.inner);
     }
 }
@@ -777,14 +1146,13 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
             clear_offer(inner);
         }
         HubEvent::Linked(dev_id) => {
-            let (actions, deck, computer) = {
+            let (actions, deck, computer, presets) = {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.connected.insert(dev_id.clone());
                 let mut actions = Vec::new();
-                if guard.roles.active_device().is_none() {
+                if guard.roles.active_device().is_none() && !peer_is_computer(inner, &dev_id) {
                     actions.extend(guard.roles.use_device(&dev_id));
                 }
-                actions.extend(guard.roles.on_link_restored(&dev_id, Instant::now()));
                 sync_devices_and_roles(inner, &mut guard);
                 broadcast_core(inner, &guard.core);
                 (
@@ -796,11 +1164,24 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
                         .is_computer()
                         .then(|| guard.core.deck.clone()),
                     guard.core.computer.clone(),
+                    guard.core.presets.clone(),
                 )
             };
             dispatch_actions(&inner.hub, actions);
+            let (weak, id) = (Arc::downgrade(inner), dev_id.clone());
+            tokio::spawn(async move {
+                // The phone takes its roles up again by itself. What it left is off.
+                tokio::time::sleep(Duration::from_secs(6)).await;
+                let Some(inner) = weak.upgrade() else { return };
+                let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                if guard.connected.contains(&id) && guard.roles.drop_paused(&id) {
+                    guard.core.roles = guard.roles.snapshot();
+                    broadcast_core(&inner, &guard.core);
+                }
+            });
             if let Some(deck) = deck {
                 inner.hub.send(&dev_id, Message::DeckState { deck });
+                inner.hub.send(&dev_id, Message::PresetsState { presets });
             }
             if let Some(info) = computer {
                 inner.hub.send(&dev_id, Message::Computer { info });
@@ -808,6 +1189,8 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
         }
         HubEvent::Lost(dev_id) => {
             release_input(inner);
+            let _ = inner.to_media.send(ToMedia::Lost(dev_id.clone()));
+            inner.features.on_gone(&dev_id);
             let actions = {
                 let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.connected.remove(&dev_id);
@@ -816,7 +1199,9 @@ fn handle_hub_event(inner: &Arc<SessionInner>, event: HubEvent) {
                 broadcast_core(inner, &guard.core);
 
                 // Kick or start a per-device Reconnector if this peer is still trusted and reachable.
-                if let Some(trusted) = inner.hub.trust_store().get(&dev_id) {
+                // Computers find each other again in another way.
+                let phone = !peer_is_computer(inner, &dev_id);
+                if let Some(trusted) = inner.hub.trust_store().get(&dev_id).filter(|_| phone) {
                     if !trusted.last_addresses.is_empty() {
                         if let Some(reconn) = guard.reconnectors.get(&dev_id) {
                             reconn.kick();
@@ -906,6 +1291,10 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
         | Message::RtcAnswer { .. }
         | Message::RtcIce { .. }
         | Message::RtcClose { .. }) => {
+            if inner.media.is_some() {
+                let _ = inner.to_media.send(ToMedia::Rtc(dev_id, msg));
+                return;
+            }
             let _ = inner.event_tx.send(CoreEvent::RtcSignal {
                 device_id: dev_id,
                 msg,
@@ -913,6 +1302,15 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
         }
         Message::Ring => {
             let _ = inner.event_tx.send(CoreEvent::RingRequest { from: dev_id });
+        }
+        Message::Tell { topic, v } => {
+            if !inner.features.on_tell(&dev_id, &topic, v.clone()) {
+                let _ = inner.event_tx.send(CoreEvent::Told {
+                    from: dev_id,
+                    topic,
+                    v,
+                });
+            }
         }
         Message::Toast { code } => {
             let _ = inner.event_tx.send(CoreEvent::Toast {
@@ -924,20 +1322,26 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             battery,
             charging,
             hot,
+            cable,
         } => {
             let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(dev) = guard.core.devices.iter_mut().find(|d| d.id == dev_id) {
                 dev.battery = battery;
                 dev.charging = charging;
                 dev.hot = hot;
+                dev.via = Some(if cable { "USB" } else { "Wi-Fi" }.to_owned());
                 broadcast_core(inner, &guard.core);
             }
         }
+        // It tells about itself, and this computer knows itself best.
+        Message::Computer { .. } if is_computer(inner) => {}
         Message::Computer { info } => {
             let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
             guard.core.computer = Some(info);
             broadcast_core(inner, &guard.core);
         }
+        // A computer keeps its own deck. A phone may ask for changes, but not replace it.
+        Message::DeckState { .. } if is_computer(inner) => {}
         Message::DeckState { deck } => {
             if let Err(err) = write_json_atomic(&inner.dir, DECK_FILE, &deck) {
                 log::warn!("failed to persist deck.json: {err}");
@@ -1004,13 +1408,22 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
                 }
             });
         }
+        Message::PresetsState { .. } if is_computer(inner) => {}
         Message::PresetsState { presets } | Message::PresetsPut { presets } => {
             if let Err(err) = write_json_atomic(&inner.dir, PRESETS_FILE, &presets) {
                 log::warn!("failed to persist presets.json: {err}");
             }
-            let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.core.presets = presets;
-            broadcast_core(inner, &guard.core);
+            let peers = {
+                let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.core.presets = presets.clone();
+                broadcast_core(inner, &guard.core);
+                guard.connected.iter().cloned().collect::<Vec<_>>()
+            };
+            // Every phone has the same ones.
+            for peer in peers {
+                let presets = presets.clone();
+                inner.hub.send(&peer, Message::PresetsState { presets });
+            }
         }
         Message::PresetStart { id } => {
             let actions = {
@@ -1054,11 +1467,12 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
                     }
                     inner.hub.trust_store().remove(&dev_id);
                     guard.connected.remove(&dev_id);
-                    let _ = guard.roles.on_link_lost(&dev_id);
+                    let _ = guard.roles.forget(&dev_id);
                 }
+                // The phone chose to leave, so nothing waits for it.
                 ByeReason::Switched | ByeReason::Closing => {
                     guard.connected.remove(&dev_id);
-                    let _ = guard.roles.on_link_lost(&dev_id);
+                    let _ = guard.roles.forget(&dev_id);
                 }
             }
             sync_devices_and_roles(inner, &mut guard);
@@ -1068,6 +1482,43 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
             if peer_has_input_role(inner, &dev_id) {
                 let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
                 sink.move_by(dx as f32, dy as f32);
+            }
+        }
+        Message::InPoint { x, y, on } => {
+            if peer_has_input_role(inner, &dev_id) {
+                if let Some(p) = place_of(inner, &dev_id, &on) {
+                    let (x, y) = p.at(x, y);
+                    let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                    sink.move_to(x, y);
+                }
+            }
+        }
+        Message::InPen {
+            x,
+            y,
+            p,
+            tx,
+            ty,
+            e,
+            d,
+            n,
+            on,
+        } => {
+            if peer_has_input_role(inner, &dev_id) {
+                if let Some(at) = place_of(inner, &dev_id, &on) {
+                    let (x, y) = at.at(x, y);
+                    let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
+                    sink.pen(Pen {
+                        x,
+                        y,
+                        pressure: p.clamp(0.0, 1.0),
+                        tilt_x: tx.clamp(-90.0, 90.0),
+                        tilt_y: ty.clamp(-90.0, 90.0),
+                        eraser: e,
+                        down: d,
+                        near: n,
+                    });
+                }
             }
         }
         Message::InScroll { dx, dy } => {
@@ -1120,6 +1571,7 @@ fn handle_peer_message(inner: &Arc<SessionInner>, dev_id: DeviceId, msg: Message
         Message::Hello { .. }
         | Message::Ping { .. }
         | Message::Pong { .. }
+        | Message::Sound { .. }
         | Message::Unknown { .. } => {}
     }
 }
@@ -1198,7 +1650,7 @@ fn stop_bg_tasks(inner: &SessionInner) {
 fn on_local_paired(inner: &Arc<SessionInner>, peer_id: &DeviceId) {
     let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
     guard.connected.insert(peer_id.clone());
-    if guard.roles.active_device().is_none() {
+    if guard.roles.active_device().is_none() && !peer_is_computer(inner, peer_id) {
         let _ = guard.roles.use_device(peer_id);
     }
     sync_devices_and_roles(inner, &mut guard);
@@ -1254,7 +1706,7 @@ fn devices_from_trust(
                 } else {
                     None
                 },
-                can: prev.map(|p| p.can.clone()).unwrap_or_default(),
+                can: hub.can_of(&t.id),
                 last_seen: t.last_seen,
             }
         })
@@ -1267,17 +1719,88 @@ fn active_connected_peer(st: &SessionState) -> Option<DeviceId> {
             return Some(active.clone());
         }
     }
-    st.connected.iter().next().cloned()
+    // Another computer is no phone.
+    st.core
+        .devices
+        .iter()
+        .find(|d| {
+            st.connected.contains(&d.id) && !(st.core.me.kind.is_computer() && d.kind.is_computer())
+        })
+        .map(|d| d.id.clone())
+}
+
+fn spawn_media_loops(
+    inner: &Arc<SessionInner>,
+    mut to: mpsc::UnboundedReceiver<ToMedia>,
+    mut from: mpsc::UnboundedReceiver<FromMedia>,
+) {
+    let Some(media) = inner.media.clone() else {
+        return;
+    };
+    let going = tokio::spawn(async move {
+        while let Some(m) = to.recv().await {
+            match m {
+                ToMedia::Roles(r) => media.sync(&r),
+                ToMedia::Rtc(id, m) => media.on_rtc(&id, m),
+                ToMedia::Lost(id) => media.on_lost(&id),
+            }
+        }
+    });
+    let weak = Arc::downgrade(inner);
+    let coming = tokio::spawn(async move {
+        while let Some(m) = from.recv().await {
+            let Some(inner) = weak.upgrade() else { return };
+            match m {
+                FromMedia::Send(id, m) => inner.hub.send(&id, m),
+                FromMedia::Notice(text) => {
+                    let _ = inner.event_tx.send(CoreEvent::Toast {
+                        code: "notice".to_owned(),
+                        message: Some(text),
+                    });
+                }
+                FromMedia::Note(id, role, by, problem) => {
+                    let actions = change_roles(&inner, |r| r.note(&id, role, by, problem));
+                    dispatch_actions(&inner.hub, actions);
+                }
+                FromMedia::Change(id, role, settings) => {
+                    let actions = change_roles(&inner, |r| r.change(&id, role, settings));
+                    dispatch_actions(&inner.hub, actions);
+                }
+            }
+        }
+    });
+    inner
+        .bg_tasks
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .extend([going, coming]);
+}
+
+fn change_roles(
+    inner: &SessionInner,
+    f: impl FnOnce(&mut RoleManager) -> Vec<RoleAction>,
+) -> Vec<RoleAction> {
+    let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+    let actions = f(&mut guard.roles);
+    let now = guard.roles.snapshot();
+    if guard.core.roles != now {
+        guard.core.roles = now;
+        broadcast_core(inner, &guard.core);
+    }
+    actions
 }
 
 fn broadcast_core(inner: &SessionInner, core: &CoreState) {
-    let _ = inner.state_tx.send(core.clone());
+    let _ = inner.to_media.send(ToMedia::Roles(core.roles.clone()));
+    inner.state_tx.send_replace(core.clone());
 }
 
 fn is_input_message(msg: &Message) -> bool {
     matches!(
         msg,
         Message::InMove { .. }
+            | Message::InPoint { .. }
+            | Message::InPen { .. }
             | Message::InScroll { .. }
             | Message::InZoom { .. }
             | Message::InButton { .. }
@@ -1288,6 +1811,11 @@ fn is_input_message(msg: &Message) -> bool {
     )
 }
 
+/// Where a point of a phone's picture is on this computer.
+fn place_of(inner: &SessionInner, id: &DeviceId, on: &str) -> Option<Place> {
+    inner.media.as_ref()?.place(id, on)
+}
+
 fn release_input(inner: &SessionInner) {
     let mut sink = inner.input.lock().unwrap_or_else(|e| e.into_inner());
     sink.release_all();
@@ -1296,6 +1824,9 @@ fn release_input(inner: &SessionInner) {
 fn refresh_setup_items(inner: &SessionInner) {
     let items: Vec<SetupItem> = inner.setups.iter().map(|s| s.to_item()).collect();
     let mut guard = inner.state.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.core.setup == items {
+        return;
+    }
     guard.core.setup = items;
     broadcast_core(inner, &guard.core);
 }
@@ -1355,6 +1886,25 @@ fn spawn_front_app_loop(inner: Arc<SessionInner>) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(handle);
+}
+
+fn follow_settings(all: &JsonMap) {
+    let keys = all.get("gamepad_keys").and_then(serde_json::Value::as_bool);
+    crate::gamepad::AS_KEYS.store(keys.unwrap_or(false), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Two computers: they share a keyboard, but neither is a phone of the other.
+fn peer_is_computer(inner: &SessionInner, id: &DeviceId) -> bool {
+    is_computer(inner)
+        && inner
+            .hub
+            .trust_store()
+            .get(id)
+            .is_some_and(|t| t.kind.is_computer())
+}
+
+fn is_computer(inner: &SessionInner) -> bool {
+    inner.hub.identity().me().kind.is_computer()
 }
 
 /// Loads a JSON file from `dir`, moving corrupt files to `<name>.broken` and returning `Default`.

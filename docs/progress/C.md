@@ -1,5 +1,7 @@
 # Progress: Group C (control)
 
+What was built in this part, and what the next person must know.
+
 ## C1: Pointer and keys on three systems
 - Implemented `rust/engine/src/input/{mod,keymap,windows,macos,linux}.rs` (`InputSink`, `PixelCarry`, `RecordingInput`, `SharedInput`, complete USB HID Usage Page 0x07 -> Windows VK+scan / macOS CGKeyCode / Linux evdev mapping table, Windows `SendInput` 1/120 wheel, macOS `CGEvent` drag & double/triple-click state, Linux `/dev/uinput` `evdev` with `REL_WHEEL_HI_RES`).
 - Wired role-gated `in.*` injection and automatic `release_all()` on link loss, role stop, `StopAll`, `Bye`, and shutdown in `rust/engine/src/session.rs`.

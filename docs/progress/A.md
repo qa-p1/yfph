@@ -1,5 +1,7 @@
 # Group A: Sound
 
+What was built in this part, and what the next person must know.
+
 ## A1: Voice changer
 - **Files:** `rust/engine/src/media/voicefx.rs`, `assets/voices.json`, `lib/phone/voice/voice_screen.dart`
 - **Summary:** Implemented pure-Rust WSOLA phase-locked pitch shifter (`-12..+12` semitones, 16 ms added latency), independent formant size scaling, echo, soft-clip grit, ring modulation, band-pass filter, note snap, 5 ms click-free voice switching, byte-identical `"Me"` bypass, 12 built-in voices in `assets/voices.json`, and `VoiceScreen` (`Voice-dark.png`) with `YfTide`, live `YfMeter`, 12 voice tiles, sliders, 4s preview, and up to 30 custom saved voices.

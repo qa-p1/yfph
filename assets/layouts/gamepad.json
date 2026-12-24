@@ -2,15 +2,16 @@
   "id": "gamepad",
   "name": "Gamepad",
   "parts": [
-    { "kind": "trigger", "x": 0.02, "y": 0.04, "w": 0.15, "h": 0.16, "args": { "label": "LT" } },
-    { "kind": "bumper", "x": 0.02, "y": 0.23, "w": 0.15, "h": 0.16, "args": { "label": "LB" } },
-    { "kind": "trigger", "x": 0.83, "y": 0.04, "w": 0.15, "h": 0.16, "args": { "label": "RT" } },
-    { "kind": "bumper", "x": 0.83, "y": 0.23, "w": 0.15, "h": 0.16, "args": { "label": "RB" } },
-    { "kind": "button", "x": 0.34, "y": 0.22, "w": 0.14, "h": 0.16, "args": { "label": "Select" } },
-    { "kind": "button", "x": 0.52, "y": 0.22, "w": 0.14, "h": 0.16, "args": { "label": "Start" } },
-    { "kind": "stick", "x": 0.03, "y": 0.46, "w": 0.22, "h": 0.44, "args": { "side": "left" } },
-    { "kind": "dpad", "x": 0.28, "y": 0.50, "w": 0.20, "h": 0.40 },
-    { "kind": "stick", "x": 0.52, "y": 0.52, "w": 0.20, "h": 0.40, "args": { "side": "right" } },
-    { "kind": "face", "x": 0.75, "y": 0.45, "w": 0.23, "h": 0.46 }
+    {"kind": "button", "x": 0.026, "y": 0.046, "w": 0.133, "h": 0.13, "args": {"label": "LT", "do": "lt"}},
+    {"kind": "button", "x": 0.026, "y": 0.2, "w": 0.133, "h": 0.13, "args": {"label": "LB", "do": "lb"}},
+    {"kind": "button", "x": 0.841, "y": 0.046, "w": 0.133, "h": 0.13, "args": {"label": "RT", "do": "rt"}},
+    {"kind": "button", "x": 0.841, "y": 0.2, "w": 0.133, "h": 0.13, "args": {"label": "RB", "do": "rb"}},
+    {"kind": "button", "x": 0.375, "y": 0.255, "w": 0.12, "h": 0.13, "args": {"label": "Select", "do": "back", "icon": "copy"}},
+    {"kind": "button", "x": 0.505, "y": 0.255, "w": 0.12, "h": 0.13, "args": {"label": "Start", "do": "start", "icon": "list"}},
+    {"kind": "chips", "x": 0.325, "y": 0.405, "w": 0.35, "h": 0.12},
+    {"kind": "stick", "x": 0.047, "y": 0.383, "w": 0.178, "h": 0.42, "args": {"do": "left"}},
+    {"kind": "dpad", "x": 0.262, "y": 0.55, "w": 0.17, "h": 0.37},
+    {"kind": "stick", "x": 0.55, "y": 0.57, "w": 0.155, "h": 0.35, "args": {"do": "right"}},
+    {"kind": "face", "x": 0.73, "y": 0.36, "w": 0.236, "h": 0.51}
   ]
 }

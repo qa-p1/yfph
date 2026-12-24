@@ -10,9 +10,37 @@ abstract interface class RoleDriver {
   Future<void> stop();
 }
 
+/// Roles that cannot do anything without the phone's own hardware.
+const _needsDriver = {
+  RoleId.camera,
+  RoleId.mic,
+  RoleId.pcSound,
+  RoleId.phoneSound,
+  RoleId.phoneScreen,
+  RoleId.gamepad,
+  RoleId.scan,
+  RoleId.watch,
+  RoleId.dictate,
+  RoleId.access,
+  RoleId.avatar,
+};
+
+/// Roles that Android and iPhone only let an app start while it is on the screen.
+const _needsForeground = {
+  RoleId.camera,
+  RoleId.scan,
+  RoleId.watch,
+  RoleId.mic,
+  RoleId.dictate,
+  RoleId.access,
+  RoleId.avatar,
+  RoleId.phoneSound,
+  RoleId.phoneScreen,
+};
+
 /// Manages local [RoleDriver] lifecycles with L5 state-machine guarantees:
-/// `off -> starting -> on | paused | failed | off`, 10-second start timeout,
-/// stop-during-starting cancels cleanly into `off`, link loss pauses and reconnect restores.
+/// `off -> starting -> on | paused | failed | off`, 10-second start timeout, and stop during
+/// starting ends in `off`. The phone's Rust core decides when roles pause and come back.
 class RoleDriverHost {
   RoleDriverHost({
     this.startTimeout = const Duration(seconds: 10),
@@ -24,14 +52,15 @@ class RoleDriverHost {
 
   final Duration startTimeout;
   final void Function(RoleId role, RoleStatus status)? onStateChange;
-  final bool Function()? isAppForeground;
+
+  /// Both are set by whoever knows the screen of the phone.
+  bool Function()? isAppForeground;
   final DeviceKind deviceKind;
-  final Future<void> Function(RoleId role)? onAndroidBackgroundPrompt;
+  Future<void> Function(RoleId role)? onAndroidBackgroundPrompt;
 
   final Map<RoleId, RoleDriver> _drivers = {};
   final Map<RoleId, RoleStatus> _statuses = {};
   final Map<RoleId, int> _generations = {};
-  final Map<RoleId, Map<String, Object?>> _pausedSettings = {};
 
   void addDriver(RoleDriver driver) {
     _drivers[driver.role] = driver;
@@ -56,7 +85,7 @@ class RoleDriverHost {
     bool fromRemote = false,
   }) async {
     if (fromRemote &&
-        (role == RoleId.camera || role == RoleId.mic) &&
+        _needsForeground.contains(role) &&
         isAppForeground != null &&
         !isAppForeground!()) {
       if (deviceKind == DeviceKind.ios) {
@@ -70,8 +99,11 @@ class RoleDriverHost {
       }
       if (deviceKind == DeviceKind.android) {
         await onAndroidBackgroundPrompt?.call(role);
-        final paused = RoleStatus(run: RoleRun.paused, settings: settings);
-        _pausedSettings[role] = Map<String, Object?>.of(settings);
+        final paused = RoleStatus(
+          run: RoleRun.paused,
+          settings: settings,
+          problem: const AppFailure(FailureCode.inUse, 'Open yfph on your phone to go on'),
+        );
         _set(role, paused);
         return paused;
       }
@@ -79,15 +111,20 @@ class RoleDriverHost {
 
     final gen = (_generations[role] ?? 0) + 1;
     _generations[role] = gen;
-    _pausedSettings.remove(role);
     _set(role, RoleStatus(run: RoleRun.starting, settings: settings));
 
     final driver = _drivers[role];
     if (driver == null) {
-      if (_generations[role] != gen) return statusOf(role);
-      final on = RoleStatus(run: RoleRun.on, settings: settings);
-      _set(role, on);
-      return on;
+      // Roles like the touchpad only send touches and need nothing. The others say so.
+      final status = _needsDriver.contains(role)
+          ? RoleStatus(
+              run: RoleRun.failed,
+              settings: settings,
+              problem: AppFailure.fromCode(FailureCode.notSupported),
+            )
+          : RoleStatus(run: RoleRun.on, settings: settings);
+      _set(role, status);
+      return status;
     }
 
     try {
@@ -156,7 +193,6 @@ class RoleDriverHost {
 
   Future<void> stop(RoleId role) async {
     _generations[role] = (_generations[role] ?? 0) + 1;
-    _pausedSettings.remove(role);
     final driver = _drivers[role];
     if (driver != null) {
       try {
@@ -173,32 +209,6 @@ class RoleDriverHost {
     ];
     for (final role in active) {
       await stop(role);
-    }
-  }
-
-  /// Called when the link drops: active roles pause and remember their settings for reconnect.
-  Future<void> onLinkLost() async {
-    for (final e in _statuses.entries.toList()) {
-      if (e.value.run == RoleRun.on || e.value.run == RoleRun.starting) {
-        _generations[e.key] = (_generations[e.key] ?? 0) + 1;
-        _pausedSettings[e.key] = Map<String, Object?>.of(e.value.settings);
-        final driver = _drivers[e.key];
-        if (driver != null) {
-          try {
-            await driver.stop();
-          } catch (_) {}
-        }
-        _set(e.key, e.value.copyWith(run: RoleRun.paused));
-      }
-    }
-  }
-
-  /// Called when the link returns: restarts all previously paused roles.
-  Future<void> onLinkRestored() async {
-    final toResume = Map<RoleId, Map<String, Object?>>.of(_pausedSettings);
-    _pausedSettings.clear();
-    for (final e in toResume.entries) {
-      await start(e.key, e.value);
     }
   }
 }

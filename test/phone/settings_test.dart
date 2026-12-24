@@ -8,6 +8,7 @@ import 'package:yfph/core/backup.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/phone/settings/settings_screen.dart';
+import 'package:yfph/ui/parts.dart';
 
 import '../support/pump.dart';
 import '../support/shots.dart';
@@ -72,7 +73,7 @@ void main() {
     await t.ensureVisible(find.text('Help and fixes'));
     await t.tap(find.text('Help and fixes'));
     await t.pumpAndSettle();
-    expect(find.text('Run setup check'), findsWidgets);
+    expect(find.text('Fix it for me'), findsWidgets);
   });
 
   testWidgets('S10 Settings generates light and dark shots', (t) async {

@@ -1,6 +1,7 @@
 //! Virtual gamepad support (G1): Windows ViGEmBus, Linux `uinput`, and macOS/universal keymap fallback.
 
 pub mod keys;
+#[cfg(target_os = "linux")]
 pub mod linux;
 pub mod windows;
 
@@ -123,10 +124,22 @@ pub fn apply_radial_dead_zone(x: i16, y: i16, dead_zone: f32) -> (i16, i16) {
     (ox, oy)
 }
 
+/// Set when the person wants keys instead of a controller, for games that know no gamepads.
+pub static AS_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Virtual gamepad output sink.
 pub trait Pad: Send {
     fn set(&mut self, s: &PadState);
     fn rumble(&self) -> watch::Receiver<(u8, u8)>;
+}
+
+impl Pad for Box<dyn Pad> {
+    fn set(&mut self, s: &PadState) {
+        (**self).set(s);
+    }
+    fn rumble(&self) -> watch::Receiver<(u8, u8)> {
+        (**self).rumble()
+    }
 }
 
 /// Unordered-packet session wrapper that drops late packets, applies the 8% dead zone,

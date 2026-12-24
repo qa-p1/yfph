@@ -1,38 +1,37 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart' hide TextInput;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
-import 'package:yfph/core/type_sync.dart';
+import 'package:yfph/core/shortcuts.dart';
 import 'package:yfph/ui/parts.dart';
 
-/// Full-featured remote keyboard screen (`Keyboard.png`, always dark).
-class KeyboardScreen extends ConsumerWidget {
+/// Types on the computer, or on the Bluetooth device in use (`Keyboard.png`, always dark).
+class KeyboardScreen extends StatelessWidget {
   const KeyboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Theme(
-      data: yfTheme(YfBrand.yfph.dark),
-      child: YfPage(
-        title: 'Keyboard',
-        actions: [
-          YfIconButton(
-            icon: Ph.cursorClick,
-            label: 'Open touchpad',
-            onTap: () => context.push('/touchpad'),
-          ),
-        ],
-        children: const [KeyboardBody()],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Theme(
+    data: yfTheme(YfBrand.yfph.dark),
+    child: YfPage(
+      title: 'Keyboard',
+      actions: [
+        YfIconButton(
+          icon: Ph.cursorClick,
+          label: 'Open touchpad',
+          onTap: () => context.push('/touchpad'),
+        ),
+      ],
+      children: const [KeyboardBody()],
+    ),
+  );
 }
 
-/// Reusable keyboard body (used standalone in [KeyboardScreen] and beside touchpad on tablets).
+/// The keyboard without its page, also beside the touchpad on tablets.
 class KeyboardBody extends ConsumerStatefulWidget {
   const KeyboardBody({super.key});
 
@@ -41,454 +40,368 @@ class KeyboardBody extends ConsumerStatefulWidget {
 }
 
 class _KeyboardBodyState extends ConsumerState<KeyboardBody> {
-  final _sync = const TypeSync();
-  late final TextEditingController _controller;
-  String _lastSynced = 'Meet at the usual place at 6';
-  String _shortcutSet = 'photo';
-  String _padMode = 'letters';
-  bool _ctrl = false;
-  bool _alt = false;
-  bool _win = false;
-  bool _shift = false;
-  Timer? _repeatDelay;
-  Timer? _repeatTicker;
+  late final CoreApi _core = ref.read(coreProvider);
+  late final _live = LiveTyping(_core);
+  final _focus = FocusNode();
+  String _pad = 'letters';
 
-  static const _shortcutSets = <String, List<(String, IconData, List<int>)>>{
-    'photo': [
-      ('Undo', Ph.arrowUUpLeft, [0xE0, 0x1D]),
-      ('Brush', Ph.paintBrush, [0x05]),
-      ('Select', Ph.selection, [0x10]),
-      ('Layer', Ph.stack, [0xE0, 0xE1, 0x11]),
-      ('Zoom', Ph.magnifyingGlassPlus, [0x1D]),
-      ('Eraser', Ph.eraser, [0x08]),
-      ('Colour', Ph.eyedropper, [0x0C]),
-      ('Save', Ph.floppyDisk, [0xE0, 0x16]),
-    ],
-    'browser': [
-      ('New tab', Ph.plus, [0xE0, 0x17]),
-      ('Close', Ph.x, [0xE0, 0x1A]),
-      ('Reload', Ph.arrowClockwise, [0xE0, 0x15]),
-      ('Find', Ph.magnifyingGlass, [0xE0, 0x09]),
-      ('Back', Ph.arrowLeft, [0xE2, 0x50]),
-      ('Forward', Ph.arrowRight, [0xE2, 0x4F]),
-      ('URL', Ph.globe, [0xE0, 0x0F]),
-      ('Reopen', Ph.arrowUUpLeft, [0xE0, 0xE1, 0x17]),
-    ],
-    'code': [
-      ('Palette', Ph.terminal, [0xE0, 0xE1, 0x13]),
-      ('Find', Ph.magnifyingGlass, [0xE0, 0x09]),
-      ('Format', Ph.magicWand, [0xE1, 0xE2, 0x09]),
-      ('Comment', Ph.code, [0xE0, 0x38]),
-      ('Undo', Ph.arrowUUpLeft, [0xE0, 0x1D]),
-      ('Save', Ph.floppyDisk, [0xE0, 0x16]),
-      ('Build', Ph.hammer, [0xE0, 0xE1, 0x05]),
-      ('Term', Ph.terminalWindow, [0xE0, 0x35]),
-    ],
-  };
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: _lastSynced);
-  }
+  /// Null follows the program in front.
+  String? _set;
 
   @override
   void dispose() {
-    _stopRepeat();
-    _controller.dispose();
+    _focus.dispose();
+    _live.dispose();
     super.dispose();
   }
 
-  void _stopRepeat() {
-    _repeatDelay?.cancel();
-    _repeatTicker?.cancel();
-    _repeatDelay = null;
-    _repeatTicker = null;
-  }
-
-  void _onTextChanged(CoreApi core, String value) {
-    final diff = _sync.change(_lastSynced, value);
-    _lastSynced = value;
-    if (diff != null) {
-      core.input(TextInput(diff.text, back: diff.back));
-    }
-  }
-
-  void _sendKeyTap(CoreApi core, int hid) {
-    final mods = <int>[if (_ctrl) 0xE0, if (_shift) 0xE1, if (_alt) 0xE2, if (_win) 0xE3];
-    if (mods.isNotEmpty) {
-      core.input(ComboInput([...mods, hid]));
-      setState(() {
-        _ctrl = false;
-        _shift = false;
-        _alt = false;
-        _win = false;
-      });
-    } else {
-      core.input(KeyInput(hid, down: true));
-      core.input(KeyInput(hid, down: false));
-    }
-  }
-
-  void _startRepeatingKey(CoreApi core, VoidCallback action) {
-    _stopRepeat();
-    action();
-    // Spec S6: keys repeat after 400 ms, at 25 a second (40 ms period).
-    _repeatDelay = Timer(const Duration(milliseconds: 400), () {
-      _repeatTicker = Timer.periodic(const Duration(milliseconds: 40), (_) => action());
-    });
-  }
-
-  void _typeChar(CoreApi core, String ch) {
-    final out = _shift ? ch.toUpperCase() : ch;
-    if (_ctrl || _alt || _win) {
-      final hid = _letterHid(ch);
-      if (hid != null) {
-        _sendKeyTap(core, hid);
-        return;
-      }
-    }
-    final next = '${_controller.text}$out';
-    _controller.text = next;
-    _controller.selection = TextSelection.collapsed(offset: next.length);
-    _onTextChanged(core, next);
-    if (_shift) setState(() => _shift = false);
-  }
-
-  void _backspace(CoreApi core) {
-    final clusters = TypeSync.splitGraphemes(_controller.text);
-    if (clusters.isEmpty) {
-      core.input(const KeyInput(0x2A, down: true));
-      core.input(const KeyInput(0x2A, down: false));
-      return;
-    }
-    final next = clusters.sublist(0, clusters.length - 1).join();
-    _controller.text = next;
-    _controller.selection = TextSelection.collapsed(offset: next.length);
-    _onTextChanged(core, next);
-  }
-
-  static int? _letterHid(String ch) {
-    final lower = ch.toLowerCase();
-    if (lower.length != 1) return null;
-    final code = lower.codeUnitAt(0);
-    if (code >= 0x61 && code <= 0x7A) return 0x04 + (code - 0x61);
-    return null;
-  }
+  /// Sets that fit many programs, by the one they are taken from.
+  static const _sets = [
+    ('photoshop', 'Photo editor', Ph.image),
+    ('chrome', 'Browser', Ph.browser),
+    ('vscode', 'Code', Ph.code),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
     final p = context.yf;
-    final pcName =
-        state.devices.where((d) => d.kind.isComputer && d.active).firstOrNull?.name ?? 'Desk PC';
-    final shortcuts = _shortcutSets[_shortcutSet] ?? _shortcutSets['photo']!;
+    final to = ref.typesOn;
+    final live = ref.live;
+    final kind = live.devices.where((d) => d.kind.isComputer && d.active).firstOrNull?.kind;
+    final bluetooth = ref.watch(bluetoothProvider).inUse != null;
+    final book = ref.watch(shortcutBookProvider).value;
+    final front = bluetooth ? null : book?.inFront(live.computer);
+    final set = _set ?? (front == null ? 'all' : 'front');
+    final keys = switch (set) {
+      'front' => front?.on(kind),
+      'all' => null,
+      _ => book?.byId(set)?.on(kind),
+    };
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: YfSpace.blocks,
-      children: [
-        // Live text input box synced with TypeSync
-        YfCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: YfSpace.xs,
-            children: [
-              Text('Typing on $pcName', style: YfType.caption.copyWith(color: p.inkSoft)),
-              TextField(
-                key: const ValueKey('keyboard_text_field'),
-                controller: _controller,
-                style: YfType.heading.copyWith(color: p.ink),
-                onChanged: (v) => _onTextChanged(core, v),
-                decoration: const InputDecoration(
-                  filled: false,
-                  contentPadding: EdgeInsets.zero,
-                  border: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  hintText: 'Start typing...',
-                ),
-              ),
-            ],
-          ),
-        ),
-        YfSection('Shortcuts', note: 'Follow the open app'),
-        YfChips<String>(
-          scroll: true,
-          choices: const [
-            YfChoice('photo', 'Photo editor', icon: Ph.image),
-            YfChoice('browser', 'Browser', icon: Ph.browser),
-            YfChoice('code', 'Code', icon: Ph.code),
-          ],
-          value: _shortcutSet,
-          onChanged: (v) => setState(() => _shortcutSet = v),
-        ),
-        // 4x2 shortcut tiles
-        for (var row = 0; row < 2; row++)
-          Row(
-            spacing: YfSpace.s,
-            children: [
-              for (var col = 0; col < 4; col++)
-                Expanded(
-                  child: YfPress(
-                    onTap: () => core.input(ComboInput(shortcuts[row * 4 + col].$3)),
-                    radius: YfRadii.card,
-                    color: p.surface,
-                    label: shortcuts[row * 4 + col].$1,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: YfSpace.m,
-                        horizontal: YfSpace.xs,
-                      ),
-                      child: Column(
-                        spacing: YfSpace.xs,
-                        children: [
-                          Icon(shortcuts[row * 4 + col].$2, size: 20, color: p.accentText),
-                          Text(
-                            shortcuts[row * 4 + col].$1,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: YfType.caption.copyWith(color: p.ink),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        YfSegmented<String>(
-          values: const ['letters', 'numpad', 'media'],
-          labels: const ['Letters', 'Numpad', 'Media'],
-          value: _padMode,
-          onChanged: (v) => setState(() => _padMode = v),
-        ),
-        if (_padMode == 'letters') ...[
-          KeyRow(
-            keys: const [
-              KeyItem(id: 'esc', label: 'Esc', hidCode: 0x29),
-              KeyItem(id: 'tab', label: 'Tab', hidCode: 0x2B),
-              KeyItem(id: 'ctrl', label: 'Ctrl', hidCode: 0xE0),
-              KeyItem(id: 'alt', label: 'Alt', hidCode: 0xE2),
-              KeyItem(id: 'win', label: 'Win', hidCode: 0xE3),
-              KeyItem(id: 'del', label: 'Del', hidCode: 0x4C),
-            ],
-            active: {if (_ctrl) 'ctrl', if (_alt) 'alt', if (_win) 'win'},
-            onTap: (k) {
-              switch (k.id) {
-                case 'ctrl':
-                  setState(() => _ctrl = !_ctrl);
-                case 'alt':
-                  setState(() => _alt = !_alt);
-                case 'win':
-                  setState(() => _win = !_win);
-                default:
-                  if (k.hidCode != null) _sendKeyTap(core, k.hidCode!);
-              }
-            },
-          ),
-          _buildLetterRow(core, 'QWERTYUIOP'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: YfSpace.m),
-            child: _buildLetterRow(core, 'ASDFGHJKL'),
-          ),
-          Row(
-            spacing: YfSpace.xs,
-            children: [
-              _RepeatKey(
-                label: 'Shift',
-                icon: Ph.arrowFatUp,
-                active: _shift,
-                flex: 14,
-                onDown: () => setState(() => _shift = !_shift),
-                onUp: () {},
-              ),
-              for (final ch in 'ZXCVBNM'.split(''))
-                _RepeatKey(
-                  label: ch,
-                  onDown: () => _startRepeatingKey(core, () => _typeChar(core, ch.toLowerCase())),
-                  onUp: _stopRepeat,
-                ),
-              _RepeatKey(
-                label: 'Backspace',
-                icon: Ph.backspace,
-                flex: 14,
-                onDown: () => _startRepeatingKey(core, () => _backspace(core)),
-                onUp: _stopRepeat,
-              ),
-            ],
-          ),
-          Row(
-            spacing: YfSpace.xs,
-            children: [
-              _RepeatKey(
-                label: 'Space',
-                display: 'English',
-                flex: 50,
-                onDown: () => _startRepeatingKey(core, () => _typeChar(core, ' ')),
-                onUp: _stopRepeat,
-              ),
-              _RepeatKey(
-                label: 'Enter',
-                icon: Ph.keyReturn,
-                accent: true,
-                flex: 22,
-                onDown: () => _sendKeyTap(core, 0x28),
-                onUp: () {},
-              ),
-            ],
-          ),
-        ] else if (_padMode == 'numpad') ...[
-          for (final row in const [
-            ['7', '8', '9', '/'],
-            ['4', '5', '6', '*'],
-            ['1', '2', '3', '-'],
-            ['0', '.', '=', '+'],
-          ])
-            Row(
-              spacing: YfSpace.s,
+    return ListenableBuilder(
+      listenable: _live,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: YfSpace.blocks,
+        children: [
+          YfCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: YfSpace.xs,
               children: [
-                for (final key in row)
-                  Expanded(
-                    child: YfPress(
-                      onTap: () => _typeChar(core, key),
-                      radius: YfRadii.chip,
-                      color: p.surface,
-                      label: 'Numpad $key',
-                      child: SizedBox(
-                        height: 48,
-                        child: Center(
-                          child: Text(key, style: YfType.heading.copyWith(color: p.ink)),
-                        ),
-                      ),
-                    ),
+                Text(
+                  to == null ? 'Not connected' : 'Typing on $to',
+                  style: YfType.caption.copyWith(color: p.inkSoft),
+                ),
+                LiveField(
+                  live: _live,
+                  focusNode: _focus,
+                  hint: 'Tap for your own keyboard',
+                  style: YfType.heading.copyWith(color: p.ink),
+                  decoration: const InputDecoration(
+                    filled: false,
+                    contentPadding: EdgeInsets.zero,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                   ),
+                ),
               ],
             ),
-        ] else ...[
-          Row(
-            spacing: YfSpace.s,
-            children: [
-              Expanded(
-                child: YfQuietButton(
-                  label: 'Previous',
-                  icon: Ph.skipBack,
-                  onPage: true,
-                  onTap: () => core.input(const MediaInput(MediaKey.prev)),
-                ),
-              ),
-              Expanded(
-                child: YfPrimaryButton(
-                  label: 'Play / Pause',
-                  icon: Ph.playPause,
-                  onTap: () => core.input(const MediaInput(MediaKey.play)),
-                ),
-              ),
-              Expanded(
-                child: YfQuietButton(
-                  label: 'Next',
-                  icon: Ph.skipForward,
-                  onPage: true,
-                  onTap: () => core.input(const MediaInput(MediaKey.next)),
-                ),
-              ),
-            ],
           ),
-          Row(
-            spacing: YfSpace.s,
-            children: [
-              Expanded(
-                child: YfQuietButton(
-                  label: 'Mute',
-                  icon: Ph.speakerSlash,
-                  onPage: true,
-                  onTap: () => core.input(const MediaInput(MediaKey.mute)),
-                ),
-              ),
-              Expanded(
-                child: YfQuietButton(
-                  label: 'Quieter',
-                  icon: Ph.speakerLow,
-                  onPage: true,
-                  onTap: () => core.input(const MediaInput(MediaKey.down)),
-                ),
-              ),
-              Expanded(
-                child: YfQuietButton(
-                  label: 'Louder',
-                  icon: Ph.speakerHigh,
-                  onPage: true,
-                  onTap: () => core.input(const MediaInput(MediaKey.up)),
-                ),
-              ),
+          YfSection('Shortcuts', note: front == null ? null : 'Follow the open app'),
+          YfChips<String>(
+            scroll: true,
+            choices: [
+              if (front != null) YfChoice('front', front.name, icon: Ph.appWindow),
+              const YfChoice('all', 'Everywhere', icon: Ph.command),
+              for (final (id, name, icon) in _sets) YfChoice(id, name, icon: icon),
             ],
+            value: set,
+            onChanged: (v) => setState(() => _set = v == 'front' ? null : v),
           ),
+          ShortcutTiles(
+            keys: keys == null || keys.isEmpty ? everywhere(kind) : keys,
+            onTap: (codes) => _core.input(ComboInput(codes)),
+          ),
+          YfSegmented<String>(
+            values: const ['letters', 'keys', 'numpad', 'media'],
+            labels: const ['Letters', 'Keys', 'Numpad', 'Media'],
+            value: _pad,
+            onChanged: (v) => setState(() => _pad = v),
+          ),
+          ...switch (_pad) {
+            'keys' => _moreKeys(kind),
+            'numpad' => _numpad(),
+            'media' => _media(),
+            _ => _letters(kind),
+          },
+          if (bluetooth)
+            ValueListenableBuilder(
+              valueListenable: ref.read(bluetoothProvider.notifier).keyboard.notTyped,
+              builder: (context, missing, _) => missing.isEmpty
+                  ? const SizedBox.shrink()
+                  : Text(
+                      'Over Bluetooth only the letters of an English keyboard work. Left out: '
+                      '${missing.join(' ')}',
+                      style: YfType.caption.copyWith(color: p.warn),
+                    ),
+            ),
         ],
-      ],
+      ),
     );
   }
 
-  Widget _buildLetterRow(CoreApi core, String letters) {
-    return Row(
+  KeyRow _row(List<KeyItem> keys) => KeyRow(
+    keys: keys,
+    active: {for (final m in _live.mods) '$m'},
+    locked: {for (final m in _live.locked) '$m'},
+    onTap: (k) => k.hidCode == null ? _live.tapMod(int.parse(k.id)) : _live.key(k.hidCode!),
+    onLongPress: (k) => k.hidCode == null ? _live.lockMod(int.parse(k.id)) : _live.key(k.hidCode!),
+  );
+
+  List<Widget> _letters(DeviceKind? kind) {
+    final mac = kind == DeviceKind.macos;
+    final upper = _live.mods.contains(Hid.shift);
+    Widget letters(String row) => Row(
       spacing: YfSpace.xs,
       children: [
-        for (final ch in letters.split(''))
-          _RepeatKey(
-            label: ch,
-            onDown: () => _startRepeatingKey(core, () => _typeChar(core, ch.toLowerCase())),
-            onUp: _stopRepeat,
-          ),
+        for (final ch in row.split(''))
+          _Key(label: upper ? ch.toUpperCase() : ch, onTap: () => _live.type(ch)),
       ],
     );
+    return [
+      _row([
+        const KeyItem(id: 'esc', label: 'Esc', hidCode: Hid.escape),
+        const KeyItem(id: 'tab', label: 'Tab', hidCode: Hid.tab),
+        KeyItem(id: '${Hid.ctrl}', label: mac ? 'Control' : 'Ctrl'),
+        KeyItem(id: '${Hid.alt}', label: mac ? 'Option' : 'Alt'),
+        KeyItem(id: '${Hid.win}', label: mac ? 'Cmd' : 'Win'),
+        const KeyItem(id: 'del', label: 'Del', hidCode: Hid.delete),
+      ]),
+      letters('qwertyuiop'),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: YfSpace.m),
+        child: letters('asdfghjkl'),
+      ),
+      Row(
+        spacing: YfSpace.xs,
+        children: [
+          _Key(
+            label: _live.locked.contains(Hid.shift) ? 'Shift, locked' : 'Shift',
+            icon: Ph.arrowFatUp,
+            active: upper,
+            flex: 14,
+            repeats: false,
+            onTap: () => _live.tapMod(Hid.shift),
+            onHold: () => _live.lockMod(Hid.shift),
+          ),
+          for (final ch in 'zxcvbnm'.split(''))
+            _Key(label: upper ? ch.toUpperCase() : ch, onTap: () => _live.type(ch)),
+          _Key(label: 'Backspace', icon: Ph.backspace, flex: 14, onTap: _live.backspace),
+        ],
+      ),
+      Row(
+        spacing: YfSpace.xs,
+        children: [
+          _Key(
+            label: 'Your own keyboard, with emoji',
+            icon: Ph.smiley,
+            flex: 12,
+            repeats: false,
+            onTap: () {
+              // Asking again brings back a keyboard that was swiped away.
+              _focus.unfocus();
+              WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+            },
+          ),
+          _Key(
+            label: 'Dictate',
+            icon: Ph.microphone,
+            flex: 12,
+            repeats: false,
+            onTap: () => unawaited(context.push('/dictate')),
+          ),
+          _Key(label: 'Space', flex: 40, onTap: () => _live.type(' ')),
+          _Key(
+            label: 'Enter',
+            icon: Ph.keyReturn,
+            accent: true,
+            flex: 20,
+            onTap: () => _live.key(Hid.enter),
+          ),
+        ],
+      ),
+    ];
   }
+
+  List<Widget> _moreKeys(DeviceKind? kind) => [
+    for (final from in const [0, 4, 8])
+      _row([
+        for (var i = from; i < from + 4; i++)
+          KeyItem(id: 'f$i', label: 'F${i + 1}', hidCode: 0x3A + i),
+      ]),
+    _row(const [
+      KeyItem(id: 'home', label: 'Home', hidCode: 0x4A),
+      KeyItem(id: 'end', label: 'End', hidCode: 0x4D),
+      KeyItem(id: 'pgup', label: 'Page up', hidCode: 0x4B),
+      KeyItem(id: 'pgdn', label: 'Page down', hidCode: 0x4E),
+    ]),
+    _row(const [
+      KeyItem(id: 'left', label: 'Left', icon: Ph.arrowLeft, hidCode: Hid.left),
+      KeyItem(id: 'up', label: 'Up', icon: Ph.arrowUp, hidCode: Hid.up),
+      KeyItem(id: 'down', label: 'Down', icon: Ph.arrowDown, hidCode: Hid.down),
+      KeyItem(id: 'right', label: 'Right', icon: Ph.arrowRight, hidCode: Hid.right),
+    ]),
+    _row([
+      const KeyItem(id: 'ins', label: 'Insert', hidCode: 0x49),
+      const KeyItem(id: 'prt', label: 'Print', hidCode: 0x46),
+      const KeyItem(id: 'caps', label: 'Caps lock', hidCode: 0x39),
+      if (kind != DeviceKind.macos) const KeyItem(id: 'menu', label: 'Menu', hidCode: 0x65),
+    ]),
+  ];
+
+  List<Widget> _numpad() {
+    const rows = [
+      [('Num', 0x53), ('/', 0x54), ('*', 0x55), ('-', 0x56)],
+      [('7', 0x5F), ('8', 0x60), ('9', 0x61), ('+', 0x57)],
+      [('4', 0x5C), ('5', 0x5D), ('6', 0x5E), ('=', 0x2E)],
+      [('1', 0x59), ('2', 0x5A), ('3', 0x5B), ('⌫', Hid.backspace)],
+      [('0', 0x62), ('.', 0x63), ('Tab', Hid.tab), ('Enter', 0x58)],
+    ];
+    return [
+      for (final row in rows)
+        Row(
+          spacing: YfSpace.s,
+          children: [
+            for (final (name, code) in row)
+              _Key(
+                label: name == '⌫' ? 'Backspace' : name,
+                icon: name == '⌫' ? Ph.backspace : null,
+                accent: name == 'Enter',
+                onTap: () => _live.key(code),
+              ),
+          ],
+        ),
+    ];
+  }
+
+  List<Widget> _media() => [
+    for (final row in const [
+      [
+        ('Previous', Ph.skipBack, MediaKey.prev),
+        ('Play or pause', Ph.playPause, MediaKey.play),
+        ('Next', Ph.skipForward, MediaKey.next),
+      ],
+      [
+        ('Mute', Ph.speakerSlash, MediaKey.mute),
+        ('Quieter', Ph.speakerLow, MediaKey.down),
+        ('Louder', Ph.speakerHigh, MediaKey.up),
+      ],
+    ])
+      Row(
+        spacing: YfSpace.s,
+        children: [
+          for (final (name, icon, key) in row)
+            _Key(
+              label: name,
+              icon: icon,
+              tall: true,
+              accent: key == MediaKey.play,
+              repeats: key == MediaKey.up || key == MediaKey.down,
+              onTap: () => _core.input(MediaInput(key)),
+            ),
+        ],
+      ),
+  ];
 }
 
-class _RepeatKey extends StatelessWidget {
-  const _RepeatKey({
+/// One key. Held down it repeats after 400 ms, 25 times a second, or does something of its own.
+class _Key extends StatefulWidget {
+  const _Key({
     required this.label,
-    required this.onDown,
-    required this.onUp,
-    this.display,
+    required this.onTap,
+    this.onHold,
     this.icon,
     this.active = false,
     this.accent = false,
+    this.repeats = true,
+    this.tall = false,
     this.flex = 10,
   });
 
   final String label;
-  final String? display;
+  final VoidCallback onTap;
+  final VoidCallback? onHold;
   final IconData? icon;
   final bool active;
   final bool accent;
+  final bool repeats;
+  final bool tall;
   final int flex;
-  final VoidCallback onDown;
-  final VoidCallback onUp;
+
+  @override
+  State<_Key> createState() => _KeyState();
+}
+
+class _KeyState extends State<_Key> {
+  Timer? _timer;
+  bool _held = false;
+
+  void _down() {
+    unawaited(HapticFeedback.selectionClick());
+    _held = false;
+    if (widget.repeats) widget.onTap();
+    if (!widget.repeats && widget.onHold == null) return;
+    _timer = Timer(const Duration(milliseconds: 400), () {
+      _held = true;
+      if (widget.onHold case final hold?) return hold();
+      _timer = Timer.periodic(const Duration(milliseconds: 40), (_) => widget.onTap());
+    });
+  }
+
+  void _up() {
+    _timer?.cancel();
+    if (!widget.repeats && !_held) widget.onTap();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.yf;
-    final bg = accent ? p.accent : (active ? p.accentSoft : p.surface);
-    final fg = accent ? p.onAccent : (active ? p.accentText : p.ink);
+    final on = widget.accent || widget.active;
+    final fg = on ? p.onAccent : p.ink;
     return Expanded(
-      flex: flex,
+      flex: widget.flex,
       child: Semantics(
         button: true,
-        label: label,
+        label: widget.label,
+        selected: widget.active ? true : null,
+        onTap: widget.onTap,
+        excludeSemantics: true,
         child: GestureDetector(
-          onTapDown: (_) => onDown(),
-          onTapUp: (_) => onUp(),
-          onTapCancel: onUp,
+          onTapDown: (_) => _down(),
+          onTapUp: (_) => _up(),
+          onTapCancel: () => _timer?.cancel(),
           child: Container(
-            height: 44,
-            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(YfRadii.chip)),
+            height: widget.tall ? 72 : 46,
+            decoration: BoxDecoration(
+              color: on ? p.accent : p.raised,
+              borderRadius: BorderRadius.circular(YfRadii.chip),
+            ),
             alignment: Alignment.center,
-            child: icon != null
-                ? Icon(icon, size: 18, color: fg)
+            child: widget.icon != null
+                ? Icon(widget.icon, size: widget.tall ? 24 : 18, color: fg)
                 : FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: Text(display ?? label, style: YfType.strong.copyWith(color: fg)),
+                      child: Text(widget.label, style: YfType.strong.copyWith(color: fg)),
                     ),
                   ),
           ),

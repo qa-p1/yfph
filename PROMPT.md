@@ -1,5 +1,7 @@
 # Prompt
 
+How to start building yfph in a new repository.
+
 1. Make an empty GitHub repository called `yfph`.
 2. Put everything in this folder at its root, commit and push.
 3. Give your agent access to it and paste this:

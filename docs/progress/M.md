@@ -1,14 +1,16 @@
 # Progress: Group M (camera and mic)
 
+What was built in this part, and what the next person must know.
+
 ## M1: Proof of the virtual camera
 - Built MIT Windows 11 Media Foundation COM DLL (`native/windows/vcam/{CMakeLists.txt,vcam.def,vcam.cpp,README.md}`) with `\\.\pipe\yfph-cam` reader (SDDL for `SY`/`LS`/`AU`) and calm still fallback.
 - Built runnable `rust/engine/examples/vcam_proof.rs` (moving bar + counter pattern), verified `--dry-run`.
-- Recorded platform facts table in `docs/findings.md` and real-hardware steps in `docs/device-tests.md`.
+- Recorded platform facts in `docs/findings.md` and real-hardware steps in `docs/device-tests.md`.
 
 ## M2: Proof of the virtual mic
 - Built original MIT macOS CoreAudio HAL `AudioServerPlugIn` (`native/macos/vmic/{CMakeLists.txt,Info.plist,yfph_audio_driver.c,install.sh,uninstall.sh}`, zero GPL code) with lock-free ring buffer loopback and no-reboot install/uninstall.
 - Built runnable `rust/engine/examples/vmic_proof.rs` (440 Hz 48 kHz mono sine tone), verified `--dry-run`.
-- Recorded platform facts table in `docs/findings.md` and real-hardware steps in `docs/device-tests.md`.
+- Recorded platform facts in `docs/findings.md` and real-hardware steps in `docs/device-tests.md`.
 
 ## M3: Streams
 - Implemented `lib/media/rtc_session.dart` (`RtcSender` with empty `iceServers`, H.264->VP8 preference, bitrate table, early ICE queue, automatic ICE restart) and `rust/engine/src/media/rtc.rs` (`Receiver`, `LocalSender`, newest-wins `watch` video channel, `rtrb` 48 kHz mono audio ring, `StreamStats`).

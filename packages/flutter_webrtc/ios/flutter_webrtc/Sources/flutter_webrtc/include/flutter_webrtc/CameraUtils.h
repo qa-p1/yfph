@@ -1,0 +1,46 @@
+#import <Foundation/Foundation.h>
+#import "FlutterWebRTCPlugin.h"
+
+@interface FlutterWebRTCPlugin (CameraUtils)
+
+- (void)mediaStreamTrackHasTorch:(nonnull RTCMediaStreamTrack*)track result:(nonnull FlutterResult)result;
+
+- (void)mediaStreamTrackSetTorch:(nonnull RTCMediaStreamTrack*)track
+                           torch:(BOOL)torch
+                          result:(nonnull FlutterResult)result;
+
+- (void)mediaStreamTrackSetZoom:(nonnull RTCMediaStreamTrack*)track
+                           zoomLevel:(double)zoomLevel
+                          result:(nonnull FlutterResult)result;
+
+- (void)mediaStreamTrackSetFocusMode:(nonnull RTCMediaStreamTrack*)track
+                           focusMode:(nonnull NSString*)focusMode
+                          result:(nonnull FlutterResult)result;
+
+- (void)mediaStreamTrackSetFocusPoint:(nonnull RTCMediaStreamTrack*)track
+                           focusPoint:(nonnull NSDictionary*)focusPoint
+                          result:(nonnull FlutterResult)result;
+
+- (void)mediaStreamTrackSetExposureMode:(nonnull RTCMediaStreamTrack*)track
+                           exposureMode:(nonnull NSString*)exposureMode
+                          result:(nonnull FlutterResult)result;
+
+- (void)mediaStreamTrackSetExposurePoint:(nonnull RTCMediaStreamTrack*)track
+                           exposurePoint:(nonnull NSDictionary*)exposurePoint
+                            result:(nonnull FlutterResult)result;
+
+- (void)mediaStreamTrackSwitchCamera:(nonnull RTCMediaStreamTrack*)track result:(nonnull FlutterResult)result;
+
+- (NSInteger)selectFpsForFormat:(nonnull AVCaptureDeviceFormat*)format targetFps:(NSInteger)targetFps;
+
+- (nullable AVCaptureDeviceFormat*)selectFormatForDevice:(nonnull AVCaptureDevice*)device
+                                    targetWidth:(NSInteger)targetWidth
+                                   targetHeight:(NSInteger)targetHeight;
+
+- (nullable AVCaptureDevice*)findDeviceForPosition:(AVCaptureDevicePosition)position;
+
+// Added for yfph: everything in one call, so that one setting does not undo another.
+- (void)yfphCameraAbilities:(nonnull FlutterResult)result;
+- (void)yfphCameraControls:(nullable NSDictionary*)want result:(nonnull FlutterResult)result;
+
+@end

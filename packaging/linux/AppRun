@@ -1,0 +1,30 @@
+#!/bin/sh
+# Starts yfph out of the AppImage: the app, or with one of its words the program for the command line.
+here=$(dirname "$(readlink -f "$0")")/usr/lib/yfph
+
+case "$1" in
+  start | stop | preset | mute | deck | status | check | help | --help | -h | --version | -V | --dir)
+    exec "$here/bin/yfph" "$@" ;;
+esac
+
+# Some libraries belong to the system and are not inside. Without them nothing would happen at all, so it is said.
+missing=$(LD_LIBRARY_PATH="$here/lib" ldd "$here/yfph" "$here/yfph-engine" "$here"/lib/*.so 2> /dev/null \
+  | sed -n 's/^[[:space:]]*\(.*\) => not found.*/\1/p' | sort -u | tr '\n' ' ')
+if [ -n "$missing" ]; then
+  text="yfph needs a few libraries of your system that are not installed: $missing
+
+Debian, Ubuntu, Mint: take the .deb instead, it brings them along.
+Fedora: sudo dnf install gtk3 libsecret alsa-lib
+Arch: sudo pacman -S gtk3 libsecret alsa-lib"
+  echo "$text" >&2
+  for say in "zenity --error --title=yfph --no-markup --text" "kdialog --title yfph --error" "notify-send yfph" "xmessage"; do
+    if command -v "${say%% *}" > /dev/null 2>&1; then
+      # The program and its options, and then the text as one word.
+      $say "$text"
+      break
+    fi
+  done
+  exit 1
+fi
+
+exec "$here/yfph" "$@"

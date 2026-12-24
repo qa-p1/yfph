@@ -11,6 +11,7 @@ import 'package:yfph/core/engine_core.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/real_core.dart';
 import 'package:yfph/core/role_driver.dart';
+import 'package:yfph/core/talk.dart';
 
 class _FakeBridge implements BridgeTransport {
   final StreamController<String> _pushes = StreamController<String>.broadcast();
@@ -40,7 +41,7 @@ class _TestDriver implements RoleDriver {
 
   @override
   final RoleId role;
-  final AppFailure? failWith;
+  AppFailure? failWith;
   int starts = 0;
   int changes = 0;
   int stops = 0;
@@ -244,7 +245,7 @@ void main() {
 
   group('L5 RoleDriverHost and RealCore', () {
     test(
-      'start/stop, stop during starting ends off, link loss pauses and reconnect restores',
+      'start/stop, stop during starting ends off, a role without its hardware says so',
       () async {
         final host = RoleDriverHost(startTimeout: const Duration(milliseconds: 200));
         final cam = _TestDriver(RoleId.camera);
@@ -256,12 +257,11 @@ void main() {
         final started = await host.start(RoleId.camera, const {'res': 1080});
         expect(started.run, RoleRun.on);
 
-        // Link lost pauses, reconnect restores
-        await host.onLinkLost();
-        expect(host.statusOf(RoleId.camera).run, RoleRun.paused);
-        await host.onLinkRestored();
-        expect(host.statusOf(RoleId.camera).run, RoleRun.on);
-        expect(cam.starts, 2);
+        // Nothing plays the sound here, so it must not look as if it did.
+        final none = await host.start(RoleId.pcSound, const {});
+        expect(none.run, RoleRun.failed);
+        expect(none.problem?.code, FailureCode.notSupported);
+        expect((await host.start(RoleId.keyboard, const {})).run, RoleRun.on);
 
         // Stop during starting ends off cleanly
         mic.gate = Completer<void>();
@@ -333,10 +333,75 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(core.now.found.length, 1);
 
-      // Starting role invokes RoleDriver and reports role_result to bridge
-      await core.run(const StartRole('local', RoleId.camera, {'res': 1080}));
+      Map<String, Object?> local(String what, [Map<String, Object?> settings = const {}]) => {
+        'local': {'do': what, 'device_id': 'pc-1', 'role': 'camera', 'settings': settings},
+      };
+
+      // A start waits for the camera itself, and tells the core how it went.
+      final started = core.run(const StartRole('local', RoleId.camera, {'res': 1080}));
+      await Future<void>.delayed(Duration.zero);
+      expect(cam.starts, 0, reason: 'the core decides first');
+      bridge.push(local('start', const {'res': 1080}));
+      await started;
       expect(cam.starts, 1);
-      expect(bridge.sent.any((s) => s.contains('"role_result"')), isTrue);
+      expect(jsonDecode(bridge.sent.last), {
+        'role_result': {'device_id': 'pc-1', 'role': 'camera', 'run': 'on'},
+      });
+
+      // A start the camera refuses reaches the page that asked.
+      bridge.push(local('stop'));
+      cam.failWith = AppFailure.fromCode(FailureCode.noPermission);
+      final refused = core.run(const StartRole('local', RoleId.camera, {}));
+      await Future<void>.delayed(Duration.zero);
+      bridge.push(local('start'));
+      await expectLater(
+        refused,
+        throwsA(isA<AppFailure>().having((f) => f.code, 'code', FailureCode.noPermission)),
+      );
+
+      // Signals go to the computer that uses the camera, and only its answers count.
+      final heard = <WireMessage>[];
+      final sub = core.signals.listen(heard.add);
+      core.sendSignal(const RtcCloseMessage(s: 'cam'));
+      await Future<void>.delayed(Duration.zero);
+      expect(jsonDecode(bridge.sent.last), {
+        'rtc': {
+          'device_id': 'pc-1',
+          'msg': {'t': 'rtc.close', 's': 'cam'},
+        },
+      });
+      for (final from in ['pc-1', 'pc-2']) {
+        bridge.push({
+          'event': {
+            't': 'rtc',
+            'device_id': from,
+            'msg': {'t': 'rtc.answer', 's': 'cam', 'sdp': from},
+          },
+        });
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(heard, const [RtcAnswerMessage(s: 'cam', sdp: 'pc-1')]);
+      await sub.cancel();
+
+      // Questions to a feature find their own answer.
+      final asked = core.ask('stats');
+      await Future<void>.delayed(Duration.zero);
+      final q = (jsonDecode(bridge.sent.last) as Map)['v'] as Map;
+      bridge.push({
+        'event': {
+          't': 'told',
+          'topic': 'stats',
+          'v': {'q': -1, 'cpu': 1},
+        },
+      });
+      bridge.push({
+        'event': {
+          't': 'told',
+          'topic': 'stats',
+          'v': {'q': q['q'], 'cpu': 42},
+        },
+      });
+      expect((await asked)['cpu'], 42);
     });
   });
 }

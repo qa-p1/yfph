@@ -2,7 +2,6 @@
 //! and front-app Slides key dispatcher (C5).
 
 use std::collections::HashMap;
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use yfph_core::model::{Deck, DeckButton, DeckStep, MediaKey};
 
-use crate::apps::{FrontApp, Shortcuts};
+use crate::apps::{audio, system, FrontApp, Shortcuts};
 use crate::deck::obs::{ObsAction, ObsClient, ObsState};
 use crate::deck::window::{place_front_window, WindowPlace};
 use crate::input::InputSink;
@@ -46,121 +45,106 @@ pub trait DeckActionHost: Send + Sync {
     fn sleep_computer(&self) -> Result<(), String>;
     fn obs_action(&self, action: &ObsAction) -> Result<ObsState, String>;
     fn obs_state(&self) -> ObsState;
+    /// Asks OBS what it does right now.
+    fn obs_look(&self) -> Result<ObsState, String> {
+        Ok(self.obs_state())
+    }
     fn run_script(&self, path: &str, args: &[String]) -> Result<(), String>;
+    /// The sound of one app.
+    fn mute_app(&self, name: &str, muted: bool) -> Result<(), String> {
+        Err(format!("Not here: {name} {muted}"))
+    }
+    /// Whether something plays right now.
+    fn plays(&self) -> bool {
+        false
+    }
+    /// A step that a plugin brings.
+    fn plugin(&self, id: &str, step: &str, args: &yfph_core::model::JsonMap) -> Result<(), String> {
+        let _ = args;
+        Err(format!("Not here: {id} {step}"))
+    }
+    /// Something that yfph itself does, like muting the microphone.
+    fn own(&self, what: &str, id: &str) -> Result<(), String> {
+        Err(format!("Not here: {what} {id}"))
+    }
 }
+
+/// What does the things of yfph itself.
+pub type DoOwn = Box<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
+
+/// What plays a sound of the soundboard by its id.
+pub type PlaySound = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+
+/// What runs a step of a plugin.
+pub type DoPlugin =
+    Box<dyn Fn(&str, &str, &yfph_core::model::JsonMap) -> Result<(), String> + Send + Sync>;
 
 /// Production desktop implementation of [`DeckActionHost`].
+#[derive(Default)]
 pub struct SystemDeckHost {
     obs: Mutex<ObsClient>,
-    volume: Mutex<f64>,
-}
-
-impl Default for SystemDeckHost {
-    fn default() -> Self {
-        Self::new()
-    }
+    sounds: std::sync::OnceLock<PlaySound>,
+    own: std::sync::OnceLock<DoOwn>,
+    plugins: std::sync::OnceLock<DoPlugin>,
 }
 
 impl SystemDeckHost {
     pub fn new() -> Self {
-        Self {
-            obs: Mutex::new(ObsClient::default()),
-            volume: Mutex::new(0.5),
-        }
+        Self::default()
     }
 
-    pub fn volume(&self) -> f64 {
-        *self.volume.lock().unwrap_or_else(|e| e.into_inner())
+    /// Set once the soundboard is there.
+    pub fn set_sounds(&self, play: PlaySound) {
+        let _ = self.sounds.set(play);
+    }
+
+    pub fn set_plugins(&self, act: DoPlugin) {
+        let _ = self.plugins.set(act);
+    }
+
+    pub fn set_own(&self, act: DoOwn) {
+        let _ = self.own.set(act);
     }
 }
 
 impl DeckActionHost for SystemDeckHost {
     fn set_volume(&self, to: f64) -> Result<(), String> {
-        let clamped = to.clamp(0.0, 1.0);
-        *self.volume.lock().unwrap_or_else(|e| e.into_inner()) = clamped;
-        #[cfg(target_os = "linux")]
-        {
-            let pct = format!("{}%", (clamped * 100.0).round() as u32);
-            let _ = Command::new("pactl")
-                .args(["set-sink-volume", "@DEFAULT_SINK@", &pct])
-                .spawn();
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let pct = (clamped * 100.0).round() as u32;
-            let _ = Command::new("osascript")
-                .args(["-e", &format!("set volume output volume {pct}")])
-                .spawn();
-        }
-        Ok(())
+        audio::set_volume(to as f32)
     }
 
     fn adjust_volume(&self, by: f64) -> Result<(), String> {
-        let next = (*self.volume.lock().unwrap_or_else(|e| e.into_inner()) + by).clamp(0.0, 1.0);
-        self.set_volume(next)
+        audio::set_volume(audio::volume()?.0 + by as f32)
     }
 
-    fn play_sound(&self, path: &str, _volume: f64) -> Result<(), String> {
-        if path.trim().is_empty() {
-            return Err("No sound file was chosen.".to_owned());
+    fn play_sound(&self, id: &str, _volume: f64) -> Result<(), String> {
+        match self.sounds.get() {
+            Some(play) => play(id),
+            None => Err("The soundboard is not ready yet.".to_owned()),
         }
-        if !std::path::Path::new(path).exists() {
-            return Err(format!("Sound file not found: {path}"));
-        }
-        #[cfg(target_os = "linux")]
-        {
-            let _ = Command::new("paplay").arg(path).spawn();
-        }
-        #[cfg(target_os = "macos")]
-        {
-            let _ = Command::new("afplay").arg(path).spawn();
-        }
-        Ok(())
     }
 
     fn open_app(&self, path: Option<&str>, name: Option<&str>) -> Result<(), String> {
-        let target = path
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| name.filter(|s| !s.trim().is_empty()))
-            .ok_or_else(|| "App step needs an app name or path.".to_owned())?;
-        #[cfg(target_os = "macos")]
-        {
-            Command::new("open")
-                .args(["-a", target])
-                .spawn()
-                .map_err(|e| format!("Could not open {target}: {e}"))?;
-        }
-        #[cfg(target_os = "windows")]
-        {
-            Command::new("cmd")
-                .args(["/C", "start", "", target])
-                .spawn()
-                .map_err(|e| format!("Could not open {target}: {e}"))?;
-        }
-        #[cfg(target_os = "linux")]
-        {
-            Command::new(target)
-                .spawn()
-                .or_else(|_| Command::new("xdg-open").arg(target).spawn())
-                .map_err(|e| format!("Could not open {target}: {e}"))?;
-        }
-        Ok(())
+        let what = [path, name]
+            .into_iter()
+            .flatten()
+            .find(|s| !s.trim().is_empty())
+            .ok_or("No app was chosen.")?;
+        system::open_app(what)
     }
 
     fn open_website(&self, url: &str) -> Result<(), String> {
-        let trimmed = url.trim();
-        if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
-            return Err("Website address must start with https:// or http://.".to_owned());
+        let url = url.trim();
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            return Err("A website starts with https:// or http://.".to_owned());
         }
-        open_target(trimmed)
+        system::open(url)
     }
 
     fn open_file(&self, path: &str) -> Result<(), String> {
-        let trimmed = path.trim();
-        if trimmed.is_empty() {
-            return Err("File path is empty.".to_owned());
+        if !std::path::Path::new(path.trim()).exists() {
+            return Err(format!("{path} is not there any more."));
         }
-        open_target(trimmed)
+        system::open(path)
     }
 
     fn place_window(&self, place: WindowPlace) -> Result<(), String> {
@@ -168,53 +152,11 @@ impl DeckActionHost for SystemDeckHost {
     }
 
     fn lock_screen(&self) -> Result<(), String> {
-        #[cfg(target_os = "windows")]
-        {
-            Command::new("rundll32.exe")
-                .args(["user32.dll,LockWorkStation"])
-                .spawn()
-                .map_err(|e| format!("Could not lock computer: {e}"))?;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            Command::new("pmset")
-                .arg("displaysleepnow")
-                .spawn()
-                .map_err(|e| format!("Could not lock computer: {e}"))?;
-        }
-        #[cfg(target_os = "linux")]
-        {
-            Command::new("loginctl")
-                .arg("lock-session")
-                .spawn()
-                .map_err(|e| format!("Could not lock computer: {e}"))?;
-        }
-        Ok(())
+        system::lock()
     }
 
     fn sleep_computer(&self) -> Result<(), String> {
-        #[cfg(target_os = "windows")]
-        {
-            Command::new("rundll32.exe")
-                .args(["powrprof.dll,SetSuspendState", "0,1,0"])
-                .spawn()
-                .map_err(|e| format!("Could not sleep computer: {e}"))?;
-        }
-        #[cfg(target_os = "macos")]
-        {
-            Command::new("pmset")
-                .arg("sleepnow")
-                .spawn()
-                .map_err(|e| format!("Could not sleep computer: {e}"))?;
-        }
-        #[cfg(target_os = "linux")]
-        {
-            Command::new("systemctl")
-                .arg("suspend")
-                .spawn()
-                .map_err(|e| format!("Could not sleep computer: {e}"))?;
-        }
-        Ok(())
+        system::sleep()
     }
 
     fn obs_action(&self, action: &ObsAction) -> Result<ObsState, String> {
@@ -226,45 +168,62 @@ impl DeckActionHost for SystemDeckHost {
         self.obs.lock().unwrap_or_else(|e| e.into_inner()).state()
     }
 
+    fn obs_look(&self) -> Result<ObsState, String> {
+        self.obs.lock().unwrap_or_else(|e| e.into_inner()).look()
+    }
+
     fn run_script(&self, path: &str, args: &[String]) -> Result<(), String> {
-        let trimmed = path.trim();
-        if trimmed.is_empty() {
-            return Err("Script path is empty.".to_owned());
+        system::script(path, args)
+    }
+
+    fn mute_app(&self, name: &str, muted: bool) -> Result<(), String> {
+        let want = name.trim().to_lowercase();
+        let all = audio::apps()?;
+        let hits: Vec<_> = all
+            .iter()
+            .filter(|a| !want.is_empty() && a.name.to_lowercase().contains(&want))
+            .collect();
+        if hits.is_empty() {
+            return Err(format!("{name} makes no sound right now."));
         }
-        let status = Command::new(trimmed)
-            .args(args)
-            .status()
-            .map_err(|e| format!("Could not run script: {e}"))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(format!("Script exited with status {}.", status))
+        hits.iter()
+            .try_for_each(|a| audio::set_app(&a.id, a.volume, muted))
+    }
+
+    fn plays(&self) -> bool {
+        crate::apps::playing::now().is_some_and(|p| p.playing)
+    }
+
+    fn plugin(&self, id: &str, step: &str, args: &yfph_core::model::JsonMap) -> Result<(), String> {
+        match self.plugins.get() {
+            Some(act) => act(id, step, args),
+            None => Err("yfph is still starting.".to_owned()),
+        }
+    }
+
+    fn own(&self, what: &str, id: &str) -> Result<(), String> {
+        match self.own.get() {
+            Some(act) => act(what, id),
+            None => Err("yfph is still starting.".to_owned()),
         }
     }
 }
 
-fn open_target(target: &str) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = Command::new("open");
-        c.arg(target);
-        c
-    };
-    #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "start", "", target]);
-        c
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let mut cmd = {
-        let mut c = Command::new("xdg-open");
-        c.arg(target);
-        c
-    };
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not open target: {e}"))
+/// The keys that cut something out of the screen.
+const SNIP: &[u16] = if cfg!(target_os = "macos") {
+    &[0xE3, 0xE1, 0x21]
+} else if cfg!(target_os = "windows") {
+    &[0xE3, 0xE1, 0x16]
+} else {
+    &[0x46]
+};
+
+fn arg(step: &DeckStep, name: &str) -> String {
+    step.args
+        .get(name)
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// Runs Deck buttons with cancellation on re-press, enforces authoritative `rev` & `scriptAllowed`,
@@ -349,31 +308,9 @@ impl DeckRunner {
             let mut active = self.running.lock().unwrap_or_else(|e| e.into_inner());
             active.insert(button_id.to_owned(), cancel_tx);
         }
-
-        let mut outcome = DeckRunOutcome::Completed;
-        for (idx, step) in steps.iter().enumerate() {
-            if *cancel_rx.borrow() {
-                outcome = DeckRunOutcome::Cancelled;
-                break;
-            }
-            match self.exec_step(&button, idx, step, &mut cancel_rx).await {
-                Ok(true) => {}
-                Ok(false) => {
-                    outcome = DeckRunOutcome::Cancelled;
-                    break;
-                }
-                Err(reason) => {
-                    outcome = DeckRunOutcome::Failed(DeckStepFailure {
-                        button_id: button.id.clone(),
-                        step_index: idx,
-                        kind: step.kind.clone(),
-                        reason,
-                    });
-                    break;
-                }
-            }
-        }
-
+        let outcome = self
+            .run_steps(&button.id, steps, button.script_allowed, &mut cancel_rx)
+            .await;
         {
             let mut active = self.running.lock().unwrap_or_else(|e| e.into_inner());
             active.remove(button_id);
@@ -381,49 +318,50 @@ impl DeckRunner {
         outcome
     }
 
-    /// Computes whether a two-state button should display its alternate face (`alt`) based on
-    /// real system mute and live OBS state.
-    pub fn button_alt_active(
+    /// Runs steps one after the other until one fails or `stop` says true. `id` is only for the
+    /// report.
+    pub async fn run_steps(
         &self,
-        button: &DeckButton,
-        computer_muted: bool,
-        obs: &ObsState,
-    ) -> bool {
-        if button.alt.is_none() {
-            return false;
-        }
-        for step in &button.tap {
-            match step.kind.as_str() {
-                "media" => {
-                    if step.args.get("k").and_then(|v| v.as_str()) == Some("mute") {
-                        return computer_muted;
-                    }
+        id: &str,
+        steps: &[DeckStep],
+        scripts: bool,
+        stop: &mut watch::Receiver<bool>,
+    ) -> DeckRunOutcome {
+        for (idx, step) in steps.iter().enumerate() {
+            if *stop.borrow() {
+                return DeckRunOutcome::Cancelled;
+            }
+            match self.exec_step(scripts, step, stop).await {
+                Ok(true) => {}
+                Ok(false) => return DeckRunOutcome::Cancelled,
+                Err(reason) => {
+                    return DeckRunOutcome::Failed(DeckStepFailure {
+                        button_id: id.to_owned(),
+                        step_index: idx,
+                        kind: step.kind.clone(),
+                        reason,
+                    })
                 }
-                "obs" => {
-                    let act = step.args.get("do").and_then(|v| v.as_str()).unwrap_or("");
-                    let name = step.args.get("name").and_then(|v| v.as_str());
-                    match act.to_ascii_lowercase().as_str() {
-                        "stream" | "toggle_stream" | "live" => return obs.streaming,
-                        "record" | "toggle_record" => return obs.recording,
-                        "scene" | "set_scene" => {
-                            if let (Some(target), Some(cur)) = (name, obs.current_scene.as_deref())
-                            {
-                                return cur.eq_ignore_ascii_case(target);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                _ => {}
             }
         }
-        false
+        DeckRunOutcome::Completed
+    }
+
+    /// The system's own calls can take a moment. They never hold up anything else.
+    async fn on_thread(
+        &self,
+        work: impl FnOnce(&dyn DeckActionHost) -> Result<(), String> + Send + 'static,
+    ) -> Result<bool, String> {
+        let host = Arc::clone(&self.host);
+        tokio::task::spawn_blocking(move || work(host.as_ref()))
+            .await
+            .unwrap_or_else(|_| Err("That did not work.".to_owned()))
+            .map(|()| true)
     }
 
     async fn exec_step(
         &self,
-        button: &DeckButton,
-        _idx: usize,
+        scripts: bool,
         step: &DeckStep,
         cancel_rx: &mut watch::Receiver<bool>,
     ) -> Result<bool, String> {
@@ -469,80 +407,73 @@ impl DeckRunner {
                     .get("k")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| "Media step needs a key name.".to_owned())?;
+                if let "pause" | "resume" = k_str {
+                    // There is only one key for both, so it is pressed when it is needed.
+                    let host = Arc::clone(&self.host);
+                    let plays = tokio::task::spawn_blocking(move || host.plays())
+                        .await
+                        .unwrap_or(false);
+                    if plays == (k_str == "pause") {
+                        let mut sink = self.input.lock().unwrap_or_else(|e| e.into_inner());
+                        sink.media(MediaKey::Play);
+                    }
+                    return Ok(true);
+                }
                 let mk = parse_media_key(k_str)?;
                 let mut sink = self.input.lock().unwrap_or_else(|e| e.into_inner());
                 sink.media(mk);
                 Ok(true)
             }
             "volume" => {
-                if let Some(to) = step.args.get("to").and_then(|v| v.as_f64()) {
-                    self.host.set_volume(to)?;
-                } else if let Some(by) = step.args.get("by").and_then(|v| v.as_f64()) {
-                    self.host.adjust_volume(by)?;
-                } else {
-                    return Err("Volume step needs 'to' or 'by'.".to_owned());
-                }
-                Ok(true)
+                let to = step.args.get("to").and_then(|v| v.as_f64());
+                let by = step.args.get("by").and_then(|v| v.as_f64());
+                self.on_thread(move |h| match (to, by) {
+                    (Some(to), _) => h.set_volume(to),
+                    (_, Some(by)) => h.adjust_volume(by),
+                    _ => Err("Choose how loud.".to_owned()),
+                })
+                .await
             }
             "sound" => {
-                let path = step.args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                let vol = step
-                    .args
-                    .get("volume")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(1.0);
-                self.host.play_sound(path, vol)?;
-                Ok(true)
+                let id = arg(step, "id");
+                let loud = step.args.get("volume").and_then(|v| v.as_f64());
+                self.on_thread(move |h| h.play_sound(&id, loud.unwrap_or(1.0)))
+                    .await
             }
             "app" => {
-                let path = step.args.get("path").and_then(|v| v.as_str());
-                let name = step.args.get("name").and_then(|v| v.as_str());
-                self.host.open_app(path, name)?;
-                Ok(true)
+                let (path, name) = (arg(step, "path"), arg(step, "name"));
+                self.on_thread(move |h| h.open_app(Some(&path), Some(&name)))
+                    .await
             }
             "website" => {
-                let url = step.args.get("url").and_then(|v| v.as_str()).unwrap_or("");
-                self.host.open_website(url)?;
-                Ok(true)
+                let url = arg(step, "url");
+                self.on_thread(move |h| h.open_website(&url)).await
             }
             "file" => {
-                let path = step.args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                self.host.open_file(path)?;
-                Ok(true)
+                let path = arg(step, "path");
+                self.on_thread(move |h| h.open_file(&path)).await
             }
             "window" => {
-                let raw = step
-                    .args
-                    .get("place")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
-                let place = WindowPlace::parse(raw)
-                    .ok_or_else(|| format!("Unknown window placement: {raw}"))?;
-                self.host.place_window(place)?;
-                Ok(true)
+                let place = WindowPlace::parse(&arg(step, "place"))
+                    .ok_or("Choose where the window goes.")?;
+                self.on_thread(move |h| h.place_window(place)).await
             }
-            "lock" => {
-                self.host.lock_screen()?;
-                Ok(true)
-            }
-            "sleep" => {
-                self.host.sleep_computer()?;
-                Ok(true)
-            }
+            "lock" => self.on_thread(|h| h.lock_screen()).await,
+            "sleep" => self.on_thread(|h| h.sleep_computer()).await,
             "obs" => {
                 let act = step.args.get("do").and_then(|v| v.as_str()).unwrap_or("");
                 let name = step.args.get("name").and_then(|v| v.as_str());
                 let parsed = ObsAction::parse(act, name)?;
-                let _ = self.host.obs_action(&parsed)?;
-                Ok(true)
+                self.on_thread(move |h| h.obs_action(&parsed).map(|_| ()))
+                    .await
             }
             "script" => {
-                if !button.script_allowed {
+                if !scripts {
                     return Err(
                         "Approve this script on your computer before running it.".to_owned()
                     );
                 }
-                let path = step.args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                let path = arg(step, "path");
                 let args: Vec<String> = step
                     .args
                     .get("args")
@@ -553,10 +484,38 @@ impl DeckRunner {
                             .collect()
                     })
                     .unwrap_or_default();
-                self.host.run_script(path, &args)?;
+                self.on_thread(move |h| h.run_script(&path, &args)).await
+            }
+            "yfph" if arg(step, "do") == "snip" => {
+                let mut sink = self.input.lock().unwrap_or_else(|e| e.into_inner());
+                for &hid in SNIP {
+                    sink.key(hid, true);
+                }
+                for &hid in SNIP.iter().rev() {
+                    sink.key(hid, false);
+                }
                 Ok(true)
             }
-            other => Err(format!("Unsupported Deck step kind: {other}")),
+            "mixer" => {
+                let name = arg(step, "name");
+                let muted = step.args.get("muted").and_then(|v| v.as_bool());
+                self.on_thread(move |h| h.mute_app(&name, muted.unwrap_or(true)))
+                    .await
+            }
+            "plugin" => {
+                let (id, what) = (arg(step, "plugin"), arg(step, "step"));
+                let args = step.args.clone();
+                self.on_thread(move |h| h.plugin(&id, &what, &args)).await
+            }
+            "say" => {
+                let s = arg(step, "s");
+                self.on_thread(move |h| h.own("say", &s)).await
+            }
+            "yfph" => {
+                let (what, id) = (arg(step, "do"), arg(step, "id"));
+                self.on_thread(move |h| h.own(&what, &id)).await
+            }
+            _ => Err("This version of yfph does not know that step.".to_owned()),
         }
     }
 }

@@ -1,22 +1,34 @@
+pub mod access;
+pub mod agenda;
 pub mod apps;
+pub mod auto;
 pub mod avatar;
+pub mod awake;
 pub mod cli;
 pub mod deck;
 pub mod discovery;
 pub mod edge;
+pub mod features;
 pub mod gamepad;
+pub mod hotkeys;
 pub mod input;
 pub mod ipc;
 pub mod media;
+pub mod music;
 pub mod overlay;
+pub mod parts;
 pub mod party;
-pub mod pen;
+pub mod plugins;
+
 pub mod session;
 pub mod setup;
+pub mod speech;
 pub mod stats;
-pub mod track;
+pub mod tv;
 pub mod usb;
 pub mod vcam;
+pub mod vision;
 pub mod vmic;
-pub mod vscreen;
+
 pub mod wall;
+pub mod watch;

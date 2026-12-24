@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
@@ -18,6 +19,7 @@ Future<void> pumpScreen(
   double text = 1.0,
   double pixelRatio = 1.0,
   bool calm = true,
+  List<Override> overrides = const [],
 }) async {
   await t.runAsync(() async {
     final loaded = await loadKitFonts();
@@ -33,7 +35,8 @@ Future<void> pumpScreen(
 
   await t.pumpWidget(
     ProviderScope(
-      overrides: [coreProvider.overrideWithValue(effectiveCore)],
+      key: UniqueKey(),
+      overrides: [coreProvider.overrideWithValue(effectiveCore), ...overrides],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: yfTheme(dark ? YfBrand.yfph.dark : YfBrand.yfph.light),
@@ -43,6 +46,8 @@ Future<void> pumpScreen(
             devicePixelRatio: pixelRatio,
             textScaler: TextScaler.linear(text),
             disableAnimations: calm,
+            // Screens that are the whole app follow the system.
+            platformBrightness: dark ? Brightness.dark : Brightness.light,
           ),
           child: RepaintBoundary(child: screen),
         ),

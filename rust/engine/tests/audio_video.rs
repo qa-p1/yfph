@@ -1,21 +1,17 @@
 //! Tests for Group A (A1 VoiceFx, A2 Clips, A3 Loopback/MuteGuard, A4 Mixer)
-//! and Group V (V1 Director, V3 Win10/11 selector, V4 Tracker/VMC/VRM).
+//! and Group V (V1 Director, V3 Win10/11 selector).
 
 use std::f32::consts::TAU;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use yfph_engine::apps::mixer::{linux::parse_pactl_sink_inputs, mix_guest_mic, MixerRateLimiter};
-use yfph_engine::avatar::{build_vmc_packets, validate_vrm_bytes};
-use yfph_engine::media::clips::{decode_wav_mono_48k, Clips};
+use yfph_engine::media::clips::Clips;
 use yfph_engine::media::director::{Director, Pip, PipCorner};
 use yfph_engine::media::framing::Size;
 use yfph_engine::media::loopback::{Loopback, RecordingLoopback, SpeakerMuteGuard};
 use yfph_engine::media::rtc::Frame;
 use yfph_engine::media::voice::{BLOCK_LEN, SAMPLE_RATE};
 use yfph_engine::media::voicefx::{Voice, VoiceFx};
-use yfph_engine::track::{HeadPose, Pose, Tracker};
-use yfph_engine::vcam::windows10::{select_windows_vcam_kind, WindowsVCamKind};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -119,15 +115,11 @@ fn a2_soundboard_dual_mix_eight_clips_limiter_30ms_fade_and_corrupt_file() {
     clips.me_volume = 0.2;
     clips.duck_voice = true;
 
-    // 1. Corrupt/unreadable data gives plain message and never causes a silence bug.
-    let err = decode_wav_mono_48k(b"not a wav file").expect_err("corrupt wav must fail");
-    assert!(!err.is_empty());
-
     // 2. Clip reaches both mixes at their respective volumes while ducking voice.
     clips
         .insert_samples("tone", vec![0.5f32; SAMPLE_RATE as usize])
         .expect("insert");
-    clips.play("tone").expect("play");
+    clips.play("tone", 1.0, false).expect("play");
 
     let mut voice = [0.0f32; BLOCK_LEN];
     let mut me = [0.0f32; BLOCK_LEN];
@@ -146,8 +138,12 @@ fn a2_soundboard_dual_mix_eight_clips_limiter_30ms_fade_and_corrupt_file() {
     // 3. Eight simultaneous loud clips never exceed 0.98.
     clips.call_volume = 1.0;
     clips.me_volume = 1.0;
-    for _ in 0..7 {
-        clips.play("tone").expect("play 8 total");
+    for n in 0..7 {
+        let id = format!("tone{n}");
+        clips
+            .insert_samples(&id, vec![0.5f32; SAMPLE_RATE as usize])
+            .expect("insert");
+        clips.play(&id, 1.0, false).expect("play 8 total");
     }
     assert_eq!(clips.active_count(), 8);
     let mut v8 = [0.4f32; BLOCK_LEN];
@@ -196,41 +192,25 @@ fn a3_stereo_loopback_preserves_lr_and_crash_guard_restores_volume() {
 }
 
 #[test]
-fn a4_mixer_parses_streams_rate_limits_20hz_and_mixes_guest_mic() {
-    let sample = r#"
-Sink Input #42
-	Mute: no
-	Volume: front-left: 52428 /  80% / -5.81 dB,   front-right: 52428 /  80% / -5.81 dB
-	Properties:
-		application.name = "Firefox"
-Sink Input #43
-	Mute: yes
-	Volume: front-left: 19660 /  30% / -31.37 dB
-	Properties:
-		application.name = "Spotify"
-"#;
-    let apps = parse_pactl_sink_inputs(sample);
-    assert_eq!(apps.len(), 2);
-    assert_eq!(apps[0].name, "Firefox");
-    assert!((apps[0].volume - 0.80).abs() < 0.01);
-    assert!(!apps[0].muted);
-    assert_eq!(apps[1].name, "Spotify");
-    assert!(apps[1].muted);
-
-    // Rate limiter caps rapid drags to <= 20/sec across 1 second.
-    let mut rl = MixerRateLimiter::new();
-    let t0 = Instant::now();
-    let mut allowed = 0;
-    for i in 0..100u64 {
-        if rl.allow(t0 + Duration::from_millis(i * 10)) {
-            allowed += 1;
-        }
+fn a_looped_sound_goes_on_and_one_for_yourself_stays_out_of_the_call() {
+    let mut clips = Clips::new();
+    clips.insert_samples("rain", vec![0.2; BLOCK_LEN]).unwrap();
+    clips.play("rain", 1.0, true).unwrap();
+    for _ in 0..10 {
+        clips.mix(&mut [0.0; BLOCK_LEN], &mut [0.0; BLOCK_LEN]);
     }
-    assert!(allowed <= 20, "expected <= 20 updates/sec, got {allowed}");
+    assert_eq!(clips.playing().len(), 1);
+    clips.stop("rain");
+    for _ in 0..4 {
+        clips.mix(&mut [0.0; BLOCK_LEN], &mut [0.0; BLOCK_LEN]);
+    }
+    assert_eq!(clips.active_count(), 0);
 
-    let mut mixed = [0.0f32; 4];
-    mix_guest_mic(&[0.8; 4], 1.0, &[0.8; 4], 1.0, &mut mixed);
-    assert!(mixed.iter().all(|&x| x <= 0.98));
+    clips.play_here("rain").unwrap();
+    let (mut call, mut me) = ([0.1; BLOCK_LEN], [0.0; BLOCK_LEN]);
+    clips.mix(&mut call, &mut me);
+    assert!((call[5] - 0.1).abs() < 1e-6, "the voice is not lowered");
+    assert!((me[5] - 0.2).abs() < 1e-3);
 }
 
 #[test]
@@ -277,53 +257,4 @@ fn v1_director_fixed_size_vanishing_source_and_autocut_rules() {
     assert_eq!(dir.active_source(), Some("cam1"));
     let f2 = dir.frame(t1 + Duration::from_secs(2));
     assert_eq!((f2.width, f2.height), (1280, 720));
-}
-
-#[test]
-fn v3_windows_build_selector_chooses_directshow_for_win10_and_mf_for_win11() {
-    assert_eq!(
-        select_windows_vcam_kind(19045),
-        WindowsVCamKind::Win10DirectShow
-    );
-    assert_eq!(
-        select_windows_vcam_kind(22000),
-        WindowsVCamKind::Win11MediaFoundation
-    );
-    assert_eq!(
-        select_windows_vcam_kind(26100),
-        WindowsVCamKind::Win11MediaFoundation
-    );
-}
-
-#[test]
-fn v4_tracker_neutral_face_vmc_osc_packets_and_broken_vrm_rejection() {
-    let mut tracker = Tracker::new();
-    let neutral = Frame::new_blank(160, 90, 1);
-    let pose = tracker.feed(&neutral);
-    let shapes = pose.face.expect("face blendshapes");
-    assert!(
-        shapes.iter().all(|&v| v < 0.1),
-        "neutral face must keep all blendshape values < 0.1"
-    );
-
-    let mut smiling_shapes = [0.0f32; 52];
-    smiling_shapes[43] = 0.85; // mouthSmileLeft
-    let pkts = build_vmc_packets(&Pose {
-        face: Some(smiling_shapes),
-        head: HeadPose::default(),
-        hands_detected: true,
-        body_detected: false,
-    });
-    assert!(pkts.len() >= 3);
-    // Verify 4-byte OSC alignment and official VMC addresses.
-    for p in &pkts {
-        assert!(p.len().is_multiple_of(4));
-    }
-    assert!(pkts[0].starts_with(b"/VMC/Ext/Bone/Pos\0"));
-    assert!(pkts[1].starts_with(b"/VMC/Ext/Blend/Val\0"));
-    assert!(pkts.last().unwrap().starts_with(b"/VMC/Ext/Blend/Apply\0"));
-
-    // Broken VRM file gives plain error message.
-    let err = validate_vrm_bytes(b"corrupt vrm data").expect_err("broken VRM must fail");
-    assert!(err.contains("VRM"));
 }

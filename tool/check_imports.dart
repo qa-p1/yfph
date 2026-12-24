@@ -103,8 +103,8 @@ String? _checkImport(String fromLayer, String targetLibPath) {
       }
       return null;
     case 'ui':
-      if (targetLibPath != 'lib/core/models.dart') {
-        return 'ui may only import lib/core/models.dart from app code';
+      if (toLayer != 'core') {
+        return 'ui may only import lib/core from app code';
       }
       return null;
     case 'core':

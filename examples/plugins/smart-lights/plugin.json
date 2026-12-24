@@ -1,0 +1,19 @@
+{
+  "id": "smart-lights",
+  "name": "Smart lights",
+  "version": "1.0",
+  "icon": "lightbulb",
+  "about": "Buttons for lights in your own network",
+  "permissions": ["home"],
+  "main": "main.lua",
+  "settings": [
+    { "id": "host", "name": "Address of the light", "hint": "192.168.1.40" },
+    { "id": "kind", "name": "What it runs", "hint": "wled, tasmota or shelly" }
+  ],
+  "steps": [
+    { "id": "on", "name": "Light on", "icon": "lightbulb" },
+    { "id": "off", "name": "Light off", "icon": "lightbulbFilament" },
+    { "id": "toggle", "name": "Light on or off", "icon": "power" },
+    { "id": "dim", "name": "Light at a third", "icon": "sunDim" }
+  ]
+}

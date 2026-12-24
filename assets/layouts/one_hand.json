@@ -2,10 +2,13 @@
   "id": "one_hand",
   "name": "One hand",
   "parts": [
-    { "kind": "stick", "x": 0.54, "y": 0.14, "w": 0.22, "h": 0.44, "args": { "side": "left" } },
-    { "kind": "button", "x": 0.80, "y": 0.14, "w": 0.16, "h": 0.18, "args": { "label": "A" } },
-    { "kind": "button", "x": 0.80, "y": 0.36, "w": 0.16, "h": 0.18, "args": { "label": "B" } },
-    { "kind": "button", "x": 0.54, "y": 0.64, "w": 0.18, "h": 0.20, "args": { "label": "X" } },
-    { "kind": "button", "x": 0.76, "y": 0.64, "w": 0.20, "h": 0.20, "args": { "label": "Y" } }
+    {"kind": "stick", "x": 0.56, "y": 0.2, "w": 0.19, "h": 0.42, "args": {"do": "left"}},
+    {"kind": "face", "x": 0.77, "y": 0.2, "w": 0.2, "h": 0.42},
+    {"kind": "button", "x": 0.56, "y": 0.66, "w": 0.1, "h": 0.14, "args": {"label": "LT", "do": "lt"}},
+    {"kind": "button", "x": 0.665, "y": 0.66, "w": 0.1, "h": 0.14, "args": {"label": "LB", "do": "lb"}},
+    {"kind": "button", "x": 0.77, "y": 0.66, "w": 0.1, "h": 0.14, "args": {"label": "RB", "do": "rb"}},
+    {"kind": "button", "x": 0.875, "y": 0.66, "w": 0.1, "h": 0.14, "args": {"label": "RT", "do": "rt"}},
+    {"kind": "button", "x": 0.56, "y": 0.84, "w": 0.2, "h": 0.14, "args": {"label": "Select", "do": "back"}},
+    {"kind": "button", "x": 0.77, "y": 0.84, "w": 0.2, "h": 0.14, "args": {"label": "Start", "do": "start"}}
   ]
 }

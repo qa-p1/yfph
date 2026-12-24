@@ -7,7 +7,7 @@ use yfph_core::error::CoreError;
 use yfph_core::model::{MediaKey, MouseButton};
 
 #[cfg(target_os = "windows")]
-use super::{keymap, InputSink, PixelCarry};
+use super::{keymap, InputSink, Pen, PixelCarry};
 
 #[cfg(target_os = "windows")]
 mod win32 {
@@ -20,6 +20,8 @@ mod win32 {
     pub const MOUSEEVENTF_RIGHTUP: u32 = 0x0010;
     pub const MOUSEEVENTF_MIDDLEDOWN: u32 = 0x0020;
     pub const MOUSEEVENTF_MIDDLEUP: u32 = 0x0040;
+    pub const MOUSEEVENTF_VIRTUALDESK: u32 = 0x4000;
+    pub const MOUSEEVENTF_ABSOLUTE: u32 = 0x8000;
     pub const MOUSEEVENTF_WHEEL: u32 = 0x0800;
     pub const MOUSEEVENTF_HWHEEL: u32 = 0x1000;
     pub const KEYEVENTF_KEYUP: u32 = 0x0002;
@@ -81,6 +83,7 @@ pub struct WindowsInput {
     scroll_carry: PixelCarry,
     held_keys: BTreeSet<u16>,
     held_buttons: BTreeSet<u8>,
+    pen: Option<PenDevice>,
 }
 
 #[cfg(target_os = "windows")]
@@ -91,6 +94,7 @@ impl WindowsInput {
             scroll_carry: PixelCarry::default(),
             held_keys: BTreeSet::new(),
             held_buttons: BTreeSet::new(),
+            pen: None,
         })
     }
 
@@ -140,8 +144,136 @@ impl WindowsInput {
     }
 }
 
+/// A pen that Windows Ink takes for a real one.
+#[cfg(target_os = "windows")]
+struct PenDevice {
+    dev: ::windows::Win32::UI::Controls::HSYNTHETICPOINTERDEVICE,
+    last: Pen,
+}
+
+// SAFETY: the handle is only a number for Windows; every use goes through `&mut self`.
+#[cfg(target_os = "windows")]
+unsafe impl Send for PenDevice {}
+
+#[cfg(target_os = "windows")]
+impl PenDevice {
+    fn new() -> Option<Self> {
+        use ::windows::Win32::UI::Controls::{
+            CreateSyntheticPointerDevice, POINTER_FEEDBACK_DEFAULT,
+        };
+        use ::windows::Win32::UI::WindowsAndMessaging::PT_PEN;
+        // SAFETY: plain arguments; the result is checked.
+        let dev = unsafe { CreateSyntheticPointerDevice(PT_PEN, 1, POINTER_FEEDBACK_DEFAULT) }
+            .map_err(|e| log::warn!("pen: {e}"))
+            .ok()?;
+        Some(Self {
+            dev,
+            last: Pen::default(),
+        })
+    }
+
+    fn feed(&mut self, p: Pen) {
+        use ::windows::Win32::Foundation::POINT;
+        use ::windows::Win32::UI::Controls::{POINTER_TYPE_INFO, POINTER_TYPE_INFO_0};
+        use ::windows::Win32::UI::Input::Pointer::{
+            InjectSyntheticPointerInput, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT,
+            POINTER_FLAG_INRANGE, POINTER_FLAG_UP, POINTER_FLAG_UPDATE, POINTER_INFO,
+            POINTER_PEN_INFO,
+        };
+        use ::windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, PEN_FLAG_ERASER, PEN_FLAG_INVERTED, PEN_FLAG_NONE, PEN_MASK_PRESSURE,
+            PEN_MASK_TILT_X, PEN_MASK_TILT_Y, PT_PEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+            SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+        };
+        let was = self.last;
+        let near = p.near || p.down;
+        if !near && !(was.near || was.down) {
+            return;
+        }
+        // A pen that leaves stays where it was.
+        let at = if near { p } else { was };
+        // SAFETY: these calls only read sizes.
+        let place = unsafe {
+            POINT {
+                x: GetSystemMetrics(SM_XVIRTUALSCREEN)
+                    + (at.x * f64::from(GetSystemMetrics(SM_CXVIRTUALSCREEN) - 1)) as i32,
+                y: GetSystemMetrics(SM_YVIRTUALSCREEN)
+                    + (at.y * f64::from(GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1)) as i32,
+            }
+        };
+        let mut flags = match (was.down, p.down) {
+            (false, true) => POINTER_FLAG_DOWN | POINTER_FLAG_INCONTACT,
+            (true, true) => POINTER_FLAG_UPDATE | POINTER_FLAG_INCONTACT,
+            (true, false) => POINTER_FLAG_UP,
+            (false, false) => POINTER_FLAG_UPDATE,
+        };
+        if near {
+            flags |= POINTER_FLAG_INRANGE;
+        }
+        let info = POINTER_TYPE_INFO {
+            r#type: PT_PEN,
+            Anonymous: POINTER_TYPE_INFO_0 {
+                penInfo: POINTER_PEN_INFO {
+                    pointerInfo: POINTER_INFO {
+                        pointerType: PT_PEN,
+                        pointerFlags: flags,
+                        ptPixelLocation: place,
+                        ..Default::default()
+                    },
+                    penFlags: if at.eraser {
+                        PEN_FLAG_ERASER | PEN_FLAG_INVERTED
+                    } else {
+                        PEN_FLAG_NONE
+                    },
+                    penMask: PEN_MASK_PRESSURE | PEN_MASK_TILT_X | PEN_MASK_TILT_Y,
+                    pressure: if p.down {
+                        (p.pressure.clamp(0.0, 1.0) * 1_024.0).max(1.0) as u32
+                    } else {
+                        0
+                    },
+                    rotation: 0,
+                    tiltX: at.tilt_x.clamp(-90.0, 90.0) as i32,
+                    tiltY: at.tilt_y.clamp(-90.0, 90.0) as i32,
+                },
+            },
+        };
+        // SAFETY: `dev` is open and `info` is filled for a pen.
+        if let Err(e) = unsafe { InjectSyntheticPointerInput(self.dev, &[info]) } {
+            log::debug!("pen: {e}");
+        }
+        self.last = p;
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for PenDevice {
+    fn drop(&mut self) {
+        // SAFETY: `dev` is ours and not used again.
+        unsafe { ::windows::Win32::UI::Controls::DestroySyntheticPointerDevice(self.dev) };
+    }
+}
+
 #[cfg(target_os = "windows")]
 impl InputSink for WindowsInput {
+    fn move_to(&mut self, x: f64, y: f64) {
+        let at = |v: f64| (v.clamp(0.0, 1.0) * 65_535.0).round() as i32;
+        Self::send(&[Self::mouse(
+            at(x),
+            at(y),
+            0,
+            win32::MOUSEEVENTF_MOVE | win32::MOUSEEVENTF_ABSOLUTE | win32::MOUSEEVENTF_VIRTUALDESK,
+        )]);
+    }
+
+    fn pen(&mut self, p: Pen) {
+        if self.pen.is_none() {
+            self.pen = PenDevice::new();
+        }
+        if let Some(d) = self.pen.as_mut() {
+            d.feed(p);
+        }
+    }
+
     fn move_by(&mut self, dx: f32, dy: f32) {
         let (ix, iy) = self.carry.push(dx, dy);
         if ix != 0 || iy != 0 {
@@ -232,6 +364,9 @@ impl InputSink for WindowsInput {
                 _ => MouseButton::Middle,
             };
             self.button(b, false);
+        }
+        if let Some(d) = self.pen.as_mut() {
+            d.feed(Pen::default());
         }
         self.carry.reset();
         self.scroll_carry.reset();

@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
 import 'package:yfph/core/prompter.dart';
 import 'package:yfph/media/sound_player.dart';
-import 'package:yfph/phone/avatar/avatar_screen.dart';
 import 'package:yfph/phone/multicam/multicam_screen.dart';
 import 'package:yfph/phone/prompter/prompter_screen.dart';
 import 'package:yfph/phone/sound/sound_screen.dart';
@@ -67,6 +67,10 @@ void main() {
       expect(find.text('Stop all sounds'), findsOneWidget);
 
       // Sound screen warns about headphones when mic + phone speaker are live.
+      for (final r in [RoleId.mic, RoleId.pcSound]) {
+        await core.run(StartRole(core.now.me.id, r, const {}));
+      }
+      await t.pump(const Duration(milliseconds: 10));
       await pumpScreen(t, const SoundScreen(), core: core, size: const Size(320, 568), text: 1.6);
       expect(find.text('Use headphones to stop echo'), findsOneWidget);
 
@@ -84,9 +88,7 @@ void main() {
     },
   );
 
-  testWidgets('V1, V2, V4 Multicam, Prompter, and Avatar fit 320px/1.6x and keep prompter place', (
-    t,
-  ) async {
+  testWidgets('V1, V2 Multicam and Prompter fit 320px/1.6x and keep prompter place', (t) async {
     final core = FakeCore(start: FakeCore.connected(), delay: Duration.zero);
     addTearDown(core.dispose);
 
@@ -97,10 +99,6 @@ void main() {
     await pumpScreen(t, const PrompterScreen(), core: core, size: const Size(320, 568), text: 1.6);
     expect(find.text('Teleprompter'), findsOneWidget);
     expect(find.text('Start reading'), findsOneWidget);
-
-    await pumpScreen(t, const AvatarScreen(), core: core, size: const Size(320, 568), text: 1.6);
-    expect(find.text('Avatar'), findsOneWidget);
-    expect(find.text('Fox'), findsOneWidget);
   });
 
   testWidgets('Group A & V screens generate prototype comparison shots', (t) async {
@@ -109,9 +107,8 @@ void main() {
 
     await shoot(t, 'Voice', const VoiceScreen(), core: core, darkOnly: true);
     await shoot(t, 'Soundboard', const SoundboardScreen(), core: core, darkOnly: true);
-    await shoot(t, 'Sound', const SoundScreen(headphonesConnected: true), core: core);
+    await shoot(t, 'Sound', const SoundScreen(), core: core);
     await shoot(t, 'Multicam', const MulticamScreen(), core: core, darkOnly: true);
     await shoot(t, 'Prompter', const PrompterScreen(), core: core, darkOnly: true);
-    await shoot(t, 'Avatar', const AvatarScreen(), core: core, darkOnly: true);
   });
 }

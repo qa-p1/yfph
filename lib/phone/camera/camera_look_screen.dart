@@ -1,139 +1,109 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
-import 'package:yfph/core/commands.dart';
-import 'package:yfph/core/core_api.dart';
 import 'package:yfph/core/models.dart';
 
-/// Camera Look screen (`CameraLook.png`, always dark): backgrounds, filters, touch-up, tracking.
+import 'package:yfph/phone/camera/camera_picture.dart';
+import 'package:yfph/ui/camera_parts.dart';
+import 'package:yfph/ui/parts.dart';
+
+/// Background, filter and more for the camera (`CameraLook.png`, always dark). The computer does
+/// the work, so the phone stays cool, and the picture here is the one that others see.
 class CameraLookScreen extends ConsumerWidget {
   const CameraLookScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
-    final settings =
-        state.roles[state.me.id]?[RoleId.camera]?.settings ?? const <String, Object?>{};
+    final set = ref.roleSettings(RoleId.camera);
+    final background = set.str('background', 'none');
+    final own = ref.kept<String>('look.photo', '');
+    void change(Map<String, Object?> patch) => ref.setRole(RoleId.camera, patch);
 
-    final background = settings['background'] as String? ?? 'blur';
-    final blur = ((settings['blur'] as num?)?.toDouble() ?? 0.5) * 100;
-    final filter = settings['filter'] as String? ?? 'warm';
-    final skinSmooth = ((settings['skin_smooth'] as num?)?.toDouble() ?? 0.2) * 100;
-    final faceLight = ((settings['face_light'] as num?)?.toDouble() ?? 0.45) * 100;
-    final follow = settings['follow'] as bool? ?? true;
-    final eyeContact = settings['eye_contact'] as bool? ?? false;
-    final gestureZoom = settings['gesture_zoom'] as bool? ?? false;
+    Widget part(IconData icon, String label, String key, {bool both = false}) => LiveSlider(
+      icon: icon,
+      label: label,
+      labelWidth: 104,
+      min: both ? -100 : 0,
+      value: set.num0(key) * 100,
+      onMoving: (v) => change({key: v / 100}),
+      onChanged: (v) => change({key: v / 100}),
+    );
 
-    void update(Map<String, Object?> patch) {
-      core.run(ChangeRole(state.me.id, RoleId.camera, patch));
-    }
-
-    return Theme(
-      data: yfTheme(YfBrand.yfph.dark),
-      child: Builder(
-        builder: (context) {
-          final p = context.yf;
-          return YfPage(
-            title: 'Look',
-            children: [
-              // Processed picture preview card
-              ClipRRect(
-                borderRadius: BorderRadius.circular(YfRadii.picture),
-                child: AspectRatio(
-                  aspectRatio: 1.08,
-                  child: Container(
-                    color: p.raised,
-                    alignment: Alignment.center,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      spacing: YfSpace.s,
-                      children: [
-                        YfBadge(Ph.sparkle, size: 56, filled: background != 'none'),
-                        Text(
-                          background == 'none' ? 'Original picture' : 'Processed on PC',
-                          style: YfType.strong.copyWith(color: p.ink),
-                        ),
-                      ],
-                    ),
-                  ),
+    return DarkPage(
+      builder: (context) {
+        return YfPage(
+          title: 'Look',
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(YfRadii.picture),
+              child: AspectRatio(
+                aspectRatio: 1.08,
+                child: LookPicture(
+                  id: ref.live.me.id,
+                  meanwhile: CameraPicture(front: _front(set)),
                 ),
               ),
-              const YfSection('Background'),
-              YfChips<String>(
-                choices: const [
-                  YfChoice('none', 'My room'),
-                  YfChoice('blur', 'Blur'),
-                  YfChoice('beach', 'Beach'),
-                  YfChoice('green', 'Green screen'),
-                  YfChoice('photo', 'Your photo'),
-                ],
-                value: background,
-                onChanged: (v) => update({'background': v}),
+            ),
+            if (ref.myRole(RoleId.camera).run == RoleRun.off)
+              YfPrimaryButton(
+                label: 'Turn the camera on',
+                icon: Ph.videoCamera,
+                onTap: () => unawaited(ref.startRole(context, RoleId.camera)),
               ),
-              if (background == 'blur')
-                YfCard(
-                  child: YfSliderRow(
-                    label: 'Blur',
-                    icon: Ph.drop,
-                    value: blur.clamp(0, 100),
-                    onChanged: (v) => update({'blur': v / 100}),
-                  ),
-                ),
-              const YfSection('Filter'),
-              YfChips<String>(
-                scroll: true,
-                choices: const [
-                  YfChoice('none', 'None'),
-                  YfChoice('warm', 'Warm'),
-                  YfChoice('cool', 'Cool'),
-                  YfChoice('mono', 'Mono'),
-                  YfChoice('film', 'Film'),
-                ],
-                value: filter,
-                onChanged: (v) => update({'filter': v}),
+            const YfSection('Background'),
+            BackgroundChips(value: background, onChanged: (v) => change({'background': v})),
+            if (own.isNotEmpty && background == own)
+              YfQuietButton(
+                label: 'Choose another photo',
+                icon: Ph.image,
+                onPage: true,
+                onTap: () =>
+                    unawaited(pickBackground(context, ref, (v) => change({'background': v}))),
               ),
-              YfCard.rows([
-                YfSliderRow(
-                  label: 'Skin smooth',
-                  icon: Ph.sparkle,
-                  value: skinSmooth.clamp(0, 100),
-                  onChanged: (v) => update({'skin_smooth': v / 100}),
-                ),
-                YfSliderRow(
-                  label: 'Face light',
-                  icon: Ph.lightbulb,
-                  value: faceLight.clamp(0, 100),
-                  onChanged: (v) => update({'face_light': v / 100}),
-                ),
-              ]),
-              YfCard.rows([
-                YfSwitchRow(
-                  icon: Ph.cornersOut,
-                  title: 'Follow my face',
-                  detail: 'Keeps you centred when you move',
-                  value: follow,
-                  onChanged: (v) => update({'follow': v}),
-                ),
-                YfSwitchRow(
-                  icon: Ph.eye,
-                  title: 'Look at the lens',
-                  detail: 'Corrects your eye line',
-                  value: eyeContact,
-                  onChanged: (v) => update({'eye_contact': v}),
-                ),
-                YfSwitchRow(
-                  icon: Ph.handPeace,
-                  title: 'Gesture zoom',
-                  detail: 'Show two fingers to zoom',
-                  value: gestureZoom,
-                  onChanged: (v) => update({'gesture_zoom': v}),
-                ),
-              ]),
-            ],
-          );
-        },
-      ),
+            if (background == 'blur') YfCard(child: part(Ph.drop, 'Blur', 'blur')),
+            const YfSection('Filter'),
+            YfChips<String>(
+              scroll: true,
+              choices: cameraFilters,
+              value: set.str('filter', 'none'),
+              onChanged: (v) => change({'filter': v}),
+            ),
+            YfCard.rows([
+              part(Ph.sparkle, 'Skin smooth', 'skin_smooth'),
+              part(Ph.lightbulb, 'Face light', 'face_light'),
+              part(Ph.sun, 'Brightness', 'brightness', both: true),
+              part(Ph.thermometer, 'Warmth', 'warmth', both: true),
+            ]),
+            YfCard.rows([
+              YfSwitchRow(
+                icon: Ph.userFocus,
+                title: 'Follow my face',
+                detail: 'Keeps you centred when you move',
+                value: set.yes('follow'),
+                onChanged: (v) => change({'follow': v}),
+              ),
+              YfSwitchRow(
+                icon: Ph.eye,
+                title: 'Look at the lens',
+                detail: 'Corrects your eye line a little',
+                value: set.yes('eye_contact'),
+                onChanged: (v) => change({'eye_contact': v}),
+              ),
+              YfSwitchRow(
+                icon: Ph.handPeace,
+                title: 'Gesture zoom',
+                detail: 'Show two fingers to zoom, a fist to go back',
+                value: set.yes('gesture_zoom'),
+                onChanged: (v) => change({'gesture_zoom': v}),
+              ),
+            ]),
+          ],
+        );
+      },
     );
   }
+
+  static bool _front(Map<String, Object?> set) => set.str('lens', 'front') == 'front';
 }

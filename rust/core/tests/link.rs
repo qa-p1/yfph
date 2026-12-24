@@ -611,3 +611,22 @@ async fn forget_closes_link_and_delivers_bye_forgotten() {
         .expect_err("forgotten peer cannot reconnect");
     assert_eq!(err.code(), FailureCode::Refused);
 }
+
+#[tokio::test]
+async fn the_clock_of_the_other_side_is_known() {
+    let (a, b) = (TempDir::new("clock_pc"), TempDir::new("clock_phone"));
+    let (pc, _pc_ev) = make_hub(&a, "pc-1", "Desk PC", DeviceKind::Linux).await;
+    let (phone, _phone_ev) = make_hub(&b, "phone-1", "Phone", DeviceKind::Android).await;
+    let port = pc.listen().await.expect("listen");
+    let offer = loopback_offer(&pc, port, now_secs());
+    let id = phone.pair_link(&offer.link()).await.expect("pair");
+    assert_eq!(phone.clock_offset(&id), None);
+    let begun = std::time::Instant::now();
+    while begun.elapsed().as_secs() < 3 {
+        phone.watch_clock(&id);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    // Both sides are this process, so their clocks are the same one.
+    let off = phone.clock_offset(&id).expect("known by now");
+    assert!(off.abs() < 1.0, "{off}");
+}

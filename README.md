@@ -2,72 +2,75 @@
 
 # yfph
 
-**Your phone is the hardware your PC is missing.** Webcam, mic, touchpad, keyboard, control deck,
-gamepad, second screen and more. Free, private, no account.
+**Your phone is the hardware your computer is missing.** Turn it into the webcam, microphone, touchpad, keyboard, controller, control deck or second screen of your computer, several at once.
 
-Android, iOS, Windows, macOS and Linux. MIT licence.
+Free, open source, no account, no ads. Android, iPhone and iPad, Windows, Mac and Linux.
 
-## Project principles
+## What it does
 
-- **Free & MIT:** No paid services, accounts, developer lock-in, or GPL dependencies.
-- **Private & local:** Talks only to paired devices on your local network or USB/Bluetooth — zero analytics, ads, or crash uploads.
-- **Never silent:** Active camera, mic, or screen sharing is always visible on both devices with one-tap stop.
-- **Not in scope:** File transfer, clipboard sync, notes, and chat are intentionally excluded.
+- **Camera and mic:** your phone's camera and microphone in Zoom, Discord, OBS and every other app, with looks, blur, noise removal, voices and a soundboard.
+- **Control:** touchpad, keyboard, a control deck with your own buttons, slides with a laser, jog wheel and TV remote.
+- **Play:** game controller, steering wheel and your own layouts. Friends join a party with their browser.
+- **Screens:** second screen, the computer's screen on the phone, a pen tablet and a video wall.
+- **Sound:** the computer's sound on your phone, also on several phones at the same moment.
+- **Words:** dictate, captions and translate, worked out on your own computer.
+- **More:** Watch for a pet, a baby or your home, a document camera, time-lapse, avatars, music pads, automations and plugins.
+- **Never silent:** a camera, mic or shared screen that is on shows on both devices, and one tap stops it.
 
-## Current status
+Sending files, sharing the clipboard, notes and chat are not its job.
 
-> **50 of 72** plan tasks completed (`docs/plan.md`), **37 of 54** app screens implemented (`lib/app/router.dart`), plus Rust/Android WIP committed for Groups **D** and **P**.
+## Get it
 
-| Group | Scope | Status | Progress log |
-|---|---|---|---|
-| **F** (F1–F4) | Project skeleton, `yf_kit` design system, router, `FakeCore`, CI workflows | Done | [docs/progress/F.md](docs/progress/F.md) |
-| **L** (L1–L5) | Noise/SPAKE2 pairing (QR & 6-digit), mDNS discovery, auto-reconnect, Rust engine & FFI/IPC bridge | Done | [docs/progress/L.md](docs/progress/L.md) |
-| **C** (C1–C5) | Cross-platform pointer/keys, Unicode typing, touchpad gestures, front-app/shortcuts/setup, deck, presets & slides | Done | [docs/progress/C.md](docs/progress/C.md) |
-| **M** (M1–M8) | Virtual camera (Win11 COM DLL, Linux `v4l2loopback`, macOS OBS Virtual Camera), virtual mic (Linux PulseAudio/PipeWire, MIT macOS CoreAudio HAL driver, Windows VB-CABLE), WebRTC signaling, framing, CameraLook Fx, VoiceChain DSP, live preview, battery/thermal care & Android foreground service | Done | [docs/progress/M.md](docs/progress/M.md) |
-| **S** (S1–S13) | Core phone & desktop UI screens (Main, Pair, Home, Roles, Devices, Camera, CameraLook, Mic, Touchpad, Keyboard, Deck, DeckEdit, Slides, Presets, PresetEdit, Meeting, Settings/Backup/Help, PCPair, Tray/Shell, PCHome, PCCameras, PCSound, PCDeck, PCInput, PCSettings) | Done | [docs/progress/S.md](docs/progress/S.md) |
-| **A** (A1–A4) | Voice changer (pure-Rust WSOLA + 12 voices), soundboard, PC↔phone stereo loopback, per-app mixer & guest mic | Done | [docs/progress/A.md](docs/progress/A.md) |
-| **V** (V1–V4) | Multi-camera director (PiP, fade, auto-cut), teleprompter, Windows 10 DirectShow virtual camera filter, tracking & VMC OSC avatar | Done | [docs/progress/V.md](docs/progress/V.md) |
-| **G** (G1–G4) | Virtual gamepad (ViGEmBus/`uinput`/keymap + rumble), tilt/wheel & 6 JSON layouts with QR share, air mouse/overlay/PowerPoint & Keynote slides, Party mode local WebSocket server & browser controller | Done | [docs/progress/G.md](docs/progress/G.md) |
-| **K** (K1–K4) | USB tethering/ADB/`usbmuxd` failover, Android 9+ Bluetooth HID no-install mode, jog wheel, PC stats, WoL/cancellable power/walk-away lock, `yfph-engine` CLI | Done | [docs/progress/K.md](docs/progress/K.md) |
-| **D** (D1–D6) | Virtual monitors, screen capture/sender, pen tablet injection, video wall & class share browser view | WIP (Rust + web viewer committed; Flutter screens pending) | [docs/progress/D.md](docs/progress/D.md) |
-| **P** (P1–P3) | Android phone screen/notifications bridges & multi-PC edge handoff | WIP (Rust + Kotlin bridges committed; Flutter screens & manifest pending) | [docs/progress/P.md](docs/progress/P.md) |
-| **W** (W1–W3) | Watch (motion/sound monitor), Scan (document camera/PDF), Shoot (time-lapse/stop motion) | Not started | — |
-| **T** (T1–T3) | Offline dictation/captions/translation, MIDI pads/piano/DJ, synced multi-phone speakers | Not started | — |
-| **X** (X1) | Easy control (head pointer, switch scanning, tremor filter) | Not started | — |
-| **U** (U1–U3) | Automations, sandboxed Lua plugins (`mlua`), TV remote | Not started | — |
-| **R** (R1–R3) | 60 s chaos soak test, speed/size benchmarks, desktop installers, site, `CHANGELOG.md`, `v1.0.0` release | Not started | — |
+Take the file for your device from [Releases](https://github.com/qa-p1/yfph/releases), once for the computer and once for the phone. The computer shows a code, and the phone scans it. Each release says how to install it.
 
-## Repository layout
+- **Android 7 or later:** `yfph-android-arm64.apk`, or `yfph-android-universal.apk` if it does not fit your phone. Allow your browser to install apps.
+- **iPhone and iPad, iOS 15 or later:** `yfph-ios-unsigned.ipa`. It is unsigned, so it needs a sideloading tool: add `altstore.json` as a source in AltStore or SideStore, or open the file with Sideloadly. With a free Apple ID it has to be renewed every 7 days.
+- **Windows 11, or Windows 10 22H2:** `yfph-windows-setup.exe`, or `yfph-windows-x64.zip` without installing. SmartScreen warns: press More info, then Run anyway. It asks once more for the camera and the firewall.
+- **macOS 13 or later:** `yfph-macos.dmg`. macOS refuses the first time: open System Settings, Privacy and Security, Open Anyway.
+- **Linux (Debian 12, Ubuntu 22.04, Mint 21 or later):** `yfph-linux-amd64.deb`, `yfph-linux-x86_64.AppImage` or `yfph-linux-x64.tar.gz`. The camera, pointer and keys need your password once.
 
-- `lib/` — Flutter app (`app/`, `core/`, `media/`, `ui/`, `phone/`, `desk/`) using Riverpod 3 (no codegen) and `go_router`
-- `packages/yf_kit/` — Locked design system tokens, themes, icons, and reusable UI components
-- `rust/` — Rust workspace:
-  - `rust/core/` — Protocol, Noise/SPAKE2 crypto, pairing, reconnect, shared state/models
-  - `rust/bridge/` — Flutter↔Rust FFI bridge (`flutter_rust_bridge`)
-  - `rust/engine/` — Desktop daemon (`yfph-engine`), media/DSP, virtual drivers, input/gamepad/pen injection, Party server, CLI
-- `native/` — Native C/C++ virtual drivers (MIT):
-  - `native/windows/vcam/` — Windows 11 Media Foundation virtual camera COM DLL
-  - `native/windows/vcam10/` — Windows 10 DirectShow virtual camera filter
-  - `native/macos/vmic/` — Original MIT macOS CoreAudio HAL `AudioServerPlugIn`
-- `android/app/src/main/kotlin/io/github/qap1/yfph/` — Android Bluetooth HID, Accessibility, and NotificationListener bridges
-- `web/` — Zero-framework browser UIs (`web/party/` for Party mode, `web/view/` for class share)
-- `assets/` — Icons, shortcuts, deck/preset/voice/layout JSONs, studio backgrounds, built-in sound clips
-- `docs/` — Specification, architecture, design, plan, findings, real-device test checklist, and per-group progress logs
+yfph is built and tested by machines, and some things have not been tried on real devices yet. They are listed in [docs/device-tests.md](docs/device-tests.md).
 
-## Running & checking locally
+## How it works
 
-Run the Flutter app without a second device using `FakeCore`:
+- **Flutter** draws every screen on every device.
+- **A core in Rust** holds the keys, pairing, the encrypted link and the messages.
+- **`yfph-engine`**, a program on the computer, does the system work: the virtual camera and mic, the pointer and keys, and the rest.
+- **Video and sound** use WebRTC directly between the devices, with no servers.
+
+## Privacy
+
+yfph has no account, no ads and no analytics, and nobody counts what you do. Phone and computer talk to each other directly and encrypted, over your own network or a cable.
+
+- **The internet:** only for a download that you start. That is speech and translation models from Hugging Face, and on Windows the free drivers that some features need, from the pages of their makers.
+- **Your own network:** also a TV, lamp or OBS when you add one, and what a plugin of yours names.
+
+## From a terminal
 
 ```sh
-YFPH_FAKE=1 flutter run
+yfph start webcam          # and: yfph stop webcam
+yfph preset "Meeting"
+yfph mute --toggle
+yfph deck "Mute mic"
+yfph status --json
+yfph check                 # what of this computer is ready
 ```
 
-Useful environment variables:
+It ends with 0 when it is done, 1 when not, 2 for wrong words and 3 when yfph is not running.
 
-- `YFPH_ENGINE=/path/to/yfph-engine` — override the bundled Rust engine binary
-- `YFPH_DIR=/some/folder` — isolate app data so multiple instances can run on one machine
+## Build it
 
-Verification suite (run before every commit):
+You need Flutter 3.50.3 and Rust 1.97, and on every computer CMake and Clang. On Ubuntu, `.github/linux_packages.sh` installs the system packages.
+
+```sh
+flutter pub get
+flutter build linux          # or: windows, macos
+dart run tool/engine.dart build
+```
+
+`YFPH_FAKE=1 flutter run` shows every page with made-up devices. `YFPH_DIR=/some/folder` keeps a second yfph apart, and `YFPH_ENGINE=/path/to/yfph-engine` uses another engine.
+
+Checks before a commit:
 
 ```sh
 dart format --set-exit-if-changed lib test tool
@@ -80,13 +83,28 @@ cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path rust/Cargo.toml
 ```
 
-## Documentation
+The rules are in [AGENTS.md](AGENTS.md).
 
-- [AGENTS.md](AGENTS.md) — Rules, coding standards, and commit checklist
-- [docs/spec.md](docs/spec.md) — Feature specification
-- [docs/architecture.md](docs/architecture.md) — Technical architecture and dependency list
-- [docs/design.md](docs/design.md) — Visual design system and screen rules
-- [docs/plan.md](docs/plan.md) — Full ordered task checklist (F1 → R3)
-- [docs/findings.md](docs/findings.md) — Real-platform findings, extra dependency licences, and CI observations
-- [docs/device-tests.md](docs/device-tests.md) — Step-by-step checks requiring real hardware
-- [docs/progress/](docs/progress/) — Per-group implementation notes
+## Where things are
+
+- `lib/`: the Flutter app. `app/`, `core/`, `ui/`, `media/`, and the pages in `phone/` and `desk/`.
+- `packages/yf_kit/`: the [design that all yf apps share](packages/yf_kit/README.md). It is not changed here.
+- `packages/flutter_webrtc/`: the WebRTC of phones, with a few additions.
+- `rust/core`: messages, pairing, encryption and the link. `rust/bridge` brings it into the phone app.
+- `rust/engine`: `yfph-engine`, the program on the computer that does the work and is the command line. `rust/screen` gets pictures from Wayland.
+- `native/`: the [camera for Windows](native/windows/vcam/README.md) and the microphone for macOS.
+- `examples/plugins`: example plugins.
+- `web/`: the pages for party guests and a class. `site/`: the page that the code opens.
+- `docs/`: [what it does](docs/spec.md), [how it is built](docs/architecture.md), [design](docs/design.md), [plan](docs/plan.md), [plugins](docs/plugins.md), [what was found out](docs/findings.md) and [what needs a real device](docs/device-tests.md).
+
+## The yf series
+
+- [yfdm](https://github.com/qa-p1/yfdm): your fav download manager.
+- [yfmp](https://github.com/qa-p1/yfmp): your fav music player.
+- [yfme](https://github.com/qa-p1/yfme): your fav me, one private chat with yourself.
+- [yfph](https://github.com/qa-p1/yfph): your phone as the hardware your computer is missing.
+- [yfvp](https://github.com/qa-p1/yfvp): your fav video player.
+
+## Licence
+
+[MIT](LICENSE). The licences of what yfph is built on are in the app, under About.

@@ -287,6 +287,7 @@ class EngineCore implements CoreApi {
       case CommandErrorPush(:final id, :final failure):
         final c = _pending.remove(id);
         if (c != null && !c.isCompleted) c.completeError(failure);
+      case LocalPush():
       case UnknownPush():
         break;
     }

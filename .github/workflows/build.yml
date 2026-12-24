@@ -5,147 +5,280 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      # Alone, when only one system has to be looked at again.
+      only: { description: 'android, ios, macos, windows or linux; empty for all', default: '' }
+      # The draft of a release without a tag. GitHub sets the tag when the maker publishes it.
+      release: { description: 'like v1.0.0, to make its draft from this commit', default: '' }
+      mac: { description: The Mac to build on, default: macos-latest }
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+  # Names that only a debugger needs are left out of the programs for computers.
+  STRIP: 'true'
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   android:
+    if: ${{ !inputs.only || inputs.only == 'android' }}
     runs-on: ubuntu-24.04
+    outputs:
+      own_key: ${{ steps.key.outputs.own }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '17', cache: gradle }
+      - uses: dtolnay/rust-toolchain@master
         with:
-          distribution: temurin
-          java-version: '17'
-      - uses: dtolnay/rust-toolchain@stable
-        with:
+          toolchain: '1.97.0'
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: '3.50.4'
-          cache: true
+        with: { channel: stable, flutter-version: '${{ env.FLUTTER_VERSION }}', cache: true }
       - run: flutter pub get
-      - name: Build split APKs
-        run: flutter build apk --release --split-per-abi
-      - name: Build universal APK
-        run: flutter build apk --release
-      - name: Collect APKs
+      # Android installs a newer yfph over an older one only when both are signed with the same key. The maker's lies in the
+      # secrets of this repository. Without it a key made here signs it, and is thrown away.
+      - name: The key that signs it
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.YFPH_KEYSTORE_B64 }}
         run: |
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/yfph.jks"
+            echo "own=true" >> $GITHUB_OUTPUT
+          else
+            echo "own=false" >> $GITHUB_OUTPUT
+            echo "::warning::YFPH_KEYSTORE_B64 is not set. These APKs are signed with a key that is thrown away, so the next ones cannot be installed over them."
+          fi
+      - name: Build
+        env:
+          YFPH_KEYSTORE: ${{ steps.key.outputs.own == 'true' && format('{0}/yfph.jks', runner.temp) || '' }}
+          YFPH_KEYSTORE_PASSWORD: ${{ secrets.YFPH_KEYSTORE_PASSWORD }}
+          YFPH_KEY_ALIAS: ${{ secrets.YFPH_KEY_ALIAS }}
+          YFPH_KEY_PASSWORD: ${{ secrets.YFPH_KEY_PASSWORD }}
+        run: |
+          # The servers of Gradle and Maven say "too many" now and then.
+          again() { "$@" || { sleep 60; "$@"; } || { sleep 180; "$@"; }; }
           mkdir -p dist
+          again flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk dist/yfph-android-universal.apk
+          flutter build apk --release --split-per-abi
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk dist/yfph-android-arm64.apk
           cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk dist/yfph-android-arm32.apk
           cp build/app/outputs/flutter-apk/app-x86_64-release.apk dist/yfph-android-x86_64.apk
-          cp build/app/outputs/flutter-apk/app-release.apk dist/yfph-android-universal.apk
+          # Nothing in the app may report to Google. See the end of AndroidManifest.xml.
+          for f in dist/yfph-android-*.apk; do
+            if unzip -p "$f" AndroidManifest.xml | tr -d '\0' | grep -aq TransportBackendDiscovery; then echo "$f reports to Google"; exit 1; fi
+          done
+          ls -l dist
       - uses: actions/upload-artifact@v4
-        with:
-          name: android
-          path: dist/*.apk
+        with: { name: android, path: 'dist/*.apk' }
 
   ios:
-    runs-on: macos-latest
+    if: ${{ !inputs.only || inputs.only == 'ios' }}
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
+      - name: The newest Xcode here # device_info_plus needs the kits of iOS 26.1 and macOS 26.1
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: '1.97.0', targets: aarch64-apple-ios }
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: '3.50.4'
-          cache: true
+        with: { channel: stable, flutter-version: '${{ env.FLUTTER_VERSION }}', cache: true }
       - run: flutter pub get
-      - name: Build unsigned IPA
+      - name: Build an unsigned IPA
         run: |
           flutter build ios --release --no-codesign
           mkdir -p dist/Payload
-          cp -r build/ios/iphoneos/Runner.app dist/Payload/
-          (cd dist && zip -qr yfph-ios-unsigned.ipa Payload)
+          cp -R build/ios/iphoneos/Runner.app dist/Payload/
+          (cd dist && zip -qry yfph-ios-unsigned.ipa Payload)
           rm -rf dist/Payload
+          ls -l dist
       - uses: actions/upload-artifact@v4
-        with:
-          name: ios
-          path: dist/yfph-ios-unsigned.ipa
-
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: '3.50.4'
-          cache: true
-      - run: flutter pub get
-      - name: Build Windows app and engine
-        run: |
-          flutter build windows --release
-          dart run tool/engine.dart build --release
-      - name: Package Windows zip
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath dist/yfph-windows-x64.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: dist/yfph-windows-x64.zip
+        with: { name: ios, path: dist/yfph-ios-unsigned.ipa }
 
   macos:
-    runs-on: macos-latest
+    if: ${{ !inputs.only || inputs.only == 'macos' }}
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: The newest Xcode here # device_info_plus needs the kits of iOS 26.1 and macOS 26.1
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: '1.97.0', targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, cache-on-failure: true }
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: '3.50.4'
-          cache: true
+        with: { channel: stable, flutter-version: '${{ env.FLUTTER_VERSION }}', cache: true }
       - run: flutter pub get
-      - name: Build macOS app and engine
+      - name: Build the app and the disk image
         run: |
           flutter build macos --release
-          dart run tool/engine.dart build --release
-          codesign --force --deep --sign - build/macos/Build/Products/Release/yfph.app
-      - name: Package macOS dmg
+          # For Macs with Apple's own chip and with Intel's, like the app itself.
+          CARGO_PROFILE_RELEASE_STRIP=$STRIP dart run tool/engine.dart build --release --universal
+          APP=build/macos/Build/Products/Release/yfph.app
+          for f in yfph yfph-engine; do [ "$(lipo -archs "$APP/Contents/MacOS/$f" | wc -w)" -eq 2 ]; done
+          [ -d "$APP/Contents/Resources/yfph.driver" ]
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep "$APP"
+          mkdir -p dist dmg && cp -R "$APP" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname yfph -srcfolder dmg -ov -format UDZO dist/yfph-macos.dmg
+      - name: Smoke test
         run: |
-          mkdir -p dist/dmg
-          cp -R build/macos/Build/Products/Release/yfph.app dist/dmg/
-          ln -s /Applications dist/dmg/Applications
-          hdiutil create -volname yfph -srcfolder dist/dmg -ov -format UDZO dist/yfph-macos.dmg
+          APP=build/macos/Build/Products/Release/yfph.app/Contents/MacOS
+          python3 tool/smoke.py $APP/yfph $APP/yfph-engine --picture smoke-macos.png --installed
       - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: dist/yfph-macos.dmg
+        if: always()
+        with: { name: smoke-macos, path: 'smoke-macos*.png', if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: dist/yfph-macos.dmg }
 
-  linux:
-    runs-on: ubuntu-24.04
+  windows:
+    if: ${{ !inputs.only || inputs.only == 'windows' }}
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    env:
+      OUT: build/windows/x64/runner/Release
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: '1.97.0' }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, cache-on-failure: true }
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: '3.50.4'
-          cache: true
-      - name: Install Linux build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libasound2-dev libpulse-dev libudev-dev libclang-dev libxtst-dev libxkbcommon-dev libpipewire-0.3-dev libspa-0.2-dev libv4l-dev libsecret-1-dev libayatana-appindicator3-dev ninja-build cmake pkg-config
+        with: { channel: stable, flutter-version: '${{ env.FLUTTER_VERSION }}', cache: true }
       - run: flutter pub get
-      - name: Build Linux app and engine
+      - name: Build
+        run: |
+          flutter build windows --release
+          CARGO_PROFILE_RELEASE_STRIP=$STRIP dart run tool/engine.dart build --release
+          ls -l $OUT $OUT/bin
+          for f in yfph.exe yfph-engine.exe yfph_vcam.dll yfph_vcam32.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll bin/yfph.cmd models/face.onnx; do
+            [ -e "$OUT/$f" ] || { echo "$f is missing"; exit 1; }
+          done
+      - name: Zip and installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path "$env:OUT/*" -DestinationPath dist/yfph-windows-x64.zip
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          $v = (Select-String -Path pubspec.yaml -Pattern '^version: ([0-9.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DSrc=$PWD\$($env:OUT -replace '/', '\')" "/DOut=$PWD\dist" "/DVersion=$v" windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Smoke test
+        run: python tool/smoke.py $OUT/yfph.exe $OUT/yfph-engine.exe --picture smoke-windows.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: smoke-windows, path: 'smoke-windows*.png', if-no-files-found: ignore }
+      - name: Install and uninstall
+        shell: pwsh
+        run: |
+          function Check($ok, $what) { if (-not $ok) { Write-Error $what; exit 1 } }
+          $at = "$env:RUNNER_TEMP\yfph"
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $camera = 'HKLM:\SOFTWARE\Classes\CLSID'
+          function Cameras { Get-ChildItem $camera -Recurse -ErrorAction SilentlyContinue | Where-Object { "$($_.GetValue(''))" -like '*yfph Camera\yfph_vcam*' } }
+          Start-Process -Wait .\dist\yfph-windows-setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$at","/LOG=$env:RUNNER_TEMP\setup.log",'/TASKS=start,parts,path'
+          Get-Content "$env:RUNNER_TEMP\setup.log" | Select-String 'Run entry|parts|exit code' | Out-String | Write-Output
+          Check (Test-Path "$at\yfph-engine.exe") 'It was not installed'
+          Check ((Get-ItemProperty $run).'io.github.qap1.yfph' -like "*$at*--hidden*") 'It does not start with Windows'
+          Check ([Environment]::GetEnvironmentVariable('Path', 'User') -like "*$at\bin*") 'The terminal does not find it'
+          Check (Test-Path "$env:ProgramFiles\yfph Camera\yfph_vcam.dll") 'The camera is not there'
+          Check (Cameras) 'The camera is not registered'
+          Check (Get-NetFirewallRule -DisplayName 'yfph') 'The firewall does not let phones in'
+          & "$at\bin\yfph.cmd" --version
+          Check ($LASTEXITCODE -eq 0) 'yfph does not work in a terminal'
+          python tool/smoke.py "$at\yfph.exe" "$at\yfph-engine.exe" --installed
+          Check ($LASTEXITCODE -eq 0) 'The installed yfph does not work'
+          Start-Process -Wait "$at\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          for ($i = 0; $i -lt 60 -and (Test-Path "$at\yfph.exe"); $i++) { Start-Sleep 1 }
+          Check (-not (Test-Path "$at\yfph.exe")) 'It is still there'
+          Check (-not (Get-ItemProperty $run).'io.github.qap1.yfph') 'It still starts with Windows'
+          Check ([Environment]::GetEnvironmentVariable('Path', 'User') -notlike "*$at\bin*") 'The path is still there'
+          Check (-not (Test-Path "$env:ProgramFiles\yfph Camera")) 'The camera is still there'
+          Check (-not (Cameras)) 'The camera is still registered'
+          Check (-not (Get-NetFirewallRule -DisplayName 'yfph' -ErrorAction SilentlyContinue)) 'The rule of the firewall is still there'
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: 'dist/yfph-windows-*' }
+
+  linux:
+    if: ${{ !inputs.only || inputs.only == 'linux' }}
+    # The oldest there is, so that it runs on everything newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: '1.97.0' }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, cache-on-failure: true }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: '${{ env.FLUTTER_VERSION }}', cache: true }
+      - run: .github/linux_packages.sh
+      - run: flutter pub get
+      - name: Build
         run: |
           flutter build linux --release
-          dart run tool/engine.dart build --release
-      - name: Package Linux tar.gz
+          CARGO_PROFILE_RELEASE_STRIP=$STRIP dart run tool/engine.dart build --release
+      - name: Packages
         run: |
-          mkdir -p dist/yfph
-          cp -r build/linux/x64/release/bundle/* dist/yfph/
-          tar -czf dist/yfph-linux-x64.tar.gz -C dist yfph
+          sudo apt-get install -y -q dpkg-dev desktop-file-utils imagemagick x11-apps xvfb dbus-x11
+          desktop-file-validate linux/packaging/io.github.qap1.yfph.desktop
+          packaging/linux/pack.sh build/linux/x64/release/bundle "$(sed -n 's/^version: \([0-9.]*\).*/\1/p' pubspec.yaml)" dist
+          dpkg-deb -I dist/yfph-linux-amd64.deb
+      - name: Smoke test
+        run: |
+          try() { dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' python3 tool/smoke.py "$@"; }
+          mkdir unpacked && tar -C unpacked -xzf dist/yfph-linux-x64.tar.gz
+          try unpacked/yfph/yfph unpacked/yfph/bin/yfph --picture smoke-linux.png
+          sudo apt-get install -y -q ./dist/yfph-linux-amd64.deb
+          try /usr/lib/yfph/yfph /usr/bin/yfph --installed
+          sudo apt-get remove -y -q yfph && [ ! -e /usr/lib/yfph ]
+          APPIMAGE_EXTRACT_AND_RUN=1 dist/yfph-linux-x86_64.AppImage --version
       - uses: actions/upload-artifact@v4
-        with:
-          name: linux
-          path: dist/yfph-linux-x64.tar.gz
+        if: always()
+        with: { name: smoke-linux, path: 'smoke-linux*.png', if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: 'dist/yfph-linux-*' }
+
+  # The names of the files stand on the site and in the texts too. test/tool/release_test.dart compares them.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || (inputs.release && !inputs.only)
+    needs: [android, ios, macos, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.release || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - name: Gather
+        run: |
+          mkdir files
+          find got -type f -name 'yfph-*' -exec cp {} files/ \;
+          for f in yfph-android-{arm64,arm32,x86_64,universal}.apk yfph-ios-unsigned.ipa yfph-windows-setup.exe yfph-windows-x64.zip yfph-macos.dmg \
+            yfph-linux-amd64.deb yfph-linux-x86_64.AppImage yfph-linux-x64.tar.gz; do
+            [ -s "files/$f" ] || { echo "$f is missing"; exit 1; }
+          done
+          python3 tool/altstore.py files/yfph-ios-unsigned.ipa "$TAG" files/altstore.json
+          (cd files && sha256sum * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt .)
+          python3 tool/release_text.py "$TAG" text.md
+      - name: A draft of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ needs.android.outputs.own_key }}" != true ]; then
+            { echo '> [!WARNING]'; echo '> The APKs are signed with a key that was thrown away. A newer yfph cannot be installed over them. Set YFPH_KEYSTORE_B64 and its companions and build again before this is published.'; echo; cat text.md; } > with.md && mv with.md text.md
+          fi
+          # Built again for the same tag: only a draft may be made anew, never what people already have.
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null); then
+            [ "$draft" = true ] || { echo "$TAG is published already and stays as it is"; exit 0; }
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" files/* --draft --target "$GITHUB_SHA" --title "yfph ${TAG#v}" --notes-file text.md

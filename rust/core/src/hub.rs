@@ -3,7 +3,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, watch, Semaphore};
@@ -17,8 +17,8 @@ use crate::handshake::{
 use crate::identity::Identity;
 use crate::link::{spawn_link, ActiveLink};
 use crate::message::Message;
-use crate::model::{ByeReason, DeviceId, FoundDevice, Me};
-use crate::offer::{local_addrs, Offer};
+use crate::model::{ByeReason, DeviceId, DeviceKind, FoundDevice, Me, RoleId};
+use crate::offer::{local_addrs, Offer, TUNNEL};
 use crate::reconnect::race_connect;
 use crate::trust::{TrustStore, Trusted};
 use crate::wire::{read_raw_frame, write_raw_frame, MAX_HANDSHAKE_FRAME};
@@ -34,6 +34,38 @@ pub struct HubConfig {
     pub key: Option<[u8; 32]>,
     pub port: Option<u16>,
     pub ask: bool,
+}
+
+/// Which way to a trusted device is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Prefer {
+    /// The cable when there is one, else the network.
+    #[default]
+    Auto,
+    Cable,
+    Wifi,
+}
+
+impl Prefer {
+    /// The value of the `prefer` setting.
+    pub fn from_setting(v: Option<&str>) -> Self {
+        match v {
+            Some("cable") => Self::Cable,
+            Some("wifi") => Self::Wifi,
+            _ => Self::Auto,
+        }
+    }
+
+    /// The addresses to try, the best first.
+    pub fn sort(self, mut to: Vec<SocketAddr>, nets: &[[u8; 3]]) -> Vec<SocketAddr> {
+        let cable = |a: &SocketAddr| crate::offer::over_cable(a.ip(), nets);
+        match self {
+            Self::Auto => to.sort_by_key(|a| !cable(a)),
+            Self::Cable => to.retain(cable),
+            Self::Wifi => to.retain(|a| !cable(a)),
+        }
+        to
+    }
 }
 
 /// Events emitted by [`Hub`] as peers connect, disconnect, pair, and exchange messages.
@@ -63,6 +95,11 @@ struct HubInner {
     unfinished_sem: Arc<Semaphore>,
     pairing_sem: Arc<Semaphore>,
     listener_stop: Mutex<Option<watch::Sender<bool>>>,
+    prefer: Mutex<Prefer>,
+    /// What each device said it can do when it was last here.
+    can: Mutex<HashMap<DeviceId, Vec<RoleId>>>,
+    /// The address at the other end of each link.
+    at: Mutex<HashMap<DeviceId, IpAddr>>,
 }
 
 /// Manages this device's identity, trust store, pairing offers, listener, and encrypted peer links.
@@ -84,6 +121,9 @@ impl Hub {
             identity,
             trust,
             ask: cfg.ask,
+            prefer: Mutex::default(),
+            can: Mutex::default(),
+            at: Mutex::default(),
             configured_port: cfg.port,
             bound_port: AtomicU16::new(0),
             next_gen: AtomicU64::new(1),
@@ -213,11 +253,12 @@ impl Hub {
     /// Pairs with a computer by scanning its QR link.
     pub async fn pair_link(&self, link: &str) -> Result<DeviceId, CoreError> {
         let offer = Offer::parse(link, now_unix_secs())?;
-        let targets: Vec<SocketAddr> = offer
+        let mut targets: Vec<SocketAddr> = offer
             .addrs
             .iter()
             .map(|ip| SocketAddr::new(*ip, offer.port))
             .collect();
+        targets.splice(0..0, self.tunnel().await);
         if targets.is_empty() {
             return Err(CoreError::NotFound);
         }
@@ -244,7 +285,7 @@ impl Hub {
         })
         .await?;
 
-        let mut addr_strings = vec![winner.ip().to_string()];
+        let mut addr_strings = kept_address(winner);
         for ip in &offer.addrs {
             let s = ip.to_string();
             if !addr_strings.contains(&s) {
@@ -259,6 +300,7 @@ impl Hub {
             offer.port,
             true,
             false,
+            winner.ip(),
         )
         .await;
         Ok(peer_id)
@@ -298,22 +340,59 @@ impl Hub {
         })
         .await?;
 
-        let mut addr_strings = vec![winner.ip().to_string()];
+        let mut addr_strings = kept_address(winner);
         for a in &at.addresses {
             if !addr_strings.contains(a) {
                 addr_strings.push(a.clone());
             }
         }
 
-        let peer_id =
-            finalize_link(&self.inner, established, addr_strings, at.port, true, false).await;
+        let peer_id = finalize_link(
+            &self.inner,
+            established,
+            addr_strings,
+            at.port,
+            true,
+            false,
+            winner.ip(),
+        )
+        .await;
         Ok(peer_id)
+    }
+
+    /// The way over a cable with USB debugging, when it is open.
+    async fn tunnel(&self) -> Option<SocketAddr> {
+        if self.inner.identity.me().kind != DeviceKind::Android {
+            return None;
+        }
+        let there = TcpStream::connect(TUNNEL);
+        let there = tokio::time::timeout(Duration::from_millis(200), there).await;
+        matches!(there, Ok(Ok(_))).then_some(TUNNEL)
+    }
+
+    /// Whether the link to a device goes over a cable.
+    pub fn over_cable(&self, id: &DeviceId) -> bool {
+        let at = self.inner.at.lock().unwrap_or_else(|e| e.into_inner());
+        at.get(id)
+            .is_some_and(|ip| crate::offer::over_cable(*ip, &crate::offer::cable_nets()))
+    }
+
+    /// Which way [`Hub::connect`] takes from now on.
+    pub fn set_prefer(&self, p: Prefer) {
+        *self.inner.prefer.lock().unwrap_or_else(|e| e.into_inner()) = p;
     }
 
     /// Reconnects to an already trusted device without needing a pairing offer.
     pub async fn connect(&self, id: &DeviceId) -> Result<(), CoreError> {
         let trusted = self.inner.trust.get(id).ok_or(CoreError::NotFound)?;
-        let targets = parse_socket_addrs(&trusted.last_addresses, trusted.port);
+        let prefer = *self.inner.prefer.lock().unwrap_or_else(|e| e.into_inner());
+        let mut targets = prefer.sort(
+            parse_socket_addrs(&trusted.last_addresses, trusted.port),
+            &crate::offer::cable_nets(),
+        );
+        if prefer != Prefer::Wifi {
+            targets.splice(0..0, self.tunnel().await);
+        }
         if targets.is_empty() {
             return Err(CoreError::NotFound);
         }
@@ -337,7 +416,7 @@ impl Hub {
         })
         .await?;
 
-        let mut addr_strings = vec![winner.ip().to_string()];
+        let mut addr_strings = kept_address(winner);
         for a in &trusted.last_addresses {
             if !addr_strings.contains(a) {
                 addr_strings.push(a.clone());
@@ -351,6 +430,7 @@ impl Hub {
             trusted.port,
             true,
             false,
+            winner.ip(),
         )
         .await;
         Ok(())
@@ -367,6 +447,32 @@ impl Hub {
         }
     }
 
+    /// Whether a link to it is open right now.
+    pub fn is_linked(&self, id: &DeviceId) -> bool {
+        let g = self.inner.links.lock().unwrap_or_else(|e| e.into_inner());
+        g.contains_key(id)
+    }
+
+    /// What a device said it can do, when it was here since the start.
+    pub fn can_of(&self, id: &DeviceId) -> Vec<RoleId> {
+        let can = self.inner.can.lock().unwrap_or_else(|e| e.into_inner());
+        can.get(id).cloned().unwrap_or_default()
+    }
+
+    /// What to add to [`crate::clock::now_ms`] to get the time on the clock of `id`.
+    pub fn clock_offset(&self, id: &DeviceId) -> Option<f64> {
+        let g = self.inner.links.lock().unwrap_or_else(|e| e.into_inner());
+        g.get(id)?.offset()
+    }
+
+    /// Follows the clock of `id` closely for a moment. For as long as sound is played by it.
+    pub fn watch_clock(&self, id: &DeviceId) {
+        let g = self.inner.links.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(l) = g.get(id) {
+            l.watch_clock();
+        }
+    }
+
     /// Removes `id` from the trust store, sends `bye (forgotten)`, and closes any active link.
     pub fn forget(&self, id: &DeviceId) {
         self.inner.trust.remove(id);
@@ -376,6 +482,17 @@ impl Hub {
         };
         if let Some(active) = removed {
             active.close_with_bye(ByeReason::Forgotten);
+        }
+    }
+
+    /// Drops the connection to `id` without a goodbye, like a lost network does.
+    pub fn cut(&self, id: &DeviceId) {
+        let link = {
+            let guard = self.inner.links.lock().unwrap_or_else(|e| e.into_inner());
+            guard.get(id).cloned()
+        };
+        if let Some(link) = link {
+            link.close();
         }
     }
 
@@ -467,6 +584,7 @@ async fn handle_incoming(
                 DEFAULT_PORT,
                 save_trust,
                 true,
+                peer_addr.ip(),
             )
             .await;
             Ok(())
@@ -513,6 +631,7 @@ async fn handle_incoming(
                 DEFAULT_PORT,
                 save_trust,
                 true,
+                peer_addr.ip(),
             )
             .await;
             Ok(())
@@ -535,7 +654,16 @@ async fn handle_incoming(
                 addrs.insert(0, ip_str);
             }
 
-            let _ = finalize_link(&inner, established, addrs, existing.port, true, false).await;
+            let _ = finalize_link(
+                &inner,
+                established,
+                addrs,
+                existing.port,
+                true,
+                false,
+                peer_addr.ip(),
+            )
+            .await;
             Ok(())
         }
     }
@@ -611,8 +739,14 @@ async fn finalize_link(
     port: u16,
     save_trust: bool,
     emit_offer_used: bool,
+    at: IpAddr,
 ) -> DeviceId {
     let peer_id = established.peer.id.clone();
+    inner
+        .at
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(peer_id.clone(), at);
 
     if save_trust {
         let trusted = Trusted {
@@ -626,6 +760,12 @@ async fn finalize_link(
         };
         inner.trust.add(trusted);
     }
+
+    inner
+        .can
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(peer_id.clone(), established.peer.can.clone());
 
     let generation = inner.next_gen.fetch_add(1, Ordering::Relaxed);
     let inner_lost = Arc::clone(inner);
@@ -665,6 +805,14 @@ async fn finalize_link(
     peer_id
 }
 
+/// The address that worked, to be tried first the next time. The cable is always looked for anyway.
+fn kept_address(a: SocketAddr) -> Vec<String> {
+    if a == TUNNEL {
+        return Vec::new();
+    }
+    vec![a.ip().to_string()]
+}
+
 fn parse_socket_addrs(raw: &[String], port: u16) -> Vec<SocketAddr> {
     raw.iter()
         .filter_map(|s| s.parse::<IpAddr>().ok().map(|ip| SocketAddr::new(ip, port)))
@@ -676,4 +824,26 @@ pub(crate) fn now_unix_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_cable_goes_first_and_each_way_can_be_the_only_one() {
+        let at = |s: &str| s.parse::<SocketAddr>().expect("address");
+        let (wifi, cable) = (at("192.168.1.10:47100"), at("192.168.42.129:47100"));
+        let nets = [[192, 168, 42]];
+        let all = vec![wifi, cable];
+        assert_eq!(
+            Prefer::from_setting(None).sort(all.clone(), &nets),
+            [cable, wifi]
+        );
+        assert_eq!(
+            Prefer::from_setting(Some("cable")).sort(all.clone(), &nets),
+            [cable]
+        );
+        assert_eq!(Prefer::from_setting(Some("wifi")).sort(all, &nets), [wifi]);
+    }
 }

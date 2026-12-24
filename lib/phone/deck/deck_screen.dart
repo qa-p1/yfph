@@ -1,13 +1,20 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/core_api.dart';
+import 'package:yfph/core/deck_change.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/core/talk.dart';
+import 'package:yfph/ui/deck_board.dart';
 import 'package:yfph/ui/parts.dart';
+import 'package:yfph/ui/steps.dart';
 
-/// Programmable Stream-Deck style button grid (`Deck.png`, always dark).
+/// Buttons that do anything on the computer (`Deck.png`, always dark).
 class DeckScreen extends ConsumerStatefulWidget {
   const DeckScreen({super.key});
 
@@ -16,389 +23,362 @@ class DeckScreen extends ConsumerStatefulWidget {
 }
 
 class _DeckScreenState extends ConsumerState<DeckScreen> {
-  int _pageIndex = 0;
-  bool _editMode = false;
-  bool _followApp = true;
-  String? _openFolderId;
+  String? _page;
+  String? _folder;
+  bool _editing = false;
+
+  /// Buttons whose steps run right now.
+  final _running = <String>{};
+  double? _volume;
+  Timer? _settled;
+  DateTime _told = DateTime(0);
+
+  CoreApi get _core => ref.read(coreProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    final s = _core.now;
+    // A preset can say which page it wants.
+    final wanted = s.roles[s.me.id]?[RoleId.deck]?.settings['page'];
+    _page = _follow(s)?.id ?? (wanted is String ? wanted : ref.keptNow('deck.page', ''));
+  }
+
+  @override
+  void dispose() {
+    _settled?.cancel();
+    super.dispose();
+  }
+
+  DeckPage? _follow(CoreState s) =>
+      ref.keptNow('deck.follow', true) ? s.deck.pageFor(s.computer) : null;
+
+  void _go(String page) {
+    setState(() {
+      _page = page;
+      _folder = null;
+    });
+    ref.keep('deck.page', page);
+  }
+
+  Future<void> _run(DeckButton b, {bool long = false}) async {
+    if (b.folder != null) return setState(() => _folder = b.id);
+    if (b.tap.isEmpty && b.hold.isEmpty) {
+      return say(context, 'This button does nothing yet. Tap the pencil to change it.');
+    }
+    // The same button again stops steps that still run.
+    setState(() => _running.add(b.id));
+    await tryIt(
+      context,
+      () => _core.ask('deck.do', {'id': b.id, 'long': long}, '', const Duration(minutes: 5)),
+    );
+    if (mounted) setState(() => _running.remove(b.id));
+  }
+
+  void _slide(DeckButton b, double by) {
+    final v = ((_volume ?? _core.now.computer?.volume ?? .5) + by).clamp(0, 1).toDouble();
+    setState(() => _volume = v);
+    _settled?.cancel();
+    _settled = Timer(const Duration(milliseconds: 900), () {
+      _core.hint('mixer.all', {'volume': v});
+      if (mounted) setState(() => _volume = null);
+    });
+    final now = DateTime.now();
+    if (now.difference(_told).inMilliseconds < 50) return;
+    _told = now;
+    _core.hint('mixer.all', {'volume': v});
+  }
+
+  void _save(Deck deck) => unawaited(tryIt(context, () => _core.run(SaveDeck(deck))));
+
+  Future<void> _newPage(Deck deck) async {
+    final name = await askText(context, title: 'Name of the page', yes: 'Add it', max: 16);
+    if (name == null || !mounted) return;
+    final id = 'p${DateTime.now().millisecondsSinceEpoch}';
+    _save(deck.putPage(DeckPage(id: id, name: name)));
+    _go(id);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final core = ref.watch(coreProvider);
-    final state = ref.watch(stateProvider).value ?? core.now;
-    final deck = state.deck;
-    final pages = deck.pages;
-    final safeIdx = pages.isEmpty ? 0 : _pageIndex.clamp(0, pages.length - 1);
-    final currentPage = pages.isEmpty ? null : pages[safeIdx];
-    final openFolder = _openFolderId == null || currentPage == null
-        ? null
-        : currentPage.buttons.where((b) => b.id == _openFolderId).firstOrNull;
-    final visibleButtons = openFolder?.folder ?? currentPage?.buttons ?? const <DeckButton>[];
+    // Another app is in front on the computer.
+    ref.listen(stateProvider, (before, next) {
+      final (a, b) = (before?.value?.computer?.frontApp, next.value);
+      if (b == null || a == b.computer?.frontApp || _editing) return;
+      final page = _follow(b);
+      if (page != null && page.id != _page) _go(page.id);
+    });
+    final s = ref.live;
+    final deck = s.deck;
+    final page = deck.pages.where((p) => p.id == _page).firstOrNull ?? deck.pages.firstOrNull;
+    final folder = page?.buttons.where((b) => b.id == _folder && b.folder != null).firstOrNull;
+    final buttons = folder?.folder ?? page?.buttons ?? const <DeckButton>[];
+    final pc = ref.watch(reachableProvider) != null;
+    final now = ref.watch(topicProvider('deck'));
+    final corner = {
+      for (final e in (now?['corner'] as Map<Object?, Object?>? ?? const {}).entries)
+        '${e.key}': '${e.value}',
+      for (final id in _running) id: '…',
+      if (_volume != null)
+        for (final b in buttons)
+          if (b.slider) b.id: '${(_volume! * 100).round()}%',
+    };
 
-    return Theme(
-      data: yfTheme(YfBrand.yfph.dark),
-      child: Builder(
-        builder: (context) {
-          final p = context.yf;
-          return YfPage(
-            title: openFolder != null ? openFolder.label : 'Deck',
-            actions: [
-              if (openFolder != null)
-                YfIconButton(
-                  icon: Ph.arrowLeft,
-                  label: 'Close folder',
-                  onTap: () => setState(() => _openFolderId = null),
-                ),
+    return DarkPage(
+      builder: (context) {
+        final p = context.yf;
+        return YfPage(
+          title: folder?.label ?? 'Deck',
+          actions: [
+            if (page != null)
               YfIconButton(
-                icon: _editMode ? Ph.check : Ph.pencilSimple,
-                label: _editMode ? 'Done editing' : 'Edit deck',
-                filled: _editMode,
-                onTap: () => setState(() => _editMode = !_editMode),
+                icon: _editing ? Ph.check : Ph.pencilSimple,
+                label: _editing ? 'Done' : 'Change the deck',
+                filled: _editing,
+                onTap: () => setState(() => _editing = !_editing),
               ),
-            ],
-            children: [
-              if (pages.isNotEmpty)
-                YfChips<int>(
-                  scroll: true,
-                  choices: [for (var i = 0; i < pages.length; i++) YfChoice(i, pages[i].name)],
-                  value: safeIdx,
-                  onChanged: (i) => setState(() {
-                    _pageIndex = i;
-                    _openFolderId = null;
-                  }),
-                ),
-              if (_editMode)
-                Text(
-                  'Tap a button to edit, or drag to reorder.',
-                  style: YfType.caption.copyWith(color: p.inkSoft),
-                ),
-              if (pages.isEmpty)
-                YfEmpty(
-                  icon: Ph.squaresFour,
-                  title: 'No deck pages yet',
-                  detail: 'Add your first button to start a deck.',
-                  action: YfPrimaryButton(
-                    label: 'Add a button',
-                    icon: Ph.plus,
-                    onTap: () => context.push('/deck/new'),
-                  ),
-                )
-              else ...[
-                _DeckButtonsGrid(
-                  buttons: visibleButtons,
-                  editMode: _editMode,
-                  onTapButton: (btn) {
-                    if (_editMode) {
-                      context.push('/deck/${btn.id}');
-                      return;
-                    }
-                    if (btn.folder != null && btn.folder!.isNotEmpty) {
-                      setState(() => _openFolderId = btn.id);
-                      return;
-                    }
-                    core.run(RunButton(btn.id));
-                  },
-                  onLongPressButton: (btn) {
-                    if (_editMode) {
-                      _deleteWithUndo(context, core, deck, safeIdx, btn);
-                    } else if (btn.hold.isNotEmpty) {
-                      core.run(RunButton(btn.id, long: true));
+          ],
+          children: [
+            if (page != null)
+              YfChips<String>(
+                scroll: true,
+                choices: [
+                  for (final x in deck.pages) YfChoice(x.id, x.name),
+                  if (_editing) const YfChoice('+', 'New page', icon: Ph.plus),
+                ],
+                value: page.id,
+                onChanged: (id) => id == '+' ? unawaited(_newPage(deck)) : _go(id),
+              ),
+            if (!pc)
+              Text(
+                'Your computer is not connected, so the buttons wait.',
+                style: YfType.body.copyWith(color: p.inkSoft),
+              )
+            else if (_editing)
+              Text(
+                'Tap a button to change it. Press and drag to move it, or drop it on another one '
+                'for a folder.',
+                style: YfType.caption.copyWith(color: p.inkSoft),
+              ),
+            if (folder != null)
+              YfQuietButton(
+                label: 'Back to ${page!.name}',
+                icon: Ph.arrowLeft,
+                onPage: true,
+                onTap: () => setState(() => _folder = null),
+              ),
+            if (page == null)
+              YfEmpty(
+                icon: Ph.squaresFour,
+                title: 'No deck yet',
+                detail: pc
+                    ? 'Buttons that open apps, press keys, play sounds and more.'
+                    : 'Connect your computer. The deck is kept there.',
+                action: pc
+                    ? YfPrimaryButton(
+                        label: 'Make a page',
+                        icon: Ph.plus,
+                        onTap: () => unawaited(_newPage(deck)),
+                      )
+                    : null,
+              )
+            else
+              GestureDetector(
+                onHorizontalDragEnd: folder != null || _editing
+                    ? null
+                    : (d) {
+                        final v = d.primaryVelocity ?? 0;
+                        if (v.abs() < 200) return;
+                        final to = deck.pages.indexOf(page) + (v < 0 ? 1 : -1);
+                        if (to >= 0 && to < deck.pages.length) _go(deck.pages[to].id);
+                      },
+                child: DeckBoard(
+                  buttons: buttons,
+                  columns: MediaQuery.orientationOf(context) == Orientation.landscape ? 6 : 4,
+                  height: 101,
+                  on: {for (final id in now?['on'] as List<Object?>? ?? const <Object?>[]) '$id'},
+                  corner: corner,
+                  onTap: (b) {
+                    if (!_editing) {
+                      unawaited(_run(b));
+                    } else if (b.folder != null) {
+                      setState(() => _folder = b.id);
                     } else {
-                      context.push('/deck/${btn.id}');
+                      unawaited(context.push('/deck/${b.id}'));
                     }
                   },
-                  onAddTap: () => context.push('/deck/new'),
-                  onReorder: (from, to) {
-                    if (currentPage == null || openFolder != null) return;
-                    if (from == to || from >= currentPage.buttons.length) return;
-                    final nextButtons = [...currentPage.buttons];
-                    final moved = nextButtons.removeAt(from);
-                    final target = to.clamp(0, nextButtons.length);
-                    nextButtons.insert(target, moved);
-                    final nextPages = [
-                      for (var i = 0; i < pages.length; i++)
-                        i == safeIdx ? currentPage.copyWith(buttons: nextButtons) : pages[i],
-                    ];
-                    core.run(SaveDeck(deck.copyWith(rev: deck.rev + 1, pages: nextPages)));
+                  onLongPress: (b) {
+                    HapticFeedback.mediumImpact().ignore();
+                    b.hold.isEmpty
+                        ? unawaited(context.push('/deck/${b.id}'))
+                        : unawaited(_run(b, long: true));
                   },
-                ),
-                // Page indicator dots
-                if (pages.length > 1)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    spacing: YfSpace.xs,
-                    children: [
-                      for (var i = 0; i < pages.length; i++)
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          width: i == safeIdx ? 20 : 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: i == safeIdx ? p.accent : p.raised,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        ),
-                    ],
+                  onSlide: _slide,
+                  onAdd: () => unawaited(
+                    context.push('/deck/new?page=${page.id}&folder=${folder?.id ?? ''}'),
                   ),
-              ],
-              YfCard.rows([
-                YfSwitchRow(
-                  icon: Ph.arrowsLeftRight,
-                  title: 'Follow the open app',
-                  detail: 'Shows the right page by itself',
-                  value: _followApp,
-                  onChanged: (v) {
-                    setState(() => _followApp = v);
-                    core.run(ChangeRole(state.me.id, RoleId.deck, {'follow_app': v}));
-                  },
+                  moving: !_editing
+                      ? null
+                      : DeckMoves(
+                          to: (id, to) =>
+                              _save(deck.move(id, to, page: page.id, folder: folder?.id)),
+                          into: folder != null
+                              ? null
+                              : (id, on) => _save(deck.into(id, on, page: page.id)),
+                        ),
                 ),
-                YfRow(
-                  icon: Ph.gauge,
-                  title: 'PC monitor',
-                  detail: 'CPU 31%, GPU 58%, 62°',
-                  onTap: () => context.push('/stats'),
+              ),
+            if (folder != null && _editing)
+              YfQuietButton(
+                label: 'Name and look of this folder',
+                icon: Ph.folder,
+                onPage: true,
+                onTap: () => unawaited(context.push('/deck/${folder.id}')),
+              ),
+            if (_editing && page != null && folder == null) _PageCard(deck: deck, page: page),
+            if (deck.pages.length > 1 && !_editing && folder == null)
+              ExcludeSemantics(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 6,
+                  children: [
+                    for (final x in deck.pages)
+                      Container(
+                        width: x.id == page?.id ? 20 : 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: x.id == page?.id ? p.accent : p.raised,
+                          borderRadius: BorderRadius.circular(YfRadii.pill),
+                        ),
+                      ),
+                  ],
                 ),
-                YfRow(
-                  icon: Ph.television,
-                  title: 'TV remote',
-                  detail: 'Living room TV',
-                  onTap: () => context.push('/tv'),
-                ),
-                YfRow(
-                  icon: Ph.lightning,
-                  title: 'Automations',
-                  detail: '4 running',
-                  onTap: () => context.push('/auto'),
-                ),
-              ]),
-            ],
-          );
-        },
-      ),
+              ),
+            if (!_editing) const _Rows(),
+          ],
+        );
+      },
     );
   }
+}
 
-  Future<void> _deleteWithUndo(
-    BuildContext context,
-    CoreApi core,
-    Deck deck,
-    int pageIdx,
-    DeckButton removed,
-  ) async {
-    final page = deck.pages[pageIdx];
-    final nextButtons = [
-      for (final b in page.buttons)
-        if (b.id != removed.id) b,
-    ];
-    final nextPages = [
-      for (var i = 0; i < deck.pages.length; i++)
-        i == pageIdx ? page.copyWith(buttons: nextButtons) : deck.pages[i],
-    ];
-    final updated = deck.copyWith(rev: deck.rev + 1, pages: nextPages);
-    await core.run(SaveDeck(updated));
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Removed "${removed.label}"'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () {
-            core.run(SaveDeck(deck.copyWith(rev: updated.rev + 1)));
+/// Name, app and place of a page.
+class _PageCard extends ConsumerWidget {
+  const _PageCard({required this.deck, required this.page});
+
+  final Deck deck;
+  final DeckPage page;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    void save(Deck d) => unawaited(tryIt(context, () => ref.read(coreProvider).run(SaveDeck(d))));
+    return YfCard.rows([
+      YfRow(
+        icon: Ph.textAa,
+        title: page.name,
+        detail: 'Name of this page',
+        trailing: InlineButton(
+          label: 'Change',
+          onTap: () async {
+            final name = await askText(
+              context,
+              title: 'Name of the page',
+              yes: 'Save',
+              start: page.name,
+              max: 16,
+            );
+            if (name != null) save(deck.putPage(page.copyWith(name: name)));
           },
         ),
       ),
-    );
-  }
-}
-
-class _DeckButtonsGrid extends StatelessWidget {
-  const _DeckButtonsGrid({
-    required this.buttons,
-    required this.editMode,
-    required this.onTapButton,
-    required this.onLongPressButton,
-    required this.onAddTap,
-    required this.onReorder,
-  });
-
-  final List<DeckButton> buttons;
-  final bool editMode;
-  final ValueChanged<DeckButton> onTapButton;
-  final ValueChanged<DeckButton> onLongPressButton;
-  final VoidCallback onAddTap;
-  final void Function(int from, int to) onReorder;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.yf;
-    final total = buttons.length + 1; // +1 for Add tile
-    final rowCount = (total / 4).ceil();
-
-    return Column(
-      spacing: YfSpace.s,
-      children: [
-        for (var r = 0; r < rowCount; r++)
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: YfSpace.s,
-              children: [
-                for (var c = 0; c < 4; c++)
-                  Expanded(
-                    child: Builder(
-                      builder: (context) {
-                        final idx = r * 4 + c;
-                        if (idx == buttons.length) {
-                          return _AddDeckTile(onTap: onAddTap);
-                        }
-                        if (idx > buttons.length) {
-                          return const SizedBox.shrink();
-                        }
-                        final btn = buttons[idx];
-                        final tile = _DeckButtonTile(
-                          button: btn,
-                          editMode: editMode,
-                          onTap: () => onTapButton(btn),
-                          onLongPress: () => onLongPressButton(btn),
-                        );
-                        if (!editMode) return tile;
-                        return DragTarget<int>(
-                          onAcceptWithDetails: (d) => onReorder(d.data, idx),
-                          builder: (context, candidates, _) => LongPressDraggable<int>(
-                            data: idx,
-                            feedback: SizedBox(
-                              width: 82,
-                              height: 82,
-                              child: Material(color: p.bg.withValues(alpha: 0), child: tile),
-                            ),
-                            child: Container(
-                              decoration: candidates.isNotEmpty
-                                  ? BoxDecoration(
-                                      border: Border.all(color: p.accent, width: 2),
-                                      borderRadius: BorderRadius.circular(YfRadii.card),
-                                    )
-                                  : null,
-                              child: tile,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _DeckButtonTile extends StatelessWidget {
-  const _DeckButtonTile({
-    required this.button,
-    required this.editMode,
-    required this.onTap,
-    required this.onLongPress,
-  });
-
-  final DeckButton button;
-  final bool editMode;
-  final VoidCallback onTap;
-  final VoidCallback onLongPress;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.yf;
-    final swatch = _swatchFor(button.color);
-    final bg = swatch?.color ?? p.surface;
-    final fg = swatch?.on ?? p.ink;
-    final badge = button.folder != null && button.folder!.isNotEmpty
-        ? '${button.folder!.length}'
-        : (button.slider ? '64%' : null);
-
-    return YfPress(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      radius: YfRadii.card,
-      color: bg,
-      haptic: true,
-      label: editMode ? 'Edit ${button.label}' : button.label,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 82),
-        child: Padding(
-          padding: const EdgeInsets.all(YfSpace.s),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            spacing: YfSpace.s,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(iconByName(button.icon), size: 20, color: fg),
-                  if (badge != null)
-                    Flexible(
-                      child: Text(
-                        badge,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: YfType.caption.copyWith(color: fg.withValues(alpha: 0.85)),
-                      ),
-                    ),
-                ],
-              ),
-              Text(
-                button.label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: YfType.caption.copyWith(color: fg, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
+      YfRow(
+        icon: Ph.appWindow,
+        title: (page.app ?? '').isEmpty ? 'Not for one app' : 'Shown with ${page.app}',
+        detail: 'This page comes up when the app is in front',
+        trailing: InlineButton(
+          label: (page.app ?? '').isEmpty ? 'Choose' : 'Forget',
+          onTap: () async {
+            if ((page.app ?? '').isNotEmpty) {
+              return save(deck.putPage(page.copyWith(clearApp: true)));
+            }
+            final app = await editStep(context, ref, const DeckStep(kind: 'app'));
+            if (app != null) save(deck.putPage(page.copyWith(app: app.args.str('name'))));
+          },
         ),
       ),
-    );
+      PairRow([
+        YfQuietButton(
+          label: 'Move left',
+          icon: Ph.arrowLeft,
+          onTap: deck.pages.first.id == page.id ? null : () => save(deck.movePage(page.id, -1)),
+        ),
+        YfQuietButton(
+          label: 'Delete page',
+          icon: Ph.trash,
+          danger: true,
+          onTap: () async {
+            final yes =
+                page.buttons.isEmpty ||
+                await ask(
+                  context,
+                  title: 'Delete ${page.name}?',
+                  detail: 'Its ${page.buttons.length} buttons go too.',
+                  yes: 'Delete',
+                  danger: true,
+                );
+            if (yes) save(deck.removePage(page.id));
+          },
+        ),
+      ]),
+    ]);
   }
-
-  YfSwatch? _swatchFor(String name) => switch (name) {
-    'cobalt' => YfSwatch.cobalt,
-    'brick' => YfSwatch.brick,
-    'sun' => YfSwatch.sun,
-    'pine' => YfSwatch.pine,
-    'mist' => YfSwatch.mist,
-    'night' => null,
-    _ => null,
-  };
 }
 
-class _AddDeckTile extends StatelessWidget {
-  const _AddDeckTile({required this.onTap});
-
-  final VoidCallback onTap;
+/// What the computer does, the TV and the rules, one tap away.
+class _Rows extends ConsumerWidget {
+  const _Rows();
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.yf;
-    return YfPress(
-      onTap: onTap,
-      radius: YfRadii.card,
-      color: p.surface,
-      label: 'Add deck button',
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 82),
-        child: Padding(
-          padding: const EdgeInsets.all(YfSpace.s),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            spacing: YfSpace.s,
-            children: [
-              Icon(Ph.plus, size: 20, color: p.ink),
-              Text('Add', style: YfType.caption.copyWith(color: p.ink)),
-            ],
-          ),
-        ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(topicProvider('stats'));
+    final auto = ref.watch(topicProvider('auto'));
+    final tv = ref.kept<Map<String, Object?>>('tv.last', const {}).str('name');
+    final parts = [
+      if (stats?['cpu'] case final num v) 'CPU ${v.round()}%',
+      if (stats?['gpu'] case final num v) 'GPU ${v.round()}%',
+      if (stats?['temp'] case final num v) '${v.round()}°',
+    ];
+    final rules = auto?.maps('rules').where((r) => r.yes('on')).length;
+    return YfCard.rows([
+      YfSwitchRow(
+        icon: Ph.arrowsLeftRight,
+        title: 'Follow the open app',
+        detail: 'Shows the right page by itself',
+        value: ref.kept('deck.follow', true),
+        onChanged: (v) => ref.keep('deck.follow', v),
       ),
-    );
+      YfRow(
+        icon: Ph.gauge,
+        title: 'PC monitor',
+        detail: parts.isEmpty ? 'How busy and how warm it is' : parts.join(', '),
+        onTap: () => context.push('/stats'),
+      ),
+      YfRow(
+        icon: Ph.television,
+        title: 'TV remote',
+        detail: tv.isEmpty ? 'For the TV in your home' : tv,
+        onTap: () => context.push('/tv'),
+      ),
+      YfRow(
+        icon: Ph.lightning,
+        title: 'Automations',
+        detail: rules == null
+            ? 'When this happens, do that'
+            : rules == 0
+            ? 'None on yet'
+            : '$rules running',
+        onTap: () => context.push('/auto'),
+      ),
+    ]);
   }
 }

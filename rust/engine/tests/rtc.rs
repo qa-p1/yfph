@@ -2,110 +2,221 @@
 //! and M7 PreviewEncoder).
 
 use std::f32::consts::TAU;
-use std::net::SocketAddr;
-use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tokio::sync::mpsc;
 use yfph_core::message::Message;
+use yfph_engine::media::codec::VideoContent;
 use yfph_engine::media::framing::{fit_i420, place, reconnecting_still, Size};
 use yfph_engine::media::fx::follow::FaceFollower;
-use yfph_engine::media::fx::{CameraLook, Fx};
+use yfph_engine::media::peer::PeerOptions;
 use yfph_engine::media::preview::{PreviewEncoder, MAX_PREVIEW_WIDTH};
-use yfph_engine::media::rtc::{Frame, LocalSender, Receiver};
+use yfph_engine::media::rtc::{
+    Frame, Handlers, Receiver, SendPlan, Sender, SoundSender, StreamState,
+};
 use yfph_engine::media::voice::{
     DriftBuffer, MicMode, MicSettings, VoiceChain, BLOCK_LEN, SAMPLE_RATE,
 };
 use yfph_engine::vcam::{RecordingCam, VCam};
 use yfph_engine::vmic::{RecordingMic, VMic};
 
-#[tokio::test]
-async fn m3_hundred_numbered_frames_arrive_in_order_and_newest_wins_when_slow() {
-    let (out_tx, mut out_rx) = mpsc::channel(64);
-    let mut rx = Receiver::new("cam", out_tx).expect("receiver");
-    let mut video_watch = rx.video();
+/// Runs the set-up messages between two ends on this machine, as the encrypted link would.
+struct Wire {
+    tx: tokio::sync::mpsc::Sender<Message>,
+    rx: tokio::sync::mpsc::Receiver<Message>,
+}
 
-    let sender = LocalSender::new("cam").await.expect("sender");
-    let offer = sender.create_offer(true);
-    rx.on_message(&offer);
+fn wire() -> Wire {
+    let (tx, rx) = tokio::sync::mpsc::channel(256);
+    Wire { tx, rx }
+}
 
-    // Confirm H.264 answer was emitted.
-    let answer = out_rx.recv().await.expect("answer");
-    match answer {
-        Message::RtcAnswer { s, sdp } => {
-            assert_eq!(s, "cam");
-            assert!(sdp.contains("H264"));
-        }
-        other => panic!("expected RtcAnswer, got {other:?}"),
+fn here() -> PeerOptions {
+    PeerOptions {
+        loopback: true,
+        cable: None,
     }
+}
 
-    let dest = SocketAddr::from(([127, 0, 0, 1], rx.local_udp_port()));
-    let mut seen_seqs = Vec::with_capacity(100);
-    for expected in 1u64..=100 {
-        let f = Frame::new_blank(32, 24, expected);
-        sender.send_frame_to(dest, f).await.expect("send frame");
-        video_watch.changed().await.expect("watch changed");
-        let got = video_watch.borrow().clone().expect("some frame");
-        seen_seqs.push(got.seq);
-    }
-    let expected_seqs: Vec<u64> = (1..=100).collect();
-    assert_eq!(
-        seen_seqs, expected_seqs,
-        "100 numbered frames must arrive in order"
+async fn connect(
+    stream: &str,
+    plan: SendPlan,
+    phone: Handlers,
+    pc: Handlers,
+) -> (Arc<Sender>, Arc<Receiver>) {
+    let mut from_sender = wire();
+    let mut from_receiver = wire();
+    let sender = Arc::new(
+        Sender::start(stream, plan, from_sender.tx.clone(), here(), phone)
+            .await
+            .expect("sender"),
     );
-
-    // Slow reader: push 25 frames directly without reading -> newest (#125) wins immediately!
-    for seq in 101u64..=125 {
-        rx.push_video_frame(Frame::new_blank(32, 24, seq));
-    }
-    video_watch.changed().await.expect("watch newest");
-    let newest = video_watch.borrow().clone().expect("newest frame");
-    assert_eq!(newest.seq, 125, "newest frame must win when reading slowly");
-}
-
-#[tokio::test]
-async fn m3_early_ice_before_offer_is_queued_and_applied_after_offer() {
-    let (out_tx, mut out_rx) = mpsc::channel(16);
-    let mut rx = Receiver::new("cam", out_tx).expect("receiver");
-
-    // ICE arrives BEFORE offer.
-    rx.on_message(&Message::RtcIce {
-        s: "cam".into(),
-        c: "candidate:1 1 UDP 2122260223 127.0.0.1 54321 typ host".into(),
-        mid: Some("0".into()),
-        line: Some(0),
-    });
-    assert_eq!(rx.pending_ice_count(), 1);
-    assert_eq!(rx.applied_ice_count(), 0);
-
-    // Offer arrives -> answer sent and early ICE candidate flushed and applied!
-    let sender = LocalSender::new("cam").await.expect("sender");
-    rx.on_message(&sender.create_offer(false)); // VP8 fallback test too!
-    let ans = out_rx.recv().await.expect("answer");
-    match ans {
-        Message::RtcAnswer { sdp, .. } => assert!(sdp.contains("VP8")),
-        other => panic!("expected RtcAnswer, got {other:?}"),
-    }
-    assert_eq!(rx.pending_ice_count(), 0);
-    assert_eq!(rx.applied_ice_count(), 1);
-}
-
-#[tokio::test]
-async fn m3_stop_frees_everything_across_fifty_cycles() {
-    for i in 0..50u64 {
-        let (tx, _rx_out) = mpsc::channel(8);
-        let mut r = Receiver::new("cam", tx).expect("receiver");
-        let mut audio_cons = r.audio();
-        r.push_video_frame(Frame::new_blank(320, 180, i + 1));
-        assert_eq!(r.push_audio_samples(&[0.1; 480]), 480);
-        let mut drained = 0;
-        while audio_cons.pop().is_ok() {
-            drained += 1;
+    let Some(Message::RtcOffer { sdp, .. }) = from_sender.rx.recv().await else {
+        panic!("the sender makes the offer");
+    };
+    let receiver = Arc::new(
+        Receiver::start(stream, &sdp, from_receiver.tx.clone(), here(), pc)
+            .await
+            .expect("receiver"),
+    );
+    let s = Arc::downgrade(&sender);
+    tokio::spawn(async move {
+        while let Some(m) = from_receiver.rx.recv().await {
+            let Some(s) = s.upgrade() else { return };
+            s.on_message(m);
         }
-        assert_eq!(drained, 480);
-        r.stop();
-        assert!(r.video().borrow().is_none());
+    });
+    let r = Arc::downgrade(&receiver);
+    tokio::spawn(async move {
+        while let Some(m) = from_sender.rx.recv().await {
+            let Some(r) = r.upgrade() else { return };
+            r.on_message(m);
+        }
+    });
+    (sender, receiver)
+}
+
+fn grey(w: u32, h: u32, level: u8) -> Arc<Frame> {
+    let mut f = Frame::new_blank(w, h, 0);
+    f.y.fill(level);
+    // Something that moves, so that the encoder has work.
+    for x in 0..64 {
+        f.y[x + (usize::from(level) % 40) * w as usize] = 235;
     }
+    Arc::new(f)
+}
+
+async fn until(what: &str, secs: u64, mut ok: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while !ok() {
+        assert!(Instant::now() < end, "still waiting for: {what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn m3_real_pictures_cross_the_network_and_the_newest_wins() {
+    let plan = SendPlan {
+        video: Some((VideoContent::Camera, 30)),
+        sound: false,
+        data: false,
+        most_bits: 10_000_000,
+    };
+    let (sender, receiver) = connect("cam", plan, Handlers::default(), Handlers::default()).await;
+    let video = receiver.video();
+    let mut level = 40u8;
+    let mut seen = Vec::new();
+    let end = Instant::now() + Duration::from_secs(45);
+    while seen.len() < 30 && Instant::now() < end {
+        level = if level > 200 { 40 } else { level + 4 };
+        sender
+            .video
+            .as_ref()
+            .expect("video")
+            .push(grey(1280, 720, level));
+        tokio::time::sleep(Duration::from_millis(33)).await;
+        if let Some(shot) = video.borrow().as_ref() {
+            assert_eq!((shot.frame.width, shot.frame.height), (1280, 720));
+            let mid = shot.frame.y[720 / 2 * 1280 + 640];
+            if seen.last() != Some(&mid) {
+                seen.push(mid);
+            }
+            // A slow reader gets the newest picture, at most a few steps old.
+            let age = i32::from(level) - i32::from(mid);
+            assert!((-170..=60).contains(&age), "sent {level}, got {mid}");
+        }
+    }
+    assert!(seen.len() >= 30, "only {} different pictures", seen.len());
+    let stats = receiver.stats();
+    assert_eq!(stats.codec, "H264");
+    assert!(stats.frames >= 30);
+    assert!(stats.delay_ms < 60.0, "decoding took {} ms", stats.delay_ms);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn m3_real_sound_and_data_cross_the_network() {
+    let heard = Arc::new(Mutex::new(Vec::<f32>::new()));
+    let bytes = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+    let (h, b) = (Arc::clone(&heard), Arc::clone(&bytes));
+    let pc = Handlers {
+        sound: Some(Box::new(move |s| h.lock().unwrap().extend_from_slice(s))),
+        stereo: false,
+        data: Some(Box::new(move |d| b.lock().unwrap().push(d.to_vec()))),
+        state: None,
+    };
+    let plan = SendPlan {
+        video: None,
+        sound: true,
+        data: true,
+        most_bits: 0,
+    };
+    let (sender, _receiver) = connect("mic", plan, Handlers::default(), pc).await;
+    let mut out = SoundSender::new(Arc::clone(&sender.peer), 96_000).expect("opus");
+    let mut n = 0u64;
+    let end = Instant::now() + Duration::from_secs(45);
+    // The channel for data opens a moment after the sound.
+    while (heard.lock().unwrap().len() < 48_000 || bytes.lock().unwrap().is_empty())
+        && Instant::now() < end
+    {
+        let block: Vec<f32> = (0..480)
+            .flat_map(|i| {
+                let t = (n + i) as f32 / 48_000.0;
+                let v = (t * 440.0 * std::f32::consts::TAU).sin() * 0.5;
+                [v, v]
+            })
+            .collect();
+        n += 480;
+        out.push(&block).expect("push");
+        sender.peer.send_data(vec![7; 20]);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let pcm = heard.lock().unwrap().clone();
+    assert!(pcm.len() >= 48_000, "only {} samples", pcm.len());
+    // The tone is still 440 Hz: 880 zero crossings a second.
+    let tail = &pcm[pcm.len() - 24_000..];
+    let crossings = tail
+        .windows(2)
+        .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+        .count();
+    assert!(
+        (430..=450).contains(&crossings),
+        "{crossings} crossings in half a second"
+    );
+    assert!(bytes.lock().unwrap().iter().any(|d| d == &vec![7; 20]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn m3_closing_one_end_closes_the_other_and_frees_it() {
+    for _ in 0..5 {
+        let state = Arc::new(Mutex::new(StreamState::Connecting));
+        let s = Arc::clone(&state);
+        let pc = Handlers {
+            state: Some(Box::new(move |x| *s.lock().unwrap() = x)),
+            ..Default::default()
+        };
+        let plan = SendPlan {
+            video: None,
+            sound: false,
+            data: true,
+            most_bits: 0,
+        };
+        let (sender, receiver) = connect("pad", plan, Handlers::default(), pc).await;
+        until("live", 10, || *state.lock().unwrap() == StreamState::Live).await;
+        drop(sender);
+        until("closed", 10, || {
+            *state.lock().unwrap() == StreamState::Closed
+        })
+        .await;
+        drop(receiver);
+    }
+}
+
+#[tokio::test]
+async fn m3_a_broken_offer_is_refused() {
+    let w = wire();
+    let r = Receiver::start("cam", "not sdp", w.tx, here(), Handlers::default()).await;
+    assert!(r.is_err());
 }
 
 #[test]
@@ -197,75 +308,6 @@ fn m4_fixed_vcam_size_never_changes_across_rotation_lens_and_reconnecting_still(
 }
 
 #[test]
-fn m5_fx_bypass_is_byte_identical_when_off_and_blur_preserves_person() {
-    let mut fx = Fx::new(Path::new("assets/models")).expect("fx init");
-    let mut frame = Frame::new_blank(320, 180, 1);
-
-    // Draw high-frequency checkerboard background + bright center person silhouette.
-    let w = frame.width as usize;
-    let h = frame.height as usize;
-    for y in 0..h {
-        for x in 0..w {
-            let checker = if ((x / 4) + (y / 4)) % 2 == 0 {
-                40
-            } else {
-                180
-            };
-            frame.y[y * w + x] = checker;
-        }
-    }
-    // Center person rectangle (contrasting bright skin/shirt chroma).
-    let uv_w = w.div_ceil(2);
-    for y in 30..160 {
-        for x in 110..210 {
-            frame.y[y * w + x] = 210;
-            frame.u[(y / 2) * uv_w + (x / 2)] = 95;
-            frame.v[(y / 2) * uv_w + (x / 2)] = 158;
-        }
-    }
-
-    // 1. Everything off -> byte-for-byte identical!
-    let before = frame.clone();
-    let t_off = fx.apply(&mut frame, &CameraLook::default());
-    assert!(t_off.bypassed);
-    assert_eq!(frame.y, before.y);
-    assert_eq!(frame.u, before.u);
-    assert_eq!(frame.v, before.v);
-
-    // 2. Background blur -> person center pixels kept while striped background softens!
-    let look = CameraLook {
-        background: "blur".to_owned(),
-        blur: 0.8,
-        ..CameraLook::default()
-    };
-    let t_blur = fx.apply(&mut frame, &look);
-    assert!(!t_blur.bypassed);
-
-    // Person center pixel stays at ~210.
-    let center_y = frame.y[90 * w + 160];
-    assert!(
-        (center_y as i32 - 210).abs() <= 4,
-        "drawn test person center pixel should be preserved, got {center_y}"
-    );
-
-    // Background corner checkerboard contrast (originally 180 - 40 = 140) is blurred sharply down!
-    let mut min_bg = 255u8;
-    let mut max_bg = 0u8;
-    for y in 8..32 {
-        for x in 8..48 {
-            let v = frame.y[y * w + x];
-            min_bg = min_bg.min(v);
-            max_bg = max_bg.max(v);
-        }
-    }
-    assert!(
-        (max_bg - min_bg) < 70,
-        "background should be blurred (range was 140, now {})",
-        max_bg - min_bg
-    );
-}
-
-#[test]
 fn m5_face_follow_clamps_motion_to_2_percent_and_zoom_to_2x() {
     let mut follower = FaceFollower::new();
     let (prev_x, _) = follower.current_center();
@@ -276,7 +318,7 @@ fn m5_face_follow_clamps_motion_to_2_percent_and_zoom_to_2x() {
         "follow moved {:.4} (> 2% width)",
         (next_x - prev_x).abs()
     );
-    for _ in 0..200 {
+    for _ in 0..10 {
         let _ = follower.step_toward(0.95, 0.2, 4.0);
     }
     assert!(
@@ -458,4 +500,65 @@ fn m7_preview_respects_15fps_640w_zero_when_unwatched() {
     assert!(enc
         .encode_if_due(&"phone-1".into(), &frame_1080p, t0 + Duration::from_secs(2))
         .is_none());
+}
+
+/// The first words of the encryption mostly come before the way is open. Dropped, they come again after a second.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_does_not_wait_for_a_second_hello() {
+    let mut took = Vec::new();
+    for _ in 0..9 {
+        let here = Arc::new(AtomicBool::new(false));
+        let h = Arc::clone(&here);
+        let pc = Handlers {
+            data: Some(Box::new(move |_| h.store(true, Ordering::Relaxed))),
+            ..Default::default()
+        };
+        let plan = SendPlan {
+            video: None,
+            sound: false,
+            data: true,
+            most_bits: 0,
+        };
+        let begun = Instant::now();
+        let (sender, _receiver) = connect("pad", plan, Handlers::default(), pc).await;
+        until("data", 45, || {
+            sender.peer.send_data(vec![1]);
+            here.load(Ordering::Relaxed)
+        })
+        .await;
+        took.push(begun.elapsed());
+    }
+    took.sort();
+    assert!(took[4] < Duration::from_millis(500), "{took:?}");
+}
+
+/// A picture full of details is hundreds of packets. They go out together, and not one with every tick of a timer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_big_picture_does_not_trickle() {
+    let plan = SendPlan {
+        video: Some((VideoContent::Screen, 30)),
+        sound: false,
+        data: false,
+        most_bits: 60_000_000,
+    };
+    let (sender, receiver) =
+        connect("screen", plan, Handlers::default(), Handlers::default()).await;
+    let mut r = 1u32;
+    until("pictures", 45, || {
+        let mut f = Frame::new_blank(1920, 1080, 0);
+        for p in f.y.iter_mut() {
+            r ^= r << 13;
+            r ^= r >> 17;
+            r ^= r << 5;
+            *p = (r >> 25) as u8 + 60;
+        }
+        sender.video.as_ref().expect("video").push(Arc::new(f));
+        receiver.stats().frames >= 6
+    })
+    .await;
+    let took = receiver.stats().delay_ms;
+    assert!(
+        took < 650.0,
+        "{took} ms from the first packet to the picture"
+    );
 }

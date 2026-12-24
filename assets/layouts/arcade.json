@@ -2,14 +2,16 @@
   "id": "arcade",
   "name": "Arcade stick",
   "parts": [
-    { "kind": "stick", "x": 0.04, "y": 0.22, "w": 0.30, "h": 0.60, "args": { "side": "arcade" } },
-    { "kind": "button", "x": 0.40, "y": 0.24, "w": 0.13, "h": 0.24, "args": { "label": "LP" } },
-    { "kind": "button", "x": 0.55, "y": 0.24, "w": 0.13, "h": 0.24, "args": { "label": "MP" } },
-    { "kind": "button", "x": 0.70, "y": 0.24, "w": 0.13, "h": 0.24, "args": { "label": "HP" } },
-    { "kind": "button", "x": 0.85, "y": 0.24, "w": 0.13, "h": 0.24, "args": { "label": "LB" } },
-    { "kind": "button", "x": 0.40, "y": 0.56, "w": 0.13, "h": 0.24, "args": { "label": "LK" } },
-    { "kind": "button", "x": 0.55, "y": 0.56, "w": 0.13, "h": 0.24, "args": { "label": "MK" } },
-    { "kind": "button", "x": 0.70, "y": 0.56, "w": 0.13, "h": 0.24, "args": { "label": "HK" } },
-    { "kind": "button", "x": 0.85, "y": 0.56, "w": 0.13, "h": 0.24, "args": { "label": "RB" } }
+    {"kind": "stick", "x": 0.04, "y": 0.24, "w": 0.28, "h": 0.6, "args": {"do": "eight"}},
+    {"kind": "button", "x": 0.38, "y": 0.24, "w": 0.13, "h": 0.26, "args": {"label": "Light", "do": "x"}},
+    {"kind": "button", "x": 0.53, "y": 0.24, "w": 0.13, "h": 0.26, "args": {"label": "Medium", "do": "y"}},
+    {"kind": "button", "x": 0.68, "y": 0.24, "w": 0.13, "h": 0.26, "args": {"label": "Heavy", "do": "rb"}},
+    {"kind": "button", "x": 0.83, "y": 0.24, "w": 0.13, "h": 0.26, "args": {"label": "LB", "do": "lb"}},
+    {"kind": "button", "x": 0.38, "y": 0.56, "w": 0.13, "h": 0.26, "args": {"label": "Light kick", "do": "a"}},
+    {"kind": "button", "x": 0.53, "y": 0.56, "w": 0.13, "h": 0.26, "args": {"label": "Medium kick", "do": "b"}},
+    {"kind": "button", "x": 0.68, "y": 0.56, "w": 0.13, "h": 0.26, "args": {"label": "Heavy kick", "do": "rt"}},
+    {"kind": "button", "x": 0.83, "y": 0.56, "w": 0.13, "h": 0.26, "args": {"label": "LT", "do": "lt"}},
+    {"kind": "button", "x": 0.04, "y": 0.04, "w": 0.12, "h": 0.14, "args": {"label": "Select", "do": "back"}},
+    {"kind": "button", "x": 0.84, "y": 0.04, "w": 0.12, "h": 0.14, "args": {"label": "Start", "do": "start"}}
   ]
 }

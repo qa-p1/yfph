@@ -1,5 +1,6 @@
 {
   "t": "rtc.answer",
   "s": "cam",
-  "sdp": "v=0\r\n"
+  "sdp": "v=0\r\n",
+  "of": "4Zq1"
 }

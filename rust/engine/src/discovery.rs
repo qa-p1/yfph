@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use mdns_sd::{ServiceDaemon, ServiceInfo};
+use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use yfph_core::error::CoreError;
-use yfph_core::model::{DeviceKind, Me};
+use yfph_core::model::{DeviceKind, FoundDevice, Me};
 use yfph_core::offer::local_addrs;
 use yfph_core::PROTOCOL;
 
@@ -249,6 +249,86 @@ fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
         end -= 1;
     }
     &s[..end]
+}
+
+/// Looks for other computers with yfph on this network.
+pub struct Finder {
+    daemon: ServiceDaemon,
+    found: Arc<Mutex<HashMap<String, FoundDevice>>>,
+}
+
+impl Finder {
+    pub fn start() -> Option<Self> {
+        let daemon = ServiceDaemon::new().ok()?;
+        let events = daemon.browse(SERVICE_TYPE).ok()?;
+        let found = Arc::new(Mutex::new(HashMap::new()));
+        let all = Arc::clone(&found);
+        thread::spawn(move || {
+            while let Ok(e) = events.recv() {
+                let mut g = all.lock().unwrap_or_else(|e| e.into_inner());
+                match e {
+                    ServiceEvent::ServiceResolved(info) => {
+                        let text = |k| info.get_property_val_str(k).unwrap_or_default();
+                        let f = found_device(
+                            text("id"),
+                            text("name"),
+                            text("kind"),
+                            text("s"),
+                            info.get_addresses()
+                                .iter()
+                                .map(ToString::to_string)
+                                .collect(),
+                            info.get_port(),
+                        );
+                        if let Some(f) = f {
+                            g.insert(info.get_fullname().to_owned(), f);
+                        }
+                    }
+                    ServiceEvent::ServiceRemoved(_, name) => {
+                        g.remove(&name);
+                    }
+                    _ => {}
+                }
+            }
+        });
+        Some(Self { daemon, found })
+    }
+
+    pub fn found(&self) -> Vec<FoundDevice> {
+        let g = self.found.lock().unwrap_or_else(|e| e.into_inner());
+        let mut all: Vec<_> = g.values().cloned().collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        all
+    }
+}
+
+impl Drop for Finder {
+    fn drop(&mut self) {
+        let _ = self.daemon.shutdown();
+    }
+}
+
+fn found_device(
+    id: &str,
+    name: &str,
+    kind: &str,
+    session: &str,
+    mut addresses: Vec<String>,
+    port: u16,
+) -> Option<FoundDevice> {
+    if id.is_empty() || addresses.is_empty() {
+        return None;
+    }
+    // Addresses of the first kind are the short ones, which always work at home.
+    addresses.sort_by_key(|a| a.contains(':'));
+    Some(FoundDevice {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        kind: serde_json::from_value(serde_json::Value::String(kind.to_owned())).ok()?,
+        addresses,
+        port,
+        session: (!session.is_empty()).then(|| session.to_owned()),
+    })
 }
 
 #[cfg(test)]

@@ -5,18 +5,27 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: The Mac to build on
+        default: macos-latest
+      one:
+        description: One test of the engine, only on the Mac, with everything that it prints
+        default: ''
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.ref }}-${{ inputs.one }}
   cancel-in-progress: true
 
 jobs:
   checks:
+    if: ${{ !inputs.one }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: '1.97.0'
           components: rustfmt, clippy
       - uses: subosito/flutter-action@v2
         with:
@@ -24,9 +33,7 @@ jobs:
           flutter-version: '3.50.4'
           cache: true
       - name: Install Linux dev libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libasound2-dev libpulse-dev libudev-dev libclang-dev libxtst-dev libxkbcommon-dev libpipewire-0.3-dev libspa-0.2-dev libv4l-dev libsecret-1-dev libayatana-appindicator3-dev
+        run: .github/linux_packages.sh test
       - name: Flutter pub get
         run: flutter pub get
       - name: Dart format
@@ -42,23 +49,98 @@ jobs:
       - name: Rust clippy
         run: cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
       - name: Rust test
+        env:
+          YFPH_CHAOS: '60'
         run: cargo test --manifest-path rust/Cargo.toml
       - name: Flutter test
         run: flutter test
 
+  # The real speech models, which have to be downloaded. The second time without any network: what is
+  # said never leaves the computer.
+  speech:
+    if: ${{ !inputs.one }}
+    runs-on: ubuntu-24.04
+    env:
+      YFPH_MODELS: ${{ github.workspace }}/build/speech
+      YFPH_SAMPLE: ${{ github.workspace }}/build/sample.wav
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.0'
+      - name: Install Linux dev libraries
+        run: .github/linux_packages.sh
+      - uses: actions/cache@v4
+        with:
+          path: build/speech
+          key: speech-${{ hashFiles('rust/engine/src/speech/models.rs') }}
+      # A speech of 1961 that belongs to nobody any more.
+      - name: A recorded sentence
+        run: |
+          mkdir -p build
+          curl -fsSL --retry 5 -o build/sample.wav https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.7.6/samples/jfk.wav
+      - name: Hear and translate
+        run: cargo test --manifest-path rust/Cargo.toml -p yfph_engine --test speech -- --ignored --nocapture --test-threads 1
+      - name: The same without a network
+        run: |
+          test="$(ls -t rust/target/debug/deps/speech-* | grep -v '\.d$' | head -1)"
+          sudo unshare -n env YFPH_MODELS="$YFPH_MODELS" YFPH_SAMPLE="$YFPH_SAMPLE" "$test" --ignored --test-threads 1
+
   engine:
+    if: ${{ !inputs.one }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04, windows-latest, '${{ inputs.mac || ''macos-latest'' }}']
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.0'
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, cache-on-failure: true, shared-key: engine }
       - name: Install Linux dev libraries
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libpulse-dev libudev-dev libclang-dev libxtst-dev libxkbcommon-dev libpipewire-0.3-dev libspa-0.2-dev libv4l-dev
+        run: .github/linux_packages.sh test
       - name: Test engine
         run: cargo test --manifest-path rust/Cargo.toml -p yfph_engine
+      - name: Camera for Windows
+        if: runner.os == 'Windows'
+        run: |
+          foreach ($arch in 'x64', 'Win32') {
+            cmake -S native/windows/vcam -B build/vcam/$arch -A $arch
+            cmake --build build/vcam/$arch --config Release
+            if ($LASTEXITCODE) { exit 1 }
+            & "build/vcam/$arch/Release/yfph_vcam_test.exe" "$pwd/build/vcam/$arch/Release/yfph_vcam.dll"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: Microphone for macOS
+        if: runner.os == 'macOS'
+        run: |
+          cmake -S native/macos/vmic -B build/vmic -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/vmic
+          build/vmic/yfph_vmic_test
+          codesign --force --sign - build/vmic/yfph.driver
+          sudo cp -R build/vmic/yfph.driver /Library/Audio/Plug-Ins/HAL/
+          sudo chown -R root:wheel /Library/Audio/Plug-Ins/HAL/yfph.driver
+          sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod || sudo killall coreaudiod
+          sleep 8
+          system_profiler SPAudioDataType | tee /dev/stderr | grep -q "yfph Mic"
+
+  one:
+    if: ${{ inputs.one }}
+    runs-on: ${{ inputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.97.0'
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, cache-on-failure: true, shared-key: engine }
+      - name: How fast it is
+        run: cargo run --manifest-path rust/Cargo.toml -p yfph_engine --example speed
+      - name: The test
+        env:
+          ONE: ${{ inputs.one }}
+        run: cargo test --manifest-path rust/Cargo.toml -p yfph_engine --lib --tests "$ONE" -- --nocapture

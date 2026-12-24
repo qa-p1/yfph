@@ -1,0 +1,12 @@
+{
+  "id": "my-plugin",
+  "name": "My plugin",
+  "version": "1.0",
+  "icon": "puzzlePiece",
+  "about": "What it does, in a few words",
+  "permissions": [],
+  "main": "main.lua",
+  "settings": [{ "id": "name", "name": "Your name", "hint": "Sam" }],
+  "steps": [{ "id": "hello", "name": "Say hello", "icon": "handWaving" }],
+  "triggers": [{ "id": "greeted", "name": "It said hello" }]
+}

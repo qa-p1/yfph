@@ -43,3 +43,9 @@ impl VMic for WindowsVMic {
         Err(VMicError::NotSupported)
     }
 }
+
+/// Apps that use a microphone now, from the list behind the Windows privacy page.
+#[cfg(target_os = "windows")]
+pub fn used_by() -> Option<String> {
+    crate::apps::privacy::app_using("microphone")
+}
