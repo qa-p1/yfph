@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show Rect;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -125,30 +126,20 @@ class DeskWindow {
     unawaited(_memory.saveBounds(x: b.x, y: b.y, width: b.width, height: b.height));
   }
 
-  /// Where it was, if a screen is still there.
   void _place(w.Window win) {
-    final s = _memory.windowState;
-    final (x, y) = (s.x, s.y);
-    if (x == null || y == null) {
-      win
-        ..setSize(native.Size(width: s.width, height: s.height), false)
-        ..center();
-      return;
-    }
-    final fits = native.DisplayManager.instance.getAll().any((d) {
+    final all = native.DisplayManager.instance;
+    Rect room(native.Display d) {
       final a = d.workArea;
-      return x + s.width > a.x + 80 &&
-          x < a.x + a.width - 80 &&
-          y >= a.y - 10 &&
-          y < a.y + a.height - 80;
-    });
-    if (fits) {
-      win.bounds = native.Rectangle(x: x, y: y, width: s.width, height: s.height);
-    } else {
-      win
-        ..setSize(native.Size(width: s.width, height: s.height), false)
-        ..center();
+      return Rect.fromLTWH(a.x, a.y, a.width, a.height);
     }
+
+    final first = all.getPrimary();
+    final at = placeWindow(_memory.windowState, [
+      if (first != null) room(first),
+      for (final d in all.getAll()) room(d),
+    ]);
+    if (at == null) return;
+    win.bounds = native.Rectangle(x: at.left, y: at.top, width: at.width, height: at.height);
   }
 
   /// Brings the whole window to the front.

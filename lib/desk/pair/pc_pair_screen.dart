@@ -114,10 +114,10 @@ class _PcPairScreenState extends ConsumerState<PcPairScreen> {
         constraints: const BoxConstraints(maxWidth: 360),
         child: offer == null
             ? const SizedBox.square(
-                dimension: 312,
+                dimension: 360,
                 child: Center(child: CircularProgressIndicator()),
               )
-            : QrCard(offer: offer, size: 280),
+            : QrCard(offer: offer, size: 328),
       ),
     );
 

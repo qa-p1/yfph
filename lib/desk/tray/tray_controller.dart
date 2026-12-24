@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-
-import 'dart:ui' show VoidCallback;
+import 'dart:math';
+import 'dart:ui' show Rect, VoidCallback;
 
 import 'package:yfph/core/store.dart';
 
@@ -49,6 +49,36 @@ class DeskWindowState {
     width: (json['width'] as num?)?.toDouble() ?? 1120,
     height: (json['height'] as num?)?.toDouble() ?? 760,
     trayNoticeShown: json['tray_notice_shown'] as bool? ?? false,
+  );
+}
+
+/// Where the window goes: where it was, if enough of it can be seen on one of [screens], or else the
+/// middle of the first. Never larger than its screen. The [screens] are without the bars of the system.
+Rect? placeWindow(DeskWindowState was, List<Rect> screens) {
+  if (screens.isEmpty) return null;
+  final (x, y) = (was.x, was.y);
+  Rect? on;
+  if (x != null && y != null) {
+    on = screens
+        .where(
+          (a) =>
+              x + was.width > a.left + 80 &&
+              x < a.right - 80 &&
+              y >= a.top - 10 &&
+              y < a.bottom - 80,
+        )
+        .firstOrNull;
+  }
+  final a = on ?? screens.first;
+  final (width, height) = (min(was.width, a.width), min(was.height, a.height));
+  if (on != null && width == was.width && height == was.height) {
+    return Rect.fromLTWH(x!, y!, width, height);
+  }
+  return Rect.fromLTWH(
+    a.left + (a.width - width) / 2,
+    a.top + (a.height - height) / 2,
+    width,
+    height,
   );
 }
 

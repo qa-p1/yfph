@@ -1,7 +1,10 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yfph/core/commands.dart';
 import 'package:yfph/core/fake_core.dart';
 import 'package:yfph/core/models.dart';
+import 'package:yfph/desk/tray/tray_controller.dart';
 import 'package:yfph/desk/tray/tray_menu.dart';
 
 void main() {
@@ -26,6 +29,21 @@ void main() {
     expect((line('Presets').more[1].act! as TrayRun).command, isA<StartPreset>());
     expect(line('Stop all').act, isA<TrayRun>());
     expect(menu.last.act, isA<TrayQuit>());
+  });
+
+  test('the window is never larger than the screen, and comes back only where it can be seen', () {
+    const small = Rect.fromLTWH(0, 0, 1024, 720);
+    const second = Rect.fromLTWH(1024, 0, 1920, 1040);
+    expect(placeWindow(const DeskWindowState(), const [small]), small);
+    expect(
+      placeWindow(const DeskWindowState(), const [second]),
+      const Rect.fromLTWH(1424, 140, 1120, 760),
+    );
+    const was = DeskWindowState(x: 1100, y: 50, width: 800, height: 600);
+    expect(placeWindow(was, const [small, second]), const Rect.fromLTWH(1100, 50, 800, 600));
+    // The second screen was unplugged.
+    expect(placeWindow(was, const [small]), const Rect.fromLTWH(112, 60, 800, 600));
+    expect(placeWindow(was, const []), isNull);
   });
 
   test('without a phone its switches do nothing, and the menu stays the same', () {

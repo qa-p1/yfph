@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:yf_kit/yf_kit.dart';
 import 'package:yfph/core/pad/layout.dart';
 import 'package:yfph/phone/gamepad/layouts_store.dart';
@@ -112,16 +111,7 @@ class LayoutsScreen extends ConsumerWidget {
             color: YfBrand.yfph.light.surface,
             borderRadius: BorderRadius.circular(YfRadii.card),
           ),
-          child: QrImageView(
-            data: layout.toQrPayload(),
-            size: 240,
-            padding: EdgeInsets.zero,
-            eyeStyle: QrEyeStyle(eyeShape: QrEyeShape.square, color: YfBrand.yfph.light.ink),
-            dataModuleStyle: QrDataModuleStyle(
-              dataModuleShape: QrDataModuleShape.square,
-              color: YfBrand.yfph.light.ink,
-            ),
-          ),
+          child: CodePicture(layout.toQrPayload(), size: 240, color: YfBrand.yfph.light.ink),
         ),
         Text(
           'A friend opens Game layouts in yfph, taps + and scans this.',
