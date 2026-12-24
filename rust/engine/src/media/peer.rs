@@ -28,6 +28,9 @@ use crate::media::MediaError;
 const REORDER_VIDEO: usize = 1_500;
 const SOCKET_BUFFER: usize = 4 * 1024 * 1024;
 const START_BITRATE: u64 = 8_000_000;
+/// Every home network has room for so much. An estimate that fell lower, because a computer was busy for some
+/// seconds, may never rise again: the sound takes all of it, and the picture stands still.
+const LEAST_BITRATE: u64 = 1_000_000;
 
 /// A picture as it came over the network.
 #[derive(Debug, Clone)]
@@ -839,9 +842,14 @@ impl Task {
             }
             Event::ChannelData(d) => PeerEvent::Data(d.data),
             Event::KeyframeRequest(_) => PeerEvent::WantsKey,
-            Event::EgressBitrateEstimate(BweKind::Twcc {
-                estimate: bitrate, ..
-            }) => PeerEvent::Room(bitrate.as_u64()),
+            Event::EgressBitrateEstimate(BweKind::Twcc { estimate, .. }) => {
+                let room = estimate.as_u64();
+                eprintln!("DBR {} room {}", self.stream, room / 1000);
+                if room < LEAST_BITRATE {
+                    self.rtc.bwe().reset(Bitrate::bps(LEAST_BITRATE));
+                }
+                PeerEvent::Room(room.max(LEAST_BITRATE))
+            }
             _ => return,
         };
         // Pictures and sound must not wait: a full queue means the reader is behind.

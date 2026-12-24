@@ -531,3 +531,36 @@ async fn a_connection_does_not_wait_for_a_second_hello() {
     took.sort();
     assert!(took[4] < Duration::from_millis(500), "{took:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn zz_overload() {
+    let plan = SendPlan { video: Some((VideoContent::Camera, 30)), sound: true, data: false, most_bits: 8_000_000 };
+    let (sender, receiver) = connect("watch", plan, Handlers::default(), Handlers::default()).await;
+    let begun = Instant::now();
+    for _ in 0..1000 {
+        std::thread::spawn(move || { let mut x = 1u64; while begun.elapsed() < Duration::from_secs(8) { for _ in 0..100_000 { x = std::hint::black_box(x.wrapping_mul(3)); } } });
+    }
+    let video = receiver.video();
+    let mut level = 0u8;
+    let mut last = Instant::now();
+    let mut sound = SoundSender::new(Arc::clone(&sender.peer), 64_000).unwrap();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_millis(10));
+        let mut n = 0u64;
+        loop {
+            tick.tick().await;
+            let block: Vec<f32> = (0..480).flat_map(|i| { let v = ((n * 480 + i) as f32 * 0.03).sin() * 0.3; [v, v] }).collect();
+            let _ = sound.push(&block);
+            n += 1;
+        }
+    });
+    while begun.elapsed() < Duration::from_secs(25) {
+        level = level.wrapping_add(5);
+        sender.video.as_ref().unwrap().push(grey(1280, 720, level.clamp(40, 200)));
+        tokio::time::sleep(Duration::from_millis(33)).await;
+        if last.elapsed() > Duration::from_secs(1) {
+            last = Instant::now();
+            println!("{:5} age {:?} {:?}", begun.elapsed().as_millis(), video.borrow().as_ref().map(|s| s.at.elapsed().as_millis()), receiver.stats());
+        }
+    }
+}
