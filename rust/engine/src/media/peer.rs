@@ -21,6 +21,7 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use yfph_core::message::Message;
 
+use crate::awake::Awake;
 use crate::media::codec::VideoCodec;
 use crate::media::MediaError;
 
@@ -224,7 +225,7 @@ impl Peer {
             early: Vec::new(),
             open: false,
             hello: Vec::new(),
-            sent: false,
+            fresh: false,
         };
         tokio::spawn(task.run(cmd_rx));
         (
@@ -606,37 +607,48 @@ struct Task {
     /// The first words of the encryption, when they came before the way was open. The other side would
     /// say them again only after a second.
     hello: Vec<Packet>,
-    /// Something went out since the last round.
-    sent: bool,
+    /// Something went out or came in since the library was last told the time.
+    fresh: bool,
 }
 
 impl Task {
     async fn run(mut self, mut cmd_rx: mpsc::UnboundedReceiver<Cmd>) {
+        let _awake = Awake::hold();
         loop {
             let Some(deadline) = self.drain().await else {
                 break;
             };
-            // After each packet the library wants to be called again at once. A timer would be late every time: by a
-            // millisecond on Linux, and by a tenth of a second on a Mac that saves power.
-            let due = std::mem::take(&mut self.sent)
-                && deadline.saturating_duration_since(Instant::now()) < SOON;
-            if due {
+            // After each packet, and when it got something to send, the library wants to be told the time at once. A
+            // timer would be late every time: by a millisecond on Linux, and by a tenth of a second on a Mac that saves
+            // power. There it never came, because the next sound was here before.
+            if self.fresh && deadline.saturating_duration_since(Instant::now()) < SOON {
+                self.fresh = false;
+                if self
+                    .rtc
+                    .handle_input(Input::Timeout(Instant::now()))
+                    .is_err()
+                {
+                    break;
+                }
                 // The others on this thread get their turn too.
                 tokio::task::yield_now().await;
+                continue;
             }
             let wait = tokio::time::Instant::from_std(deadline);
             tokio::select! {
                 got = self.net.rx.recv() => {
                     let Some(p) = got else { break };
                     self.take_packet(p);
+                    self.fresh = true;
                 }
                 got = cmd_rx.recv() => {
                     let Some(cmd) = got else { break };
                     if !self.take_cmd(cmd).await {
                         break;
                     }
+                    self.fresh = true;
                 }
-                () = async { if !due { tokio::time::sleep_until(wait).await } } => {
+                () = tokio::time::sleep_until(wait) => {
                     if self.rtc.handle_input(Input::Timeout(Instant::now())).is_err() {
                         break;
                     }
@@ -663,7 +675,7 @@ impl Task {
                     return self.rtc.is_alive().then_some(t);
                 }
                 Ok(Output::Transmit(t)) => {
-                    self.sent = true;
+                    self.fresh = true;
                     self.net
                         .send(t.proto, t.source, t.destination, &t.contents)
                         .await;

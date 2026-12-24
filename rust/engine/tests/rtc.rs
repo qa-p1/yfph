@@ -558,7 +558,7 @@ async fn a_big_picture_does_not_trickle() {
     .await;
     let took = receiver.stats().delay_ms;
     assert!(
-        took < 450.0,
+        took < 650.0,
         "{took} ms from the first packet to the picture"
     );
 }

@@ -210,6 +210,8 @@ the model and what worked in `docs/findings.md`.
 1. An old phone on a charger looks at a room for a night. In the morning "Last night" has the clips, and the phone is not hot.
 2. Draw an area. Walk past outside of it: nothing. Walk through it: an alert on the computer and on your other phone.
 3. Bark, crying and glass from a video, one metre away. Talk back through the phone, play the lullaby, turn the light on.
+4. Set the computer to sleep after a minute and leave it alone while a phone watches. It stays awake. Stop watching: it sleeps.
+5. While a phone watches, turn the Wi-Fi of your other phone off, walk past, and turn it on within two minutes. The alert comes, once.
 
 ## Shoot
 

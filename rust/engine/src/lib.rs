@@ -3,6 +3,7 @@ pub mod agenda;
 pub mod apps;
 pub mod auto;
 pub mod avatar;
+pub mod awake;
 pub mod cli;
 pub mod deck;
 pub mod discovery;

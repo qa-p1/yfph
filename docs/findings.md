@@ -91,9 +91,12 @@ the spec's platform tables.
 
 ## Timers
 
-- **A Mac bundles the timers of programs in the background.** On the Macs of GitHub a sleep of one millisecond took a tenth of a second. `str0m`
-  sends one packet and then wants to be called again a microsecond later, so with a timer only some 8 packets a second went out. `media/peer.rs`
-  calls it at once. On Linux a big picture arrives after 85 ms instead of 800 ms by this.
+- **A Mac bundles the timers of programs without a window.** On the Macs of GitHub a sleep of one millisecond took a tenth of a second. `str0m`
+  sends one packet and then wants to be called again a microsecond later. With a timer for that only some 8 packets a second went out, and none
+  when the next sound came before the timer. `media/peer.rs` calls it at once. On Linux a big picture arrives after 85 ms instead of 800 ms by this.
+- `awake.rs` asks macOS and Windows for exact timers while something streams, and all three systems not to fall asleep by themselves: a computer
+  that sleeps would not hear the baby.
+- **To try it on Linux:** `prctl(PR_SET_TIMERSLACK, 100000000)` before a test makes its timers as late as those of a Mac.
 
 ## Scan and Watch
 
