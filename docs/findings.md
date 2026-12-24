@@ -93,7 +93,10 @@ the spec's platform tables.
 
 - **Text on the phone**: iPhones read it with Apple's Vision, which knows handwriting. Android uses
   `com.google.mlkit:text-recognition:16.0.1` (free of charge under the ML Kit terms, the model is in
-  the app, nothing is sent). It is made for printed Latin letters, so the page says "printed" there.
+  the app). ML Kit, which `mobile_scanner` uses too, reports usage to Google
+  ([what it says itself](https://developers.google.com/ml-kit/android-data-disclosure)) and has no switch for it. So its
+  sender (`TransportBackendDiscovery`) is taken out in `AndroidManifest.xml`: without it the reports are dropped. The
+  Android build fails when it comes back. It is made for printed Latin letters, so the page says "printed" there.
 - **`image` in `yfph_core`** (MIT or Apache 2.0): the phone makes flat pages of its photos itself.
 - **`rusty_aac` 2.3** (Apache 2.0, no dependencies): sound in the films of Watch. Every player reads
   AAC in MP4; Opus in MP4 does not play on older iPhones and in QuickTime. The `mp4` crate leaves the
