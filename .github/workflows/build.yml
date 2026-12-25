@@ -21,7 +21,7 @@ env:
   STRIP: 'true'
 
 concurrency:
-  group: build-${{ github.ref }}-${{ inputs.only }}
+  group: build-${{ github.ref }}-${{ inputs.only }}-${{ inputs.mac }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:

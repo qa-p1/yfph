@@ -53,7 +53,7 @@ def colours(path):
 
 def smoke(app, engine, seconds, shot, own):
     folder = tempfile.mkdtemp(prefix="yfph-smoke-")
-    env = dict(os.environ)
+    env = dict(os.environ, YFPH_SMOKE_ASK=os.path.join(folder, "ask"))
     if not own:
         env["YFPH_DIR"] = folder
     log = open(os.path.join(folder, "smoke.log"), "w+b")
@@ -67,6 +67,31 @@ def smoke(app, engine, seconds, shot, own):
     def alive():
         if running.poll() is not None:
             raise Failed(f"yfph ended by itself with {running.returncode}")
+
+    asking = os.path.join(folder, "ask")
+
+    def inside(word, windows=("main",)):
+        """Every window draws itself for us. Only a Mac needs it: there nobody else may look at the screen."""
+        if sys.platform != "darwin" and not os.environ.get("SMOKE_INSIDE"):
+            return
+        with open(asking, "w") as f:
+            f.write(word)
+        for window in windows:
+            said, end = f"{asking}.{word}.{window}", time.monotonic() + 40
+            while not os.path.exists(said + ".txt"):
+                alive()
+                if time.monotonic() > end:
+                    raise Failed(f"{window} does not answer to {word}")
+                time.sleep(0.2)
+            alive()
+            with open(said + ".txt", encoding="utf-8") as f:
+                n = f.read()
+            print(f"{word}: {window} has {n} colours.")
+            if shot and os.path.exists(said + ".png"):
+                root, end_ = os.path.splitext(shot)
+                shutil.copy(said + ".png", f"{root}-{word}-{window}{end_}")
+            if not n.isdigit() or int(n) < 20:
+                raise Failed(f"{window} stayed empty at {word}: {n}")
 
     try:
         r = ask("check")
@@ -96,6 +121,9 @@ def smoke(app, engine, seconds, shot, own):
             print(f"The screen is in {shot}" + (f", with {n} colours." if n is not None else "."))
             if n is not None and n < 50:
                 raise Failed("The window stayed empty")
+
+        inside("home")
+        inside("shake")
 
         # There is no phone here, and that has to be said.
         if (r := ask("start", "webcam")).returncode != 1:
